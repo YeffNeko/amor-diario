@@ -16,12 +16,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,12 +36,29 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.amordiario.ui.components.amorCardBorder
+import com.example.amordiario.ui.components.amorCardColors
 
 enum class AmorWidgetOption(
     val title: String,
     val subtitle: String,
     val sizeBadge: String
 ) {
+    GLANCE_COUPLE_DAYS(
+        title = "Pareja y Días Juntos (Liquid/Tema) 💖",
+        subtitle = "Muestra días juntos, avatar o iniciales, ánimo de tu pareja y última vez en línea.",
+        sizeBadge = "3x2"
+    ),
+    GLANCE_DISTANCE_MSG(
+        title = "Distancia y Último Mensaje 📍💬",
+        subtitle = "Distancia en vivo, hace cuánto se actualizó y vista previa del último mensaje directo al chat.",
+        sizeBadge = "4x2"
+    ),
+    GLANCE_HEARTBEAT(
+        title = "Latido Rápido Instantáneo 💓",
+        subtitle = "Botón directo en tu pantalla de inicio para enviar un latido al instante.",
+        sizeBadge = "2x1"
+    ),
     DAYS_TOGETHER(
         title = "Contador Estético: Días Juntos 💕",
         subtitle = "Muestra en grande sus días exactos juntos, la fecha de inicio y días para verse.",
@@ -101,11 +119,29 @@ fun WidgetCenterDialog(
                 }
 
                 Text(
-                    text = "Elige qué widgets quieres poner en la pantalla de inicio de tu celular:",
+                    text = "Elige entre los nuevos widgets adaptables al tema activo o los clásicos:",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                WidgetOptionCard(
+                    option = AmorWidgetOption.GLANCE_COUPLE_DAYS,
+                    icon = Icons.Default.Favorite,
+                    testTag = "pin_widget_glance_couple",
+                    onPin = { onPinWidget(AmorWidgetOption.GLANCE_COUPLE_DAYS) }
+                )
+                WidgetOptionCard(
+                    option = AmorWidgetOption.GLANCE_DISTANCE_MSG,
+                    icon = Icons.Default.Explore,
+                    testTag = "pin_widget_glance_distance",
+                    onPin = { onPinWidget(AmorWidgetOption.GLANCE_DISTANCE_MSG) }
+                )
+                WidgetOptionCard(
+                    option = AmorWidgetOption.GLANCE_HEARTBEAT,
+                    icon = Icons.Default.FavoriteBorder,
+                    testTag = "pin_widget_glance_heartbeat",
+                    onPin = { onPinWidget(AmorWidgetOption.GLANCE_HEARTBEAT) }
+                )
                 WidgetOptionCard(
                     option = AmorWidgetOption.DAYS_TOGETHER,
                     icon = Icons.Default.CalendarMonth,
@@ -144,9 +180,8 @@ private fun WidgetOptionCard(
 ) {
     Card(
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-        ),
+        colors = amorCardColors(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)),
+        border = amorCardBorder(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(

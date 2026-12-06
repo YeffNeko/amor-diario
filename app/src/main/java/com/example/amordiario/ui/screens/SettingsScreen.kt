@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -80,11 +83,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
@@ -92,8 +97,13 @@ import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.data.CoupleMemberStatusDoc
 import com.example.amordiario.data.ThemeCategory
 import com.example.amordiario.data.UserProfileDoc
+import com.example.amordiario.ui.components.APP_VERSION_LABEL
 import com.example.amordiario.ui.components.ContactSupportCard
 import com.example.amordiario.ui.components.PrivacyAndTermsDialog
+import com.example.amordiario.ui.components.amorCardBorder
+import com.example.amordiario.ui.components.amorCardColors
+import com.example.amordiario.ui.components.isLiquidGlassTheme
+import com.example.amordiario.ui.components.liquidGlassSpecularBorder
 import com.example.amordiario.ui.theme.themePreviewSwatchColor
 import com.example.amordiario.util.DistanceHelper
 import com.example.amordiario.util.ImageAndDrawingCodec
@@ -115,6 +125,7 @@ fun SettingsScreen(
     relationshipMode: String,
     soundMuted: Boolean,
     bgAnimationsEnabled: Boolean = true,
+    readReceiptsEnabled: Boolean = true,
     notificationsEnabled: Boolean,
     notifHour: Int,
     notifMinute: Int,
@@ -127,6 +138,7 @@ fun SettingsScreen(
     onChangeRelationshipMode: (String) -> Unit,
     onToggleSoundMuted: (Boolean) -> Unit,
     onToggleBgAnimations: (Boolean) -> Unit = {},
+    onToggleReadReceipts: (Boolean) -> Unit = {},
     onUpdateAvatar: (avatarBase64: String?, photoUrl: String?) -> Unit = { _, _ -> },
     onRetryAccountSetup: () -> Unit = {},
     onSaveProfile: (String, String, String, Long, Long) -> Unit,
@@ -190,9 +202,9 @@ fun SettingsScreen(
     }
 
     val filteredThemes = remember(selectedThemeCategory) {
-        if (selectedThemeCategory == null) AmorThemePreset.entries
-        else AmorThemePreset.entries.filter { it.category == selectedThemeCategory }
+        AmorThemePreset.orderedGallery(selectedThemeCategory)
     }
+    val isGlass = isLiquidGlassTheme()
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -289,13 +301,12 @@ fun SettingsScreen(
                 }
             }
 
-            // Theme Gallery (19 themes categorized)
+            // Theme Gallery (ordered by category & Claro -> Oscuro in symmetric 2-column grid)
             item {
                 Card(
                     shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                    ),
+                    colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                    border = amorCardBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -342,51 +353,80 @@ fun SettingsScreen(
                             }
                         }
 
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            filteredThemes.forEach { preset ->
-                                val selected = preset == themePreset
-                                val swatchColor = themePreviewSwatchColor(preset)
-                                Surface(
-                                    onClick = { onSelectThemePreset(preset) },
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
-                                    },
-                                    border = if (selected) {
-                                        BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-                                    } else {
-                                        BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                                    },
-                                    modifier = Modifier.testTag("theme_preset_${preset.key}")
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            filteredThemes.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Min),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(18.dp)
-                                                .clip(CircleShape)
-                                                .background(swatchColor)
-                                        )
-                                        Column {
-                                            Text(
-                                                text = "${preset.emoji} ${preset.displayName}",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
-                                            )
-                                            Text(
-                                                text = "${preset.category.title} · ${if (preset.isDark) "Oscuro" else "Claro"}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                    pair.forEach { preset ->
+                                        val selected = preset == themePreset
+                                        val swatchColor = themePreviewSwatchColor(preset)
+                                        val toneTag = if (preset == AmorThemePreset.LIQUID_GLASS) {
+                                            "Cristal iOS"
+                                        } else if (preset.isDark) {
+                                            "Oscuro"
+                                        } else {
+                                            "Claro"
                                         }
+                                        Surface(
+                                            onClick = { onSelectThemePreset(preset) },
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = when {
+                                                selected && isGlass -> Color.White.copy(alpha = 0.80f)
+                                                selected -> MaterialTheme.colorScheme.primaryContainer
+                                                isGlass -> Color.White.copy(alpha = 0.56f)
+                                                else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                                            },
+                                            border = when {
+                                                selected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                                                isGlass -> liquidGlassSpecularBorder(0.85f)
+                                                else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .testTag("theme_preset_${preset.key}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(20.dp)
+                                                        .clip(CircleShape)
+                                                        .background(swatchColor)
+                                                        .border(
+                                                            1.dp,
+                                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
+                                                            CircleShape
+                                                        )
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "${preset.emoji} ${preset.displayName}",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "${preset.category.title} · $toneTag",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (pair.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
@@ -400,9 +440,8 @@ fun SettingsScreen(
                 val profileCard: @Composable (Modifier) -> Unit = { cardMod ->
                     Card(
                         shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
-                        ),
+                        colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
+                        border = amorCardBorder(),
                         modifier = cardMod
                     ) {
                         Column(
@@ -564,9 +603,8 @@ fun SettingsScreen(
                     Column(modifier = colMod, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Card(
                             shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                            )
+                            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                            border = amorCardBorder()
                         ) {
                             Row(
                                 modifier = Modifier
@@ -578,14 +616,14 @@ fun SettingsScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                     Icon(
                                         imageVector = if (soundMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                                        contentDescription = "Efectos de sonido en juegos",
+                                        contentDescription = "Sonidos en la App y Juegos",
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
-                                        Text("Sonidos en Juegos 🎮", fontWeight = FontWeight.SemiBold)
+                                        Text("Sonidos en la App y Juegos 🔊", fontWeight = FontWeight.SemiBold)
                                         Text(
-                                            text = if (soundMuted) "Silenciados" else "Efectos activos",
+                                            text = if (soundMuted) "Silenciados" else "Mensajes, latidos, susurros y juegos",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -601,9 +639,44 @@ fun SettingsScreen(
 
                         Card(
                             shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                            )
+                            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                            border = amorCardBorder()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(
+                                        imageVector = Icons.Default.DoneAll,
+                                        contentDescription = "Confirmación de lectura",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text("Confirmación de lectura (Visto)", fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = if (readReceiptsEnabled) "Muestra cuando leen sus mensajes" else "Oculto por privacidad",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = readReceiptsEnabled,
+                                    onCheckedChange = onToggleReadReceipts,
+                                    modifier = Modifier.testTag("settings_read_receipts_switch")
+                                )
+                            }
+                        }
+
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                            border = amorCardBorder()
                         ) {
                             Row(
                                 modifier = Modifier
@@ -638,9 +711,8 @@ fun SettingsScreen(
 
                         Card(
                             shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                            )
+                            colors = amorCardColors(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)),
+                            border = amorCardBorder()
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
@@ -656,7 +728,7 @@ fun SettingsScreen(
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Column {
                                             Text("Alertas de Pareja", fontWeight = FontWeight.SemiBold)
-                                            Text("Mensajes, abrazos y solicitudes", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("Mensajes, susurros, abrazos y preguntas", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                     Switch(
@@ -696,9 +768,8 @@ fun SettingsScreen(
 
                         Card(
                             shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
-                            )
+                            colors = amorCardColors(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)),
+                            border = amorCardBorder()
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
@@ -747,9 +818,8 @@ fun SettingsScreen(
 
                         Card(
                             shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-                            )
+                            colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
+                            border = amorCardBorder()
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
@@ -861,6 +931,12 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Text(
+                        text = APP_VERSION_LABEL,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Button(
                         onClick = onSignOut,
                         colors = ButtonDefaults.buttonColors(
@@ -945,9 +1021,8 @@ private fun SettingsIdentityCard(
     }
     Card(
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
-        ),
+        colors = amorCardColors(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)),
+        border = amorCardBorder(),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1021,9 +1096,8 @@ private fun SettingsModeCard(
 ) {
     Card(
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-        ),
+        colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
+        border = amorCardBorder(),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(

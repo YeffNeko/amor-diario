@@ -21,7 +21,20 @@ data class WearSummaryPayload(
     val themeKey: String,
     val whisperTitle: String = "",
     val whisperAudioBase64: String = "",
-    val whisperDurationSec: Long = 0L
+    val whisperDurationSec: Long = 0L,
+    val distanceKm: Double = -1.0,
+    val selfCity: String = "",
+    val partnerCity: String = "",
+    val locationUpdatedAtMillis: Long = 0L,
+    val selfLocationUpdatedAtMillis: Long = 0L,
+    val partnerLocationUpdatedAtMillis: Long = 0L,
+    val partnerStatusUpdatedAtMillis: Long = 0L,
+    val partnerPresenceLabel: String = "",
+    val dailyQuestionText: String = "",
+    val myQuestionAnswered: Boolean = false,
+    val partnerQuestionAnswered: Boolean = false,
+    val recentMessagesCompact: String = "",
+    val appVersion: String = "4.5.6"
 )
 
 data class WearIncomingAction(
@@ -60,6 +73,19 @@ object PhoneWearSyncManager {
                 dataMap.putString("whisperTitle", payload.whisperTitle)
                 dataMap.putString("whisperAudioBase64", payload.whisperAudioBase64)
                 dataMap.putLong("whisperDurationSec", payload.whisperDurationSec)
+                dataMap.putDouble("distanceKm", payload.distanceKm)
+                dataMap.putString("selfCity", payload.selfCity)
+                dataMap.putString("partnerCity", payload.partnerCity)
+                dataMap.putLong("locationUpdatedAtMillis", payload.locationUpdatedAtMillis)
+                dataMap.putLong("selfLocationUpdatedAtMillis", payload.selfLocationUpdatedAtMillis)
+                dataMap.putLong("partnerLocationUpdatedAtMillis", payload.partnerLocationUpdatedAtMillis)
+                dataMap.putLong("partnerStatusUpdatedAtMillis", payload.partnerStatusUpdatedAtMillis)
+                dataMap.putString("partnerPresenceLabel", payload.partnerPresenceLabel)
+                dataMap.putString("dailyQuestionText", payload.dailyQuestionText)
+                dataMap.putBoolean("myQuestionAnswered", payload.myQuestionAnswered)
+                dataMap.putBoolean("partnerQuestionAnswered", payload.partnerQuestionAnswered)
+                dataMap.putString("recentMessagesCompact", payload.recentMessagesCompact)
+                dataMap.putString("appVersion", payload.appVersion)
                 dataMap.putLong("updatedAt", System.currentTimeMillis())
             }.asPutDataRequest().setUrgent()
 

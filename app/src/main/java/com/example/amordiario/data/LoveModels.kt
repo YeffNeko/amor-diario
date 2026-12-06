@@ -7,10 +7,10 @@ import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
 enum class ThemeCategory(val title: String, val emoji: String) {
-    GAMING("Videojuegos", "🎮"),
     COUPLE("Pareja", "💞"),
-    ANIMALS("Animalitos", "🐾"),
-    SCENIC("Paisajes", "🏞️")
+    SCENIC("Paisajes", "🏞️"),
+    GAMING("Videojuegos", "🎮"),
+    ANIMALS("Animalitos", "🐾")
 }
 
 enum class AmorThemePreset(
@@ -53,6 +53,17 @@ enum class AmorThemePreset(
     companion object {
         fun fromKey(raw: String?): AmorThemePreset? =
             entries.firstOrNull { it.key == raw }
+
+        fun orderedGallery(categoryFilter: ThemeCategory? = null): List<AmorThemePreset> =
+            entries
+                .filter { categoryFilter == null || it.category == categoryFilter }
+                .sortedWith(
+                    compareBy<AmorThemePreset>(
+                        { it.category.ordinal },
+                        { it.isDark },
+                        { it.displayName }
+                    )
+                )
     }
 }
 
@@ -183,10 +194,16 @@ data class CoupleMemberStatusDoc(
     val longitude: Double? = null,
     val cityLabel: String? = null,
     val locationShared: Boolean = false,
+    val locationUpdatedAtMillis: Long? = null,
     val batteryPercent: Long? = null,
     val charging: Boolean? = null,
     val photoUrl: String? = null,
     val avatarBase64: String? = null,
+    val onlineNow: Boolean? = null,
+    val lastActiveAtMillis: Long? = null,
+    val typingUntilMillis: Long? = null,
+    val lastReadChatMillis: Long? = null,
+    val readReceiptsEnabled: Boolean? = null,
     val lastHugAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -207,6 +224,9 @@ data class CoupleChatMessageDoc(
     val audioDurationSec: Long? = null,
     val imageBase64: String? = null,
     val mediaUrl: String? = null,
+    val replyToId: String? = null,
+    val replyToSenderName: String? = null,
+    val replyToPreview: String? = null,
     val heartReaction: Boolean = false,
     val reactionEmoji: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,

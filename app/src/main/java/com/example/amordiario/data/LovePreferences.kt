@@ -25,6 +25,7 @@ class LovePreferences(private val context: Context) {
         val LAST_NOTIFIED_MSG_ID = stringPreferencesKey("last_notified_msg_id")
         val LAST_NOTIFIED_REQ_ID = stringPreferencesKey("last_notified_req_id")
         val BG_ANIMATIONS_ENABLED = booleanPreferencesKey("bg_animations_enabled")
+        val READ_RECEIPTS_ENABLED = booleanPreferencesKey("read_receipts_enabled")
     }
 
     val themePresetFlow: Flow<AmorThemePreset> = context.loveDataStore.data.map { prefs ->
@@ -63,6 +64,10 @@ class LovePreferences(private val context: Context) {
         prefs[Keys.BG_ANIMATIONS_ENABLED] ?: true
     }
 
+    val readReceiptsEnabledFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.READ_RECEIPTS_ENABLED] ?: true
+    }
+
     suspend fun setThemePreset(preset: AmorThemePreset) {
         context.loveDataStore.edit { prefs ->
             prefs[Keys.THEME_PRESET] = preset.key
@@ -96,5 +101,9 @@ class LovePreferences(private val context: Context) {
 
     suspend fun setBgAnimationsEnabled(enabled: Boolean) {
         context.loveDataStore.edit { it[Keys.BG_ANIMATIONS_ENABLED] = enabled }
+    }
+
+    suspend fun setReadReceiptsEnabled(enabled: Boolean) {
+        context.loveDataStore.edit { it[Keys.READ_RECEIPTS_ENABLED] = enabled }
     }
 }

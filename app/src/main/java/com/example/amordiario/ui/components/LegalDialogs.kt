@@ -40,8 +40,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-const val CREATOR_DISCORD_HANDLE = "d4vid_xl"
-const val APP_VERSION_LABEL = "Amor Diario v2.0.0 (Build 2)"
+const val CREATOR_DISCORD_HANDLE = "d4v1.xpl"
+const val APP_VERSION_LABEL = "Amor Diario v4.5.6 (Build 5)"
 
 @Composable
 fun ContactSupportCard(modifier: Modifier = Modifier) {
@@ -50,9 +50,8 @@ fun ContactSupportCard(modifier: Modifier = Modifier) {
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-        )
+        colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
+        border = amorCardBorder()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

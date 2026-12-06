@@ -1,12 +1,12 @@
 package com.example.amordiario.ui.screens
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,23 +30,30 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Videocam
@@ -55,6 +62,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -63,19 +72,25 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -87,14 +102,24 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
 import com.example.amordiario.data.UserProfileDoc
+import com.example.amordiario.ui.components.amorCardBorder
+import com.example.amordiario.ui.components.amorCardColors
+import com.example.amordiario.ui.components.isLiquidGlassTheme
+import com.example.amordiario.ui.components.liquidGlassChrome
+import com.example.amordiario.ui.components.liquidGlassSpecularBorder
+import com.example.amordiario.util.AmorHaptics
 import com.example.amordiario.util.ImageAndDrawingCodec
+import com.example.amordiario.util.NetworkStatusMonitor
 import com.example.amordiario.util.VoiceNotePlayer
 import com.example.amordiario.util.VoiceNoteRecorder
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -107,6 +132,8 @@ fun CoupleChatScreen(
     profile: UserProfileDoc?,
     messages: List<CoupleChatMessageDoc>,
     partnerStatus: CoupleMemberStatusDoc? = null,
+    selfStatus: CoupleMemberStatusDoc? = null,
+    readReceiptsEnabled: Boolean = true,
     onSendMessage: (
         text: String,
         stickerEmoji: String?,
@@ -114,8 +141,13 @@ fun CoupleChatScreen(
         audioBase64: String?,
         audioDurationSec: Long?,
         imageBase64: String?,
-        mediaUrl: String?
+        mediaUrl: String?,
+        replyToId: String?,
+        replyToSenderName: String?,
+        replyToPreview: String?
     ) -> Unit,
+    onTypingChanged: (Boolean) -> Unit = {},
+    onMarkChatRead: (Long) -> Unit = {},
     onToggleHeart: (CoupleChatMessageDoc) -> Unit,
     onReactMessage: (CoupleChatMessageDoc, String) -> Unit = { _, _ -> },
     onSaveLetterToJar: (title: String, body: String) -> Unit,
@@ -126,12 +158,21 @@ fun CoupleChatScreen(
     onOpenVideoCall: () -> Unit,
     onJoinInAppCall: (roomUrl: String, audioOnly: Boolean) -> Unit,
     isWideLayout: Boolean = false,
+    isLandscape: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var messageInput by remember { mutableStateOf("") }
     var showLetterPicker by remember { mutableStateOf(false) }
+    var showStickersDrawer by remember { mutableStateOf(false) }
+    var showHeaderMenu by remember { mutableStateOf(false) }
+    var replyingToMessage by remember { mutableStateOf<CoupleChatMessageDoc?>(null) }
+    var isSendCooldown by remember { mutableStateOf(false) }
+    val isOnline by remember(context) {
+        NetworkStatusMonitor.observeIsOnline(context)
+    }.collectAsStateWithLifecycle(initialValue = NetworkStatusMonitor.isCurrentlyOnline(context))
 
     val voiceRecorder = remember { VoiceNoteRecorder(context) }
     val voicePlayer = remember { VoiceNotePlayer(context) }
@@ -139,16 +180,84 @@ fun CoupleChatScreen(
     var playingMessageId by remember { mutableStateOf<String?>(null) }
     var voiceError by remember { mutableStateOf<String?>(null) }
 
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2500L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
+            onTypingChanged(false)
             voiceRecorder.stopSilently()
             voicePlayer.stop()
         }
     }
 
+    var initialScrollDone by remember { mutableStateOf(false) }
+    var previousMessageCount by remember { mutableIntStateOf(messages.size) }
+    var unreadWhileScrolledUp by remember { mutableIntStateOf(0) }
+    var lastActionSentBySelf by remember { mutableStateOf(false) }
+
+    val isAtBottom by remember {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val totalItems = layoutInfo.totalItemsCount
+            if (totalItems == 0) {
+                true
+            } else {
+                val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisible >= totalItems - 2
+            }
+        }
+    }
+
+    LaunchedEffect(isAtBottom) {
+        if (isAtBottom) {
+            unreadWhileScrolledUp = 0
+        }
+    }
+
     LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+        if (messages.isEmpty()) {
+            previousMessageCount = 0
+            unreadWhileScrolledUp = 0
+            return@LaunchedEffect
+        }
+        if (!initialScrollDone) {
+            listState.scrollToItem(messages.lastIndex)
+            initialScrollDone = true
+            previousMessageCount = messages.size
+            return@LaunchedEffect
+        }
+        val delta = messages.size - previousMessageCount
+        previousMessageCount = messages.size
+        if (delta > 0) {
+            val newestMsg = messages.lastOrNull()
+            val shouldAutoScroll = isAtBottom ||
+                lastActionSentBySelf ||
+                newestMsg?.senderUid == currentUserId
+            lastActionSentBySelf = false
+            if (shouldAutoScroll) {
+                listState.animateScrollToItem(messages.lastIndex)
+                unreadWhileScrolledUp = 0
+            } else {
+                unreadWhileScrolledUp += delta
+            }
+        }
+    }
+
+    LaunchedEffect(messages, readReceiptsEnabled) {
+        if (readReceiptsEnabled && messages.isNotEmpty()) {
+            val latestPartnerTs = messages
+                .filter { it.senderUid != currentUserId }
+                .maxOfOrNull { it.createdAt?.toDate()?.time ?: 0L }
+                ?: 0L
+            if (latestPartnerTs > 0L) {
+                onMarkChatRead(latestPartnerTs)
+            }
         }
     }
 
@@ -166,13 +275,71 @@ fun CoupleChatScreen(
         }
     }
 
-    val stickers = listOf("❤️", "😘", "🫂", "🌹", "🥺", "✨", "🐥", "💍")
+    val stickers = listOf("❤️", "😘", "🫂", "🌹", "🥺", "✨", "🐥", "💍", "🔥", "🥰")
     val partnerName = profile?.girlfriendNickname?.ifBlank { profile.girlfriendName } ?: "Mi Amor"
     val myName = profile?.boyfriendName ?: "Tú"
     var showBubbleAvatars by remember { mutableStateOf(true) }
     var activeReactionPickerMsgId by remember { mutableStateOf<String?>(null) }
     val partnerAvatarBitmap = remember(partnerStatus?.avatarBase64) {
         ImageAndDrawingCodec.decodeBase64ToBitmap(partnerStatus?.avatarBase64)?.asImageBitmap()
+    }
+    val isGlass = isLiquidGlassTheme()
+
+    val isPartnerTyping = (partnerStatus?.typingUntilMillis ?: 0L) > nowMs
+    val isPartnerOnline = partnerStatus?.onlineNow == true &&
+        (nowMs - (partnerStatus.lastActiveAtMillis ?: 0L)) < 150_000L
+
+    val presenceText = when {
+        isPartnerTyping -> "Escribiendo... ✍️"
+        isPartnerOnline -> "En línea · ${partnerStatus?.moodEmoji ?: "💞"} ${partnerStatus?.moodLabel ?: ""}".trim()
+        (partnerStatus?.lastActiveAtMillis ?: 0L) > 0L ->
+            "Últ. vez ${formatLastSeen(partnerStatus!!.lastActiveAtMillis!!)}"
+        partnerStatus != null -> "${partnerStatus.moodEmoji} ${partnerStatus.moodLabel}"
+        else -> "Sala privada de pareja 💬"
+    }
+
+    val presenceColor = when {
+        isPartnerTyping || isPartnerOnline -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    fun sendWithReply(
+        text: String,
+        stickerEmoji: String?,
+        msgType: String,
+        audioBase64: String? = null,
+        audioDurationSec: Long? = null,
+        imageBase64: String? = null,
+        mediaUrl: String? = null
+    ) {
+        if (isSendCooldown) return
+        isSendCooldown = true
+        lastActionSentBySelf = true
+        when (msgType) {
+            "hug" -> AmorHaptics.performHeartbeatPulse(context)
+            "voice" -> AmorHaptics.performWhisperFeedback(context)
+            else -> AmorHaptics.performSoftTap(context)
+        }
+        val reply = replyingToMessage
+        val replyPreview = reply?.let { buildReplyPreview(it) }
+        onSendMessage(
+            text,
+            stickerEmoji,
+            msgType,
+            audioBase64,
+            audioDurationSec,
+            imageBase64,
+            mediaUrl,
+            reply?.id?.takeIf { it.isNotBlank() },
+            reply?.senderName?.takeIf { it.isNotBlank() },
+            replyPreview
+        )
+        replyingToMessage = null
+        showStickersDrawer = false
+        coroutineScope.launch {
+            delay(450L)
+            isSendCooldown = false
+        }
     }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -181,16 +348,21 @@ fun CoupleChatScreen(
                 .fillMaxSize()
                 .widthIn(max = if (isWideLayout) 960.dp else 640.dp)
         ) {
-            // Top Chat Header with Partner Avatar & Live Mood
+            // Compact Top Chat Header with real-time presence, call icon & overflow menu
             Surface(
-                tonalElevation = 2.dp,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                tonalElevation = if (isGlass) 0.dp else 2.dp,
+                color = if (isGlass) Color.White.copy(alpha = 0.54f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                border = if (isGlass) liquidGlassSpecularBorder(0.85f) else null,
+                shape = if (isGlass) RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp) else RoundedCornerShape(0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(
+                            horizontal = 12.dp,
+                            vertical = if (isLandscape) 6.dp else 10.dp
+                        ),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -199,12 +371,24 @@ fun CoupleChatScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        CoupleAvatarCircle(
-                            displayName = partnerName,
-                            avatarBitmap = partnerAvatarBitmap,
-                            photoUrl = partnerStatus?.photoUrl,
-                            size = 44.dp
-                        )
+                        Box {
+                            CoupleAvatarCircle(
+                                displayName = partnerName,
+                                avatarBitmap = partnerAvatarBitmap,
+                                photoUrl = partnerStatus?.photoUrl,
+                                size = if (isLandscape) 36.dp else 44.dp
+                            )
+                            if (isPartnerOnline || isPartnerTyping) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(11.dp)
+                                        .align(Alignment.BottomEnd)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF22C55E))
+                                        .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                )
+                            }
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = partnerName,
@@ -214,57 +398,94 @@ fun CoupleChatScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = partnerStatus?.let { "${it.moodEmoji} ${it.moodLabel}" }
-                                    ?: "Sala privada de pareja 💬",
+                                text = presenceText,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = if (isPartnerTyping) FontWeight.Bold else FontWeight.Medium,
+                                color = presenceColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        FilledTonalIconButton(
-                            onClick = { showBubbleAvatars = !showBubbleAvatars },
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = if (showBubbleAvatars) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                }
-                            ),
-                            modifier = Modifier.testTag("chat_toggle_avatars_button")
-                        ) {
-                            Icon(
-                                Icons.Default.AccountCircle,
-                                contentDescription = if (showBubbleAvatars) "Ocultar avatares en mensajes" else "Mostrar avatares en mensajes"
-                            )
-                        }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         FilledTonalIconButton(
                             onClick = onOpenVideoCall,
-                            modifier = Modifier.testTag("chat_video_call_button")
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("chat_call_button")
                         ) {
-                            Icon(Icons.Default.Videocam, contentDescription = "Videollamada de pareja")
+                            Icon(Icons.Default.Call, contentDescription = "Llamada o videollamada")
                         }
-                        FilledTonalIconButton(
-                            onClick = onOpenVideoCall,
-                            modifier = Modifier.testTag("chat_call_button")
-                        ) {
-                            Icon(Icons.Default.Call, contentDescription = "Llamada de voz en la app")
-                        }
-                        FilledTonalIconButton(
-                            onClick = { showLetterPicker = true },
-                            modifier = Modifier.testTag("chat_letter_picker_button")
-                        ) {
-                            Icon(Icons.Default.MailOutline, contentDescription = "Enviar carta")
-                        }
-                        FilledTonalIconButton(
-                            onClick = onOpenCupidoAi,
-                            modifier = Modifier.testTag("chat_cupido_ai_button")
-                        ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = "Varka")
+
+                        Box {
+                            FilledTonalIconButton(
+                                onClick = { showHeaderMenu = true },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .testTag("chat_more_menu_button")
+                            ) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "Más opciones de chat")
+                            }
+                            DropdownMenu(
+                                expanded = showHeaderMenu,
+                                onDismissRequest = { showHeaderMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Videollamada de pareja") },
+                                    leadingIcon = { Icon(Icons.Default.Videocam, contentDescription = null) },
+                                    onClick = {
+                                        showHeaderMenu = false
+                                        onOpenVideoCall()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Enviar Carta romántica") },
+                                    leadingIcon = { Icon(Icons.Default.MailOutline, contentDescription = null) },
+                                    onClick = {
+                                        showHeaderMenu = false
+                                        showLetterPicker = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Preguntar a Varka") },
+                                    leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
+                                    onClick = {
+                                        showHeaderMenu = false
+                                        onOpenCupidoAi()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(if (showBubbleAvatars) "Ocultar avatares" else "Mostrar avatares")
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.AccountCircle, contentDescription = null) },
+                                    onClick = {
+                                        showBubbleAvatars = !showBubbleAvatars
+                                        showHeaderMenu = false
+                                    }
+                                )
+                            }
                         }
                     }
+                }
+            }
+
+            AnimatedVisibility(visible = !isOnline) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "📡 Sin conexión · Se enviará al volver",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                    )
                 }
             }
 
@@ -282,37 +503,39 @@ fun CoupleChatScreen(
                 }
             }
 
-            // Messages List
-            LazyColumn(
-                state = listState,
+            // Messages List with discreet scroll-to-bottom floating action pill
+            Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .fillMaxWidth()
             ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = if (isLandscape) 8.dp else 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                 if (messages.isEmpty()) {
                     item {
                         Card(
                             shape = RoundedCornerShape(22.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                            ),
+                            colors = amorCardColors(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)),
+                            border = amorCardBorder(),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
-                                modifier = Modifier.padding(20.dp),
+                                modifier = Modifier.padding(if (isLandscape) 12.dp else 20.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text("💌", fontSize = 36.sp)
+                                Text("💌", fontSize = if (isLandscape) 26.sp else 36.sp)
                                 Text(
                                     text = "Su chat privado está listo",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Envía un mensaje, una nota de voz, una carta o un sticker romántico. Cada mensaje se filtra por su ID de pareja (${profile?.coupleId ?: "..."}).",
+                                    text = "Envía mensajes, notas de voz, cartas, dibujos NoteIt o responde tocando cualquier burbuja.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -329,12 +552,17 @@ fun CoupleChatScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 6.dp),
+                                .padding(vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+                                color = if (isGlass) {
+                                    Color.White.copy(alpha = 0.56f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
+                                },
+                                border = if (isGlass) liquidGlassSpecularBorder(0.75f) else null
                             ) {
                                 Text(
                                     text = formatChatDateHeader(currentDate),
@@ -349,9 +577,19 @@ fun CoupleChatScreen(
 
                     val isMine = msg.senderUid == currentUserId
                     val msgKey = msg.id.ifBlank { "${index}_${msg.senderUid}" }
+                    val msgMillis = msg.createdAt?.toDate()?.time ?: 0L
+                    val canShowReadReceipt = readReceiptsEnabled &&
+                        (selfStatus?.readReceiptsEnabled != false) &&
+                        (partnerStatus?.readReceiptsEnabled != false)
+                    val isSeenByPartner = isMine &&
+                        canShowReadReceipt &&
+                        msgMillis > 0L &&
+                        (partnerStatus?.lastReadChatMillis ?: 0L) >= msgMillis
+
                     ChatMessageBubble(
                         msg = msg,
                         isMine = isMine,
+                        isSeenByPartner = isSeenByPartner,
                         isPlayingVoice = playingMessageId == msg.id,
                         isWideLayout = isWideLayout,
                         showAvatar = showBubbleAvatars && !isMine,
@@ -366,9 +604,13 @@ fun CoupleChatScreen(
                             activeReactionPickerMsgId = null
                             onReactMessage(msg, emoji)
                         },
+                        onReplyClick = {
+                            activeReactionPickerMsgId = null
+                            replyingToMessage = msg
+                        },
                         onToggleHeart = { onToggleHeart(msg) },
                         onReturnHug = {
-                            onSendMessage("🫂 ¡Te devuelvo ese abrazo gigante con todo mi amor!", "🫂", "hug", null, null, null, null)
+                            sendWithReply("🫂 ¡Te devuelvo ese abrazo gigante con todo mi amor!", "🫂", "hug")
                         },
                         onPlayVoice = {
                             val b64 = msg.audioBase64
@@ -399,150 +641,306 @@ fun CoupleChatScreen(
                         onPinWidget = {
                             msg.imageBase64?.let { b64 -> onPinNoteItWidget(b64) }
                         },
-                        onJoinVideoCall = { url ->
-                            onJoinInAppCall(url, false)
-                        },
-                        onJoinVoiceCall = { url ->
-                            onJoinInAppCall(url, true)
-                        }
+                        onJoinVideoCall = { url -> onJoinInAppCall(url, false) },
+                        onJoinVoiceCall = { url -> onJoinInAppCall(url, true) }
                     )
                 }
             }
 
-            // Quick Stickers strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                stickers.forEach { emoji ->
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !isAtBottom && messages.isNotEmpty(),
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 14.dp, bottom = 12.dp)
+                ) {
                     Surface(
-                        onClick = { onSendMessage(emoji, emoji, "sticker", null, null, null, null) },
+                        onClick = {
+                            AmorHaptics.performSoftTap(context)
+                            coroutineScope.launch {
+                                unreadWhileScrolledUp = 0
+                                if (messages.isNotEmpty()) {
+                                    listState.animateScrollToItem(messages.lastIndex)
+                                }
+                            }
+                        },
                         shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                        modifier = Modifier.testTag("sticker_$emoji")
+                        color = if (isGlass) {
+                            Color.White.copy(alpha = 0.86f)
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.96f)
+                        },
+                        border = if (isGlass) liquidGlassSpecularBorder(0.95f) else null,
+                        tonalElevation = if (isGlass) 0.dp else 4.dp,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.testTag("chat_scroll_to_bottom_button")
                     ) {
-                        Text(
-                            text = emoji,
-                            fontSize = 20.sp,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Ir al final del chat",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            if (unreadWhileScrolledUp > 0) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary
+                                ) {
+                                    Text(
+                                        text = if (unreadWhileScrolledUp > 99) "99+" else unreadWhileScrolledUp.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "Ir al final",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            // Composer Bar
+            // Collapsible Quick Stickers Drawer (hidden by default so chat stays spacious)
+            AnimatedVisibility(visible = showStickersDrawer) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    stickers.forEach { emoji ->
+                        Surface(
+                            onClick = { sendWithReply(emoji, emoji, "sticker") },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isGlass) {
+                                Color.White.copy(alpha = 0.65f)
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                            },
+                            border = if (isGlass) liquidGlassSpecularBorder(0.75f) else null,
+                            modifier = Modifier.testTag("sticker_$emoji")
+                        ) {
+                            Text(
+                                text = emoji,
+                                fontSize = 20.sp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Reply Quote Preview Banner above Composer
+            AnimatedVisibility(visible = replyingToMessage != null) {
+                replyingToMessage?.let { target ->
+                    Surface(
+                        color = if (isGlass) {
+                            Color.White.copy(alpha = 0.68f)
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                        },
+                        border = if (isGlass) liquidGlassSpecularBorder(0.85f) else null,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Reply,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Respondiendo a ${target.senderName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = buildReplyPreview(target),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { replyingToMessage = null },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Cancelar respuesta", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Clean Composer Bar with single circular Send/Mic/Stop action on right
             Surface(
-                tonalElevation = 4.dp,
-                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = if (isGlass) 0.dp else 4.dp,
+                color = if (isGlass) Color.White.copy(alpha = 0.64f) else MaterialTheme.colorScheme.surface,
+                border = if (isGlass) liquidGlassSpecularBorder(0.9f) else null,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(
+                            horizontal = 8.dp,
+                            vertical = if (isLandscape) 5.dp else 8.dp
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    FilledTonalIconButton(
+                    IconButton(
+                        onClick = { showStickersDrawer = !showStickersDrawer },
+                        enabled = !isRecording,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("chat_stickers_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.EmojiEmotions,
+                            contentDescription = "Stickers rápidos",
+                            tint = if (showStickersDrawer) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    IconButton(
                         onClick = onOpenNoteItStudio,
                         enabled = !isRecording,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
                             .testTag("chat_noteit_button")
                     ) {
-                        Icon(Icons.Default.Brush, contentDescription = "Enviar dibujo o foto NoteIt")
+                        Icon(
+                            imageVector = Icons.Default.Brush,
+                            contentDescription = "Enviar dibujo o foto NoteIt",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     OutlinedTextField(
                         value = messageInput,
-                        onValueChange = { messageInput = it },
+                        onValueChange = { next ->
+                            messageInput = next
+                            onTypingChanged(next.isNotBlank())
+                        },
                         placeholder = {
-                            Text(if (isRecording) "🎙️ Grabando..." else "Mensaje de amor...")
+                            Text(if (isRecording) "🎙️ Grabando nota..." else "Mensaje de amor...")
                         },
                         enabled = !isRecording,
-                        maxLines = 3,
-                        shape = RoundedCornerShape(22.dp),
+                        maxLines = if (isLandscape) 2 else 3,
+                        shape = RoundedCornerShape(24.dp),
+                        colors = if (isGlass) {
+                            OutlinedTextFieldDefaults.colors(
+                                unfocusedContainerColor = Color.White.copy(alpha = 0.55f),
+                                focusedContainerColor = Color.White.copy(alpha = 0.72f),
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.85f)
+                            )
+                        } else {
+                            OutlinedTextFieldDefaults.colors()
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("chat_message_input")
                     )
 
-                    // Voice Note Record / Stop Button
+                    val hasDraft = messageInput.isNotBlank()
                     FilledIconButton(
                         onClick = {
-                            if (isRecording) {
-                                val recorded = voiceRecorder.stopAndEncodeBase64()
-                                isRecording = false
-                                if (recorded != null) {
-                                    onSendMessage(
-                                        "🎙️ Nota de voz (${recorded.second}s)",
-                                        null,
-                                        "voice",
-                                        recorded.first,
-                                        recorded.second,
-                                        null,
-                                        null
-                                    )
-                                } else {
-                                    voiceError = "La nota de voz fue demasiado larga o vacía."
-                                }
-                            } else {
-                                val hasMic = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.RECORD_AUDIO
-                                ) == PackageManager.PERMISSION_GRANTED
-                                if (hasMic) {
-                                    voiceError = null
-                                    isRecording = voiceRecorder.startRecording()
-                                    if (!isRecording) {
-                                        voiceError = "No se pudo abrir el micrófono en este dispositivo."
+                            when {
+                                isRecording -> {
+                                    val recorded = voiceRecorder.stopAndEncodeBase64()
+                                    isRecording = false
+                                    if (recorded != null) {
+                                        sendWithReply(
+                                            text = "🎙️ Nota de voz (${recorded.second}s)",
+                                            stickerEmoji = null,
+                                            msgType = "voice",
+                                            audioBase64 = recorded.first,
+                                            audioDurationSec = recorded.second
+                                        )
+                                    } else {
+                                        voiceError = "La nota de voz fue demasiado larga o vacía."
                                     }
-                                } else {
-                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                                hasDraft -> {
+                                    val trimmed = messageInput.trim()
+                                    if (trimmed.isNotEmpty() && !isSendCooldown) {
+                                        sendWithReply(trimmed, null, "text")
+                                        messageInput = ""
+                                        onTypingChanged(false)
+                                    }
+                                }
+                                else -> {
+                                    val hasMic = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (hasMic) {
+                                        voiceError = null
+                                        isRecording = voiceRecorder.startRecording()
+                                        if (!isRecording) {
+                                            voiceError = "No se pudo abrir el micrófono en este dispositivo."
+                                        }
+                                    } else {
+                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
                                 }
                             }
                         },
+                        enabled = !(hasDraft && isSendCooldown),
+                        shape = CircleShape,
                         colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = if (isRecording) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.secondaryContainer
+                            containerColor = when {
+                                isRecording -> MaterialTheme.colorScheme.error
+                                hasDraft -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.secondaryContainer
                             },
-                            contentColor = if (isRecording) {
-                                MaterialTheme.colorScheme.onError
-                            } else {
-                                MaterialTheme.colorScheme.onSecondaryContainer
+                            contentColor = when {
+                                isRecording -> MaterialTheme.colorScheme.onError
+                                hasDraft -> MaterialTheme.colorScheme.onPrimary
+                                else -> MaterialTheme.colorScheme.onSecondaryContainer
                             }
                         ),
                         modifier = Modifier
                             .size(48.dp)
-                            .testTag("chat_voice_record_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
-                            contentDescription = if (isRecording) "Detener y enviar nota de voz" else "Grabar nota de voz"
-                        )
-                    }
-
-                    // Send Text Button
-                    FilledIconButton(
-                        onClick = {
-                            val trimmed = messageInput.trim()
-                            if (trimmed.isNotEmpty()) {
-                                onSendMessage(trimmed, null, "text", null, null, null, null)
-                                messageInput = ""
-                            }
-                        },
-                        enabled = messageInput.isNotBlank() && !isRecording,
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .size(48.dp)
                             .testTag("chat_send_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Enviar mensaje")
+                        Icon(
+                            imageVector = when {
+                                isRecording -> Icons.Default.Stop
+                                hasDraft -> Icons.AutoMirrored.Filled.Send
+                                else -> Icons.Default.Mic
+                            },
+                            contentDescription = when {
+                                isRecording -> "Detener y enviar nota de voz"
+                                hasDraft -> "Enviar mensaje"
+                                else -> "Grabar nota de voz"
+                            }
+                        )
                     }
                 }
             }
@@ -562,17 +960,15 @@ fun CoupleChatScreen(
                         val body = CoupleContentRepository.formatLoveText(msg.text, partnerName, myName)
                         Card(
                             shape = RoundedCornerShape(16.dp),
+                            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+                            border = amorCardBorder(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    onSendMessage(
-                                        "[CARTA_ROMANTICA]: ${msg.emoji} ${msg.title}\n\n$body",
-                                        msg.emoji,
-                                        "letter",
-                                        null,
-                                        null,
-                                        null,
-                                        null
+                                    sendWithReply(
+                                        text = "[CARTA_ROMANTICA]: ${msg.emoji} ${msg.title}\n\n$body",
+                                        stickerEmoji = msg.emoji,
+                                        msgType = "letter"
                                     )
                                     showLetterPicker = false
                                 }
@@ -597,6 +993,31 @@ fun CoupleChatScreen(
                 TextButton(onClick = { showLetterPicker = false }) { Text("Cerrar") }
             }
         )
+    }
+}
+
+private fun buildReplyPreview(msg: CoupleChatMessageDoc): String {
+    return when {
+        msg.msgType == "voice" -> "🎙️ Nota de voz (${msg.audioDurationSec ?: 1}s)"
+        !msg.imageBase64.isNullOrBlank() -> "🎨 NoteIt: ${msg.messageText.take(50)}"
+        msg.msgType == "sticker" && !msg.stickerEmoji.isNullOrBlank() -> "${msg.stickerEmoji} Sticker"
+        else -> msg.messageText
+            .removePrefix("[CARTA_ROMANTICA]:")
+            .removePrefix("[DUELO_PREGUNTAS]:")
+            .trim()
+            .take(80)
+            .ifBlank { "Mensaje" }
+    }
+}
+
+private fun formatLastSeen(lastActiveAtMillis: Long): String {
+    val diffMs = (System.currentTimeMillis() - lastActiveAtMillis).coerceAtLeast(0L)
+    val mins = diffMs / 60_000L
+    return when {
+        mins < 1L -> "hace un momento"
+        mins < 60L -> "hace $mins min"
+        mins < 24L * 60L -> SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(lastActiveAtMillis))
+        else -> SimpleDateFormat("dd MMM", Locale("es", "ES")).format(Date(lastActiveAtMillis))
     }
 }
 
@@ -674,6 +1095,7 @@ private fun CoupleAvatarCircle(
 private fun ChatMessageBubble(
     msg: CoupleChatMessageDoc,
     isMine: Boolean,
+    isSeenByPartner: Boolean,
     isPlayingVoice: Boolean,
     isWideLayout: Boolean,
     showAvatar: Boolean,
@@ -683,6 +1105,7 @@ private fun ChatMessageBubble(
     showReactionPicker: Boolean,
     onToggleReactionPicker: () -> Unit,
     onSelectReaction: (String) -> Unit,
+    onReplyClick: () -> Unit,
     onToggleHeart: () -> Unit,
     onReturnHug: () -> Unit,
     onPlayVoice: () -> Unit,
@@ -704,6 +1127,7 @@ private fun ChatMessageBubble(
     val reactionChoices = remember { listOf("❤️", "🥰", "😂", "🫂", "🔥", "✨") }
     val activeReaction = msg.reactionEmoji?.takeIf { it.isNotBlank() }
         ?: if (msg.heartReaction) "❤️" else null
+    val isGlass = isLiquidGlassTheme()
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -712,12 +1136,14 @@ private fun ChatMessageBubble(
         AnimatedVisibility(visible = showReactionPicker) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                tonalElevation = 4.dp,
-                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = if (isGlass) 0.dp else 4.dp,
+                color = if (isGlass) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.surface,
+                border = if (isGlass) liquidGlassSpecularBorder(0.95f) else null,
                 modifier = Modifier.padding(bottom = 6.dp)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     reactionChoices.forEach { emoji ->
@@ -734,6 +1160,30 @@ private fun ChatMessageBubble(
                                 text = emoji,
                                 fontSize = 18.sp,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = onReplyClick,
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Reply,
+                                contentDescription = "Responder",
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "Resp.",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -756,21 +1206,25 @@ private fun ChatMessageBubble(
                 )
             }
 
+            val bubbleShape = RoundedCornerShape(
+                topStart = 20.dp,
+                topEnd = 20.dp,
+                bottomStart = if (isMine) 20.dp else 4.dp,
+                bottomEnd = if (isMine) 4.dp else 20.dp
+            )
+            val bubbleContainer = when {
+                isGlass && isMine -> Color(0xFFD6F0FF).copy(alpha = 0.72f)
+                isGlass -> Color.White.copy(alpha = 0.68f)
+                isHug -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                isSpecialLetter || isQuizDuel || isVideoCall || isVoiceCall -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
+                isMine -> MaterialTheme.colorScheme.primaryContainer
+                else -> MaterialTheme.colorScheme.surfaceVariant
+            }
+
             Card(
-                shape = RoundedCornerShape(
-                    topStart = 20.dp,
-                    topEnd = 20.dp,
-                    bottomStart = if (isMine) 20.dp else 4.dp,
-                    bottomEnd = if (isMine) 4.dp else 20.dp
-                ),
-                colors = CardDefaults.cardColors(
-                    containerColor = when {
-                        isHug -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
-                        isSpecialLetter || isQuizDuel || isVideoCall || isVoiceCall -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
-                        isMine -> MaterialTheme.colorScheme.primaryContainer
-                        else -> MaterialTheme.colorScheme.surfaceVariant
-                    }
-                ),
+                shape = bubbleShape,
+                colors = CardDefaults.cardColors(containerColor = bubbleContainer),
+                border = if (isGlass) liquidGlassSpecularBorder(0.9f) else null,
                 modifier = Modifier
                     .widthIn(max = if (isWideLayout) 460.dp else 305.dp)
                     .combinedClickable(
@@ -788,6 +1242,44 @@ private fun ChatMessageBubble(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
+
+                    if (!msg.replyToPreview.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = if (isGlass) 0.55f else 0.7f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .height(26.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = msg.replyToSenderName ?: "Mensaje",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = msg.replyToPreview,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     if (msg.msgType == "sticker" && !msg.stickerEmoji.isNullOrBlank()) {
                         Text(msg.stickerEmoji, fontSize = 44.sp)
@@ -997,18 +1489,35 @@ private fun ChatMessageBubble(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text(
                                 text = timeText,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (isMine) {
+                                val msgCreated = msg.createdAt != null
+                                Icon(
+                                    imageVector = if (isSeenByPartner || msgCreated) Icons.Default.DoneAll else Icons.Default.Done,
+                                    contentDescription = if (isSeenByPartner) "Visto por tu pareja" else "Enviado",
+                                    tint = if (isSeenByPartner) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                if (isSeenByPartner) {
+                                    Text(
+                                        text = "Visto",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
                             if (activeReaction != null) {
                                 Surface(
                                     onClick = onToggleReactionPicker,
                                     shape = RoundedCornerShape(999.dp),
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f)
                                 ) {
                                     Text(
                                         text = activeReaction,
@@ -1019,10 +1528,21 @@ private fun ChatMessageBubble(
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onReplyClick,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Reply,
+                                    contentDescription = "Responder mensaje",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             if (isSpecialLetter || isQuizDuel) {
                                 IconButton(
                                     onClick = onSaveToJar,
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(
                                         Icons.Default.BookmarkAdd,
@@ -1034,7 +1554,7 @@ private fun ChatMessageBubble(
                             }
                             IconButton(
                                 onClick = onToggleHeart,
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
                                     imageVector = if (activeReaction != null) Icons.Default.Favorite else Icons.Default.FavoriteBorder,

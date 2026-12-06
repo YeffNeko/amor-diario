@@ -1,10 +1,12 @@
 package com.example.amordiario.wear
 
 import android.content.Context
+import android.content.Intent
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.util.Base64
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,15 +16,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,10 +40,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.io.File
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.AppScaffold
@@ -51,16 +59,30 @@ import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
+import java.io.File
+import kotlin.math.roundToInt
+
+private enum class WearSection {
+    SUMMARY,
+    DISTANCE,
+    CHAT,
+    MOODS,
+    DAILY_QUESTION
+}
 
 class WearMainActivity : ComponentActivity() {
+    private val requestedSectionState = mutableStateOf<WearSection?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WearStateStore.load(applicationContext)
         WearStateStore.syncFromDataLayer(applicationContext)
+        handleTileSectionIntent(intent)
 
         setContent {
             val snapshot by WearStateStore.snapshot.collectAsStateWithLifecycle()
             var statusNote by remember { mutableStateOf<String?>(null) }
+            val requestedSection by requestedSectionState
 
             val wearColors = remember(snapshot.themeKey) {
                 wearColorSchemeForTheme(snapshot.themeKey)
@@ -70,7 +92,14 @@ class WearMainActivity : ComponentActivity() {
                 WearAmorWatchApp(
                     snapshot = snapshot,
                     statusNote = statusNote,
+                    requestedSection = requestedSection,
+                    onConsumedRequestedSection = { requestedSectionState.value = null },
                     onSendQuickAction = { type, emoji, label ->
+                        if (type == "heartbeat" || type == "hug") {
+                            WearHaptics.performHeartbeatPulse(applicationContext)
+                        } else {
+                            WearHaptics.performSoftTap(applicationContext)
+                        }
                         if (type == "mood") {
                             WearStateStore.updateLocalMyMood(applicationContext, "$emoji $label")
                         }
@@ -92,9 +121,26 @@ class WearMainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleTileSectionIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         WearStateStore.syncFromDataLayer(applicationContext)
+    }
+
+    private fun handleTileSectionIntent(intent: Intent?) {
+        val raw = intent?.getStringExtra("wear_section") ?: return
+        requestedSectionState.value = when (raw.uppercase()) {
+            "DISTANCE" -> WearSection.DISTANCE
+            "CHAT" -> WearSection.CHAT
+            "MOODS" -> WearSection.MOODS
+            "DAILY_QUESTION" -> WearSection.DAILY_QUESTION
+            else -> WearSection.SUMMARY
+        }
     }
 }
 
@@ -215,18 +261,59 @@ private class WearWhisperPlayer(private val context: Context) {
 private fun WearAmorWatchApp(
     snapshot: WearCoupleSnapshot,
     statusNote: String?,
+    requestedSection: WearSection?,
+    onConsumedRequestedSection: () -> Unit,
     onSendQuickAction: (type: String, emoji: String, label: String) -> Unit
 ) {
     val context = LocalContext.current
     val whisperPlayer = remember(context) { WearWhisperPlayer(context.applicationContext) }
     var isPlayingWhisper by remember { mutableStateOf(false) }
     var whisperError by remember { mutableStateOf<String?>(null) }
+    var currentSection by remember { mutableStateOf(WearSection.SUMMARY) }
+
+    LaunchedEffect(requestedSection) {
+        if (requestedSection != null) {
+            currentSection = requestedSection
+            onConsumedRequestedSection()
+        }
+    }
 
     DisposableEffect(snapshot.whisperAudioBase64) {
         onDispose {
             whisperPlayer.stop()
             isPlayingWhisper = false
         }
+    }
+
+    BackHandler(enabled = currentSection != WearSection.SUMMARY) {
+        currentSection = WearSection.SUMMARY
+    }
+
+    val distanceLabel = remember(snapshot.distanceKm) {
+        if (snapshot.distanceKm >= 0.0) {
+            if (snapshot.distanceKm < 1.0) "${(snapshot.distanceKm * 1000).roundToInt()} m entre ustedes"
+            else "${snapshot.distanceKm.roundToInt()} km entre ustedes"
+        } else {
+            "GPS pendiente en teléfono"
+        }
+    }
+
+    val recentMsgs = remember(snapshot.recentMessagesCompact) {
+        snapshot.recentMessageLines()
+    }
+
+    val selfLocTs = snapshot.selfLocationUpdatedAtMillis.takeIf { it > 0L } ?: snapshot.locationUpdatedAtMillis
+    val partnerLocTs = snapshot.partnerLocationUpdatedAtMillis.takeIf { it > 0L } ?: snapshot.locationUpdatedAtMillis
+    val statusTs = snapshot.partnerStatusUpdatedAtMillis.takeIf { it > 0L } ?: snapshot.updatedAtMillis
+
+    val selfLocTimeText = remember(selfLocTs) {
+        WearStateStore.formatRelativeTimeEs(selfLocTs)
+    }
+    val partnerLocTimeText = remember(partnerLocTs) {
+        WearStateStore.formatRelativeTimeEs(partnerLocTs)
+    }
+    val statusFreshnessText = remember(statusTs) {
+        WearStateStore.formatRelativeTimeEs(statusTs)
     }
 
     AppScaffold {
@@ -240,278 +327,624 @@ private fun WearAmorWatchApp(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                item {
-                    ListHeader(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .transformedHeight(this, transformationSpec),
-                        transformation = SurfaceTransformation(transformationSpec)
-                    ) {
-                        Text(
-                            text = snapshot.coupleTitle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                // Days Together & Reunion Countdown Card
-                item {
-                    Card(
-                        onClick = { onSendQuickAction("hug", "🫂", "Abrazo desde el reloj") },
-                        transformation = SurfaceTransformation(transformationSpec),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .transformedHeight(this, transformationSpec)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Favorite,
-                                    contentDescription = "Días juntos",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = "${snapshot.daysTogether} días juntos",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.FlightTakeoff,
-                                    contentDescription = "Cuenta regresiva",
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
-                                Text(
-                                    text = "Reencuentro en ${snapshot.daysToReunion}d",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Partner Mood & Quick Note Card
-                item {
-                    Card(
-                        onClick = { onSendQuickAction("mood", "🥰", "Feliz contigo") },
-                        transformation = SurfaceTransformation(transformationSpec),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .transformedHeight(this, transformationSpec)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = "Pareja: ${snapshot.partnerMood}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "“${snapshot.quickNote}”",
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "Tú: ${snapshot.myMood}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                // Pet Status Card
-                item {
-                    Card(
-                        onClick = {},
-                        transformation = SurfaceTransformation(transformationSpec),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .transformedHeight(this, transformationSpec)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Pets,
-                                contentDescription = "Mascota",
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
-                            Text(
-                                text = snapshot.petSummary,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                // Voice Whisper Playback Card
-                if (snapshot.whisperAudioBase64.isNotBlank()) {
+                if (currentSection != WearSection.SUMMARY) {
                     item {
-                        Card(
-                            onClick = {
-                                if (isPlayingWhisper) {
-                                    whisperPlayer.stop()
-                                    isPlayingWhisper = false
-                                } else {
-                                    whisperError = null
-                                    val started = whisperPlayer.playBase64(
-                                        base64Audio = snapshot.whisperAudioBase64,
-                                        onFinished = { isPlayingWhisper = false },
-                                        onError = {
-                                            isPlayingWhisper = false
-                                            whisperError = "No se pudo reproducir el susurro"
-                                        }
-                                    )
-                                    isPlayingWhisper = started
-                                }
-                            },
+                        FilledTonalButton(
+                            onClick = { currentSection = WearSection.SUMMARY },
                             transformation = SurfaceTransformation(transformationSpec),
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Volver"
+                                )
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .transformedHeight(this, transformationSpec)
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = when {
-                                            isPlayingWhisper -> Icons.Default.Stop
-                                            else -> Icons.Default.PlayArrow
-                                        },
-                                        contentDescription = if (isPlayingWhisper) "Detener susurro" else "Reproducir susurro",
-                                        tint = MaterialTheme.colorScheme.primary
+                            Text("Volver al inicio", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+
+                when (currentSection) {
+                    WearSection.SUMMARY -> {
+                        item {
+                            ListHeader(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec),
+                                transformation = SurfaceTransformation(transformationSpec)
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = snapshot.coupleTitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = if (isPlayingWhisper) "Detener susurro" else "Susurro (${snapshot.whisperDurationSec.coerceAtLeast(1L)}s)",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
+                                        text = "${snapshot.partnerPresenceLabel.ifBlank { "Conectados 💞" }} · $statusFreshnessText",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.GraphicEq,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.secondary
-                                    )
+                            }
+                        }
+
+                        item {
+                            Card(
+                                onClick = { onSendQuickAction("heartbeat", "💓", "Latido rápido desde reloj") },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Favorite,
+                                            contentDescription = "Días juntos",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "${snapshot.daysTogether} días juntos",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.FlightTakeoff,
+                                            contentDescription = "Cuenta regresiva",
+                                            tint = MaterialTheme.colorScheme.secondary
+                                        )
+                                        Text(
+                                            text = "Reencuentro en ${snapshot.daysToReunion}d",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     Text(
-                                        text = snapshot.whisperTitle.ifBlank { "Nota de voz de tu amor" },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (!whisperError.isNullOrBlank()) {
-                                    Text(
-                                        text = whisperError.orEmpty(),
+                                        text = "Toca para enviar un latido 💓",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
                         }
-                    }
-                }
 
-                if (!statusNote.isNullOrBlank()) {
-                    item {
-                        Text(
-                            text = statusNote,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
+                        item {
+                            Card(
+                                onClick = { currentSection = WearSection.MOODS },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = "Pareja: ${snapshot.partnerMood}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "“${snapshot.quickNote}”",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Tú: ${snapshot.myMood}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
 
-                item {
-                    ListHeader(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .transformedHeight(this, transformationSpec),
-                        transformation = SurfaceTransformation(transformationSpec)
-                    ) {
-                        Text("Envío rápido")
-                    }
-                }
+                        item {
+                            Card(
+                                onClick = {},
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Pets,
+                                        contentDescription = "Mascota",
+                                        tint = MaterialTheme.colorScheme.secondary
+                                    )
+                                    Text(
+                                        text = snapshot.petSummary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
 
-                item {
-                    Button(
-                        onClick = { onSendQuickAction("mood", "🥰", "Feliz contigo") },
-                        transformation = SurfaceTransformation(transformationSpec),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .transformedHeight(this, transformationSpec)
-                    ) {
-                        Text("🥰 Feliz contigo", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+                        if (snapshot.whisperAudioBase64.isNotBlank()) {
+                            item {
+                                Card(
+                                    onClick = {
+                                        if (isPlayingWhisper) {
+                                            whisperPlayer.stop()
+                                            isPlayingWhisper = false
+                                        } else {
+                                            whisperError = null
+                                            val started = whisperPlayer.playBase64(
+                                                base64Audio = snapshot.whisperAudioBase64,
+                                                onFinished = { isPlayingWhisper = false },
+                                                onError = {
+                                                    isPlayingWhisper = false
+                                                    whisperError = "No se pudo reproducir"
+                                                }
+                                            )
+                                            isPlayingWhisper = started
+                                        }
+                                    },
+                                    transformation = SurfaceTransformation(transformationSpec),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .transformedHeight(this, transformationSpec)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isPlayingWhisper) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                                contentDescription = if (isPlayingWhisper) "Detener" else "Reproducir",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = if (isPlayingWhisper) "Detener susurro" else "Susurro (${snapshot.whisperDurationSec.coerceAtLeast(1L)}s)",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.GraphicEq,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                            Text(
+                                                text = snapshot.whisperTitle.ifBlank { "Nota de voz de tu amor" },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (!whisperError.isNullOrBlank()) {
+                                            Text(
+                                                text = whisperError.orEmpty(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
-                item {
-                    FilledTonalButton(
-                        onClick = { onSendQuickAction("mood", "🥺", "Te extraño") },
-                        transformation = SurfaceTransformation(transformationSpec),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .transformedHeight(this, transformationSpec)
-                    ) {
-                        Text("🥺 Te extraño", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+                        if (!statusNote.isNullOrBlank()) {
+                            item {
+                                Text(
+                                    text = statusNote,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
 
-                item {
-                    FilledTonalButton(
-                        onClick = { onSendQuickAction("hug", "🫂", "Abrazo desde el reloj") },
-                        transformation = SurfaceTransformation(transformationSpec),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .transformedHeight(this, transformationSpec)
-                    ) {
-                        Text("🫂 Enviar Abrazo", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+                        item {
+                            ListHeader(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec),
+                                transformation = SurfaceTransformation(transformationSpec)
+                            ) {
+                                Text("Secciones del reloj")
+                            }
+                        }
 
-                item {
-                    FilledTonalButton(
-                        onClick = { onSendQuickAction("note", "💌", "Te amo mucho") },
-                        transformation = SurfaceTransformation(transformationSpec),
-                        icon = {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Enviar notita"
+                        item {
+                            FilledTonalButton(
+                                onClick = { currentSection = WearSection.DISTANCE },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                icon = { Icon(Icons.Default.LocationOn, contentDescription = "Distancia") },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text(distanceLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        item {
+                            FilledTonalButton(
+                                onClick = { currentSection = WearSection.CHAT },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                icon = { Icon(Icons.Default.ChatBubble, contentDescription = "Chat") },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text(
+                                    text = if (recentMsgs.isNotEmpty()) "Chat (${recentMsgs.size} recientes)" else "Chat y respuestas",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        item {
+                            FilledTonalButton(
+                                onClick = { currentSection = WearSection.MOODS },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                icon = { Icon(Icons.Default.Mood, contentDescription = "Ánimo y Latidos") },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text("Latidos y Ánimo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        item {
+                            FilledTonalButton(
+                                onClick = { currentSection = WearSection.DAILY_QUESTION },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                icon = { Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Pregunta del Día") },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text("Pregunta del Día", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        item {
+                            Text(
+                                text = "Amor Diario v${snapshot.appVersion.ifBlank { "4.5.6" }}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
                             )
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .transformedHeight(this, transformationSpec)
-                    ) {
-                        Text("💌 Notita: Te amo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+
+                    WearSection.DISTANCE -> {
+                        item {
+                            ListHeader(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec),
+                                transformation = SurfaceTransformation(transformationSpec)
+                            ) {
+                                Text("Distancia en vivo 📍")
+                            }
+                        }
+
+                        item {
+                            Card(
+                                onClick = {},
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = distanceLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "Tú (${snapshot.selfCity.ifBlank { "GPS" }}): $selfLocTimeText",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Pareja (${snapshot.partnerCity.ifBlank { "GPS" }}): $partnerLocTimeText",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Estado pareja: $statusFreshnessText",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        item {
+                            Button(
+                                onClick = { onSendQuickAction("heartbeat", "💓", "Latido a la distancia") },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text("💓 Latido a la distancia", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+
+                    WearSection.CHAT -> {
+                        item {
+                            ListHeader(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec),
+                                transformation = SurfaceTransformation(transformationSpec)
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("Chat reciente 💬")
+                                    Text(
+                                        text = snapshot.partnerPresenceLabel.ifBlank { "Conectados" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        if (recentMsgs.isEmpty()) {
+                            item {
+                                Card(
+                                    onClick = {},
+                                    transformation = SurfaceTransformation(transformationSpec),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .transformedHeight(this, transformationSpec)
+                                ) {
+                                    Text(
+                                        text = "Sin mensajes recientes sincronizados aún.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        } else {
+                            recentMsgs.forEach { line ->
+                                item {
+                                    Card(
+                                        onClick = {},
+                                        transformation = SurfaceTransformation(transformationSpec),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .transformedHeight(this, transformationSpec)
+                                    ) {
+                                        Text(
+                                            text = line,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            ListHeader(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec),
+                                transformation = SurfaceTransformation(transformationSpec)
+                            ) {
+                                Text("Respuestas rápidas")
+                            }
+                        }
+
+                        val replies = listOf(
+                            "💖" to "Te amo 💖",
+                            "🏃" to "Ya voy 🏃",
+                            "🥰" to "¿Cómo estás? 🥰",
+                            "🥺" to "Te extraño 🥺"
+                        )
+                        replies.forEach { (emoji, label) ->
+                            item {
+                                FilledTonalButton(
+                                    onClick = { onSendQuickAction("reply", emoji, label) },
+                                    transformation = SurfaceTransformation(transformationSpec),
+                                    icon = { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = label) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .transformedHeight(this, transformationSpec)
+                                ) {
+                                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+
+                        if (!statusNote.isNullOrBlank()) {
+                            item {
+                                Text(
+                                    text = statusNote,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+
+                    WearSection.MOODS -> {
+                        item {
+                            ListHeader(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec),
+                                transformation = SurfaceTransformation(transformationSpec)
+                            ) {
+                                Text("Latidos y Ánimo 💓")
+                            }
+                        }
+
+                        item {
+                            Button(
+                                onClick = { onSendQuickAction("heartbeat", "💓", "Latido rápido") },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text("💓 Latido rápido", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        item {
+                            FilledTonalButton(
+                                onClick = { onSendQuickAction("hug", "🫂", "Abrazo desde el reloj") },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text("🫂 Abrazo fuerte", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        item {
+                            FilledTonalButton(
+                                onClick = { onSendQuickAction("mood", "🥰", "Feliz contigo") },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text("🥰 Feliz contigo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        item {
+                            FilledTonalButton(
+                                onClick = { onSendQuickAction("mood", "🥺", "Te extraño") },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text("🥺 Te extraño", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        item {
+                            FilledTonalButton(
+                                onClick = { onSendQuickAction("mood", "☕", "Pensando en ti") },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text("☕ Pensando en ti", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        if (!statusNote.isNullOrBlank()) {
+                            item {
+                                Text(
+                                    text = statusNote,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+
+                    WearSection.DAILY_QUESTION -> {
+                        item {
+                            ListHeader(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec),
+                                transformation = SurfaceTransformation(transformationSpec)
+                            ) {
+                                Text("Pregunta del Día 🔒")
+                            }
+                        }
+
+                        item {
+                            Card(
+                                onClick = {},
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text(
+                                        text = snapshot.dailyQuestionText.ifBlank {
+                                            "Abre Amor Diario en tu teléfono para sincronizar la pregunta de hoy."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = if (snapshot.myQuestionAnswered) "Tú: ✓ Respondida" else "Tú: ⏳ Pendiente",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (snapshot.myQuestionAnswered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = if (snapshot.partnerQuestionAnswered) "Pareja: ✓ Respondida" else "Pareja: ⏳ Esperando",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (snapshot.partnerQuestionAnswered) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!snapshot.myQuestionAnswered) {
+                            item {
+                                Text(
+                                    text = "Respóndela en tu teléfono para desbloquear ambas respuestas 💌",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

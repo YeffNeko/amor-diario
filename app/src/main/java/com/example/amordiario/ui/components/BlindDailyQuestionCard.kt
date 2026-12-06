@@ -79,9 +79,8 @@ fun BlindDailyQuestionCard(
 
     Card(
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.50f)
-        ),
+        colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.50f)),
+        border = amorCardBorder(),
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize()

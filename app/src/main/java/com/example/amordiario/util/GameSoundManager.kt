@@ -21,7 +21,11 @@ enum class GameSoundEffect {
     FLIP,
     SPIN,
     SUCCESS,
-    KISS
+    KISS,
+    MSG_SENT,
+    MSG_RECEIVED,
+    WHISPER,
+    HEARTBEAT
 }
 
 /**
@@ -87,7 +91,11 @@ class GameSoundManager(context: Context) {
                 GameSoundEffect.FLIP to createSweepWav(cache, "sfx_flip.wav", 380.0, 740.0, 120, 0.32),
                 GameSoundEffect.SPIN to createSweepWav(cache, "sfx_spin.wav", 280.0, 920.0, 220, 0.30),
                 GameSoundEffect.SUCCESS to createToneWav(cache, "sfx_success.wav", doubleArrayOf(523.25, 659.25, 783.99, 1046.5), 95, 0.42),
-                GameSoundEffect.KISS to createSweepWav(cache, "sfx_kiss.wav", 880.0, 440.0, 110, 0.38)
+                GameSoundEffect.KISS to createSweepWav(cache, "sfx_kiss.wav", 880.0, 440.0, 110, 0.38),
+                GameSoundEffect.MSG_SENT to createSweepWav(cache, "sfx_msg_sent.wav", 620.0, 980.0, 75, 0.24),
+                GameSoundEffect.MSG_RECEIVED to createToneWav(cache, "sfx_msg_recv.wav", doubleArrayOf(659.25, 880.0), 70, 0.28),
+                GameSoundEffect.WHISPER to createSweepWav(cache, "sfx_whisper.wav", 480.0, 660.0, 145, 0.22),
+                GameSoundEffect.HEARTBEAT to createToneWav(cache, "sfx_heartbeat.wav", doubleArrayOf(196.0, 246.94), 95, 0.38)
             )
             defs.forEach { (effect, file) ->
                 if (file.exists()) {

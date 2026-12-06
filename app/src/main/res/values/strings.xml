@@ -7,4 +7,10 @@
     <string name="widget_pet_mood_description">Muestra tu mascota de pareja, estados de ánimo del día, clima real y reencuentro.</string>
     <string name="widget_days_together_title">Amor Diario · Días Juntos</string>
     <string name="widget_days_together_description">Contador estético con los días exactos juntos, fecha de inicio y cuenta regresiva.</string>
+    <string name="widget_glance_couple_days_title">Amor Diario · Pareja y Días (Glance)</string>
+    <string name="widget_glance_couple_days_description">Widget adaptable al tema con días juntos, avatar/iniciales, ánimo y última vez en línea.</string>
+    <string name="widget_glance_distance_msg_title">Amor Diario · Distancia y Mensaje</string>
+    <string name="widget_glance_distance_msg_description">Muestra la distancia en vivo, hora de actualización y vista previa del último mensaje al chat.</string>
+    <string name="widget_glance_heartbeat_title">Amor Diario · Latido Rápido</string>
+    <string name="widget_glance_heartbeat_description">Botón directo en la pantalla de inicio para enviar un latido instantáneo a tu pareja.</string>
 </resources>

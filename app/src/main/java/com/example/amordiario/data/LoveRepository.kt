@@ -1305,7 +1305,8 @@ class LoveRepository(
         latitude: Double?,
         longitude: Double?,
         cityLabel: String?,
-        locationShared: Boolean
+        locationShared: Boolean,
+        locationUpdatedAtMillis: Long? = null
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Sin sesión"))
         val path = "couples/$coupleId/members/$uid"
@@ -1320,6 +1321,7 @@ class LoveRepository(
                 "longitude" to longitude?.coerceIn(-180.0, 180.0),
                 "cityLabel" to cityLabel?.trim()?.take(80)?.ifBlank { null },
                 "locationShared" to locationShared,
+                "locationUpdatedAtMillis" to locationUpdatedAtMillis?.coerceAtLeast(0L),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null } as Map<String, Any>
 
@@ -1332,6 +1334,39 @@ class LoveRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(FirestoreOperationException(OperationType.UPDATE, path, e))
+        }
+    }
+
+    suspend fun updateMyPresence(
+        coupleId: String,
+        onlineNow: Boolean? = null,
+        lastActiveAtMillis: Long? = null,
+        typingUntilMillis: Long? = null,
+        lastReadChatMillis: Long? = null,
+        readReceiptsEnabled: Boolean? = null
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Sin sesión"))
+        val path = "couples/$coupleId/members/$uid"
+        return try {
+            val payload = mutableMapOf<String, Any?>()
+            if (onlineNow != null) payload["onlineNow"] = onlineNow
+            if (lastActiveAtMillis != null) payload["lastActiveAtMillis"] = lastActiveAtMillis.coerceAtLeast(0L)
+            if (typingUntilMillis != null) payload["typingUntilMillis"] = typingUntilMillis.coerceAtLeast(0L)
+            if (lastReadChatMillis != null) payload["lastReadChatMillis"] = lastReadChatMillis.coerceAtLeast(0L)
+            if (readReceiptsEnabled != null) payload["readReceiptsEnabled"] = readReceiptsEnabled
+            if (payload.isEmpty()) return Result.success(Unit)
+            payload["updatedAt"] = FieldValue.serverTimestamp()
+
+            @Suppress("UNCHECKED_CAST")
+            db.collection("couples").document(coupleId)
+                .collection("members").document(uid)
+                .update(payload as Map<String, Any>).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "updateMyPresence skipped: ${e.message}")
+            Result.failure(e)
         }
     }
 
@@ -1366,7 +1401,10 @@ class LoveRepository(
         audioBase64: String? = null,
         audioDurationSec: Long? = null,
         imageBase64: String? = null,
-        mediaUrl: String? = null
+        mediaUrl: String? = null,
+        replyToId: String? = null,
+        replyToSenderName: String? = null,
+        replyToPreview: String? = null
     ): Result<Unit> {
         val msgId = UUID.randomUUID().toString().replace("-", "").take(24)
         val path = "couples/$coupleId/messages/$msgId"
@@ -1393,6 +1431,9 @@ class LoveRepository(
                 "audioDurationSec" to audioDurationSec?.coerceIn(0L, 120L),
                 "imageBase64" to imageBase64?.take(280000),
                 "mediaUrl" to mediaUrl?.trim()?.take(500)?.ifBlank { null },
+                "replyToId" to replyToId?.trim()?.take(128)?.ifBlank { null },
+                "replyToSenderName" to replyToSenderName?.trim()?.take(60)?.ifBlank { null },
+                "replyToPreview" to replyToPreview?.trim()?.take(160)?.ifBlank { null },
                 "heartReaction" to false,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -1871,24 +1912,29 @@ class LoveRepository(
                     }
                     Result.success(Unit)
                 }
-                "hug" -> {
+                "hug", "heartbeat" -> {
                     val targetUid = memberUids.firstOrNull { it != uid } ?: uid
                     sendVirtualHug(coupleId, targetUid)
+                    val isHeartbeat = type == "heartbeat"
                     sendChatMessage(
                         coupleId = coupleId,
                         memberUids = memberUids,
                         senderName = displayName,
-                        messageText = "¡Te mandé un abrazo gigante desde mi reloj! 🫂💞",
-                        stickerEmoji = "🫂",
+                        messageText = if (isHeartbeat) {
+                            "💓 ¡Latido enviado desde mi reloj: ${label.ifBlank { "Te siento cerca" }}!"
+                        } else {
+                            "¡Te mandé un abrazo gigante desde mi reloj! 🫂💞"
+                        },
+                        stickerEmoji = if (isHeartbeat) emojiOrValue.ifBlank { "💓" }.take(32) else "🫂",
                         msgType = "hug"
                     )
                 }
-                "note" -> {
+                "note", "reply" -> {
                     sendChatMessage(
                         coupleId = coupleId,
                         memberUids = memberUids,
                         senderName = displayName,
-                        messageText = "⌚ Notita desde el reloj: $label",
+                        messageText = if (type == "reply") "⌚ $label" else "⌚ Notita desde el reloj: $label",
                         stickerEmoji = emojiOrValue.take(32),
                         msgType = "text"
                     )

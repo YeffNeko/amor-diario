@@ -20,6 +20,7 @@ class LoveNotificationManager(private val context: Context) {
         const val CHANNEL_MESSAGES = "amor_diario_couple_messages"
         const val CHANNEL_REQUESTS = "amor_diario_friend_requests"
         const val CHANNEL_DAILY = "amor_diario_daily_love"
+        const val CHANNEL_ACTIVITY = "amor_diario_couple_activity"
         const val EXTRA_OPEN_REQUESTS = "extra_open_requests"
     }
 
@@ -56,9 +57,19 @@ class LoveNotificationManager(private val context: Context) {
             description = "Saludos diarios románticos y recordatorios de aniversario"
         }
 
+        val activityChannel = NotificationChannel(
+            CHANNEL_ACTIVITY,
+            "Actividad de Pareja",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Susurros de voz, latidos, respuestas de preguntas, recuerdos y ánimo de tu pareja"
+            enableVibration(true)
+        }
+
         manager.createNotificationChannel(msgChannel)
         manager.createNotificationChannel(reqChannel)
         manager.createNotificationChannel(dailyChannel)
+        manager.createNotificationChannel(activityChannel)
     }
 
     fun hasNotificationPermission(): Boolean {
@@ -174,6 +185,45 @@ class LoveNotificationManager(private val context: Context) {
 
         try {
             NotificationManagerCompat.from(context).notify(2026, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    fun showActivityNotification(
+        coupleId: String,
+        targetCoupleIdFilter: String,
+        tagKey: String,
+        title: String,
+        body: String
+    ) {
+        if (coupleId.isBlank() || coupleId != targetCoupleIdFilter) return
+        if (!hasNotificationPermission()) return
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            tagKey.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ACTIVITY)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body.take(140))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(320)))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(
+                ("act_${coupleId}_$tagKey").hashCode(),
+                notification
+            )
         } catch (_: SecurityException) {
         }
     }

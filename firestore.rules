@@ -115,10 +115,16 @@ service cloud.firestore {
              (!('longitude' in data) || data.longitude == null || (data.longitude is number && data.longitude >= -180.0 && data.longitude <= 180.0)) &&
              (!('cityLabel' in data) || data.cityLabel == null || (data.cityLabel is string && data.cityLabel.size() <= 80)) &&
              data.locationShared is bool &&
+             (!('locationUpdatedAtMillis' in data) || data.locationUpdatedAtMillis == null || (data.locationUpdatedAtMillis is int && data.locationUpdatedAtMillis >= 0)) &&
              (!('batteryPercent' in data) || data.batteryPercent == null || (data.batteryPercent is int && data.batteryPercent >= 0 && data.batteryPercent <= 100)) &&
              (!('charging' in data) || data.charging == null || data.charging is bool) &&
              (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
              (!('avatarBase64' in data) || data.avatarBase64 == null || (data.avatarBase64 is string && data.avatarBase64.size() <= 120000)) &&
+             (!('onlineNow' in data) || data.onlineNow == null || data.onlineNow is bool) &&
+             (!('lastActiveAtMillis' in data) || data.lastActiveAtMillis == null || (data.lastActiveAtMillis is int && data.lastActiveAtMillis >= 0)) &&
+             (!('typingUntilMillis' in data) || data.typingUntilMillis == null || (data.typingUntilMillis is int && data.typingUntilMillis >= 0)) &&
+             (!('lastReadChatMillis' in data) || data.lastReadChatMillis == null || (data.lastReadChatMillis is int && data.lastReadChatMillis >= 0)) &&
+             (!('readReceiptsEnabled' in data) || data.readReceiptsEnabled == null || data.readReceiptsEnabled is bool) &&
              (!('lastHugAt' in data) || data.lastHugAt == null || (data.lastHugAt is timestamp && data.lastHugAt <= request.time)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -136,6 +142,9 @@ service cloud.firestore {
              (!('audioDurationSec' in data) || data.audioDurationSec == null || (data.audioDurationSec is int && data.audioDurationSec >= 0 && data.audioDurationSec <= 120)) &&
              (!('imageBase64' in data) || data.imageBase64 == null || (data.imageBase64 is string && data.imageBase64.size() <= 280000)) &&
              (!('mediaUrl' in data) || data.mediaUrl == null || (data.mediaUrl is string && data.mediaUrl.size() <= 500)) &&
+             (!('replyToId' in data) || data.replyToId == null || (data.replyToId is string && data.replyToId.size() <= 128)) &&
+             (!('replyToSenderName' in data) || data.replyToSenderName == null || (data.replyToSenderName is string && data.replyToSenderName.size() <= 60)) &&
+             (!('replyToPreview' in data) || data.replyToPreview == null || (data.replyToPreview is string && data.replyToPreview.size() <= 160)) &&
              data.heartReaction is bool &&
              (!('reactionEmoji' in data) || data.reactionEmoji == null || (data.reactionEmoji is string && data.reactionEmoji.size() <= 16)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -395,8 +404,10 @@ service cloud.firestore {
                          ]) &&
                          incoming().keys().hasOnly([
                            'userId', 'memberUids', 'displayName', 'moodEmoji', 'moodLabel',
-                           'moodNote', 'latitude', 'longitude', 'cityLabel', 'locationShared',
-                           'batteryPercent', 'charging', 'photoUrl', 'avatarBase64', 'lastHugAt', 'createdAt', 'updatedAt'
+                           'moodNote', 'latitude', 'longitude', 'cityLabel', 'locationShared', 'locationUpdatedAtMillis',
+                           'batteryPercent', 'charging', 'photoUrl', 'avatarBase64',
+                           'onlineNow', 'lastActiveAtMillis', 'typingUntilMillis', 'lastReadChatMillis', 'readReceiptsEnabled',
+                           'lastHugAt', 'createdAt', 'updatedAt'
                          ]) &&
                          isValidCoupleMemberStatus(incoming());
         allow update: if isSignedIn() &&
@@ -411,7 +422,10 @@ service cloud.firestore {
                             incoming().diff(existing()).affectedKeys().hasOnly([
                               'memberUids', 'displayName', 'moodEmoji', 'moodLabel',
                               'moodNote', 'latitude', 'longitude', 'cityLabel',
-                              'locationShared', 'batteryPercent', 'charging', 'photoUrl', 'avatarBase64', 'lastHugAt', 'updatedAt'
+                              'locationShared', 'locationUpdatedAtMillis', 'batteryPercent', 'charging',
+                              'photoUrl', 'avatarBase64',
+                              'onlineNow', 'lastActiveAtMillis', 'typingUntilMillis', 'lastReadChatMillis', 'readReceiptsEnabled',
+                              'lastHugAt', 'updatedAt'
                             ])) ||
                            (request.auth.uid in existing().memberUids &&
                             incoming().memberUids == existing().memberUids &&
@@ -439,6 +453,7 @@ service cloud.firestore {
                            'coupleId', 'senderUid', 'senderName', 'memberUids',
                            'messageText', 'stickerEmoji', 'msgType', 'audioBase64',
                            'audioDurationSec', 'imageBase64', 'mediaUrl',
+                           'replyToId', 'replyToSenderName', 'replyToPreview',
                            'heartReaction', 'reactionEmoji', 'createdAt', 'updatedAt'
                          ]) &&
                          isValidChatMessage(incoming());

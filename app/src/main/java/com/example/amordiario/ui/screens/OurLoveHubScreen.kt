@@ -53,6 +53,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import com.example.amordiario.ui.components.amorCardBorder
+import com.example.amordiario.ui.components.amorCardColors
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -220,9 +222,8 @@ fun OurLoveHubScreen(
                             val formattedBody = CoupleContentRepository.formatLoveText(letter.text, partnerName, myName)
                             Card(
                                 shape = RoundedCornerShape(20.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                                )
+                                colors = amorCardColors(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)),
+                                border = amorCardBorder()
                             ) {
                                 Column(
                                     modifier = Modifier.padding(16.dp),
@@ -523,9 +524,8 @@ fun OurLoveHubScreen(
 private fun EmptyHubCard(emoji: String, title: String, body: String) {
     Card(
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
-        ),
+        colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)),
+        border = amorCardBorder(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -546,7 +546,12 @@ private fun MemoryCard(
     dateText: String,
     onDelete: () -> Unit
 ) {
-    Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
+        border = amorCardBorder(),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

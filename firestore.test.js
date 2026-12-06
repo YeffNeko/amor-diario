@@ -563,4 +563,61 @@ test("Pet clothing store, voice whispers, capsules, home_date, and blindQuestion
       updatedAt: new Date(Date.now() - 5),
     })
   );
+
+  // Presence, typing, read receipts & locationUpdatedAtMillis parity
+  const nowMs = Date.now();
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).collection("members").doc(ALICE_UID).update({
+      onlineNow: true,
+      lastActiveAtMillis: nowMs,
+      typingUntilMillis: nowMs + 5000,
+      lastReadChatMillis: nowMs,
+      readReceiptsEnabled: true,
+      locationUpdatedAtMillis: nowMs,
+      updatedAt: new Date(Date.now() - 5),
+    })
+  );
+
+  // Partner cannot spoof Alice's presence or typing status
+  await assertFails(
+    bobDb.collection("couples").doc(coupleId).collection("members").doc(ALICE_UID).update({
+      onlineNow: false,
+      typingUntilMillis: nowMs + 10000,
+      updatedAt: new Date(Date.now() - 2),
+    })
+  );
+
+  // Chat message with reply/quote fields allowed, oversized replyToPreview denied
+  await assertSucceeds(
+    bobDb.collection("couples").doc(coupleId).collection("messages").doc("msg_reply_1").set({
+      coupleId,
+      senderUid: BOB_UID,
+      senderName: "Bob",
+      memberUids: [ALICE_UID, BOB_UID],
+      messageText: "¡Yo también te quiero muchísimo!",
+      msgType: "text",
+      replyToId: "msg_react_1",
+      replyToSenderName: "Alice",
+      replyToPreview: "Te quiero",
+      heartReaction: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("couples").doc(coupleId).collection("messages").doc("msg_reply_bad").set({
+      coupleId,
+      senderUid: BOB_UID,
+      senderName: "Bob",
+      memberUids: [ALICE_UID, BOB_UID],
+      messageText: "Too long reply",
+      msgType: "text",
+      replyToId: "msg_react_1",
+      replyToSenderName: "Alice",
+      replyToPreview: "x".repeat(200),
+      heartReaction: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
 });

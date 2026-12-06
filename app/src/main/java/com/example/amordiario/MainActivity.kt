@@ -1,14 +1,21 @@
 package com.example.amordiario
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,16 +63,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -81,13 +91,16 @@ import com.example.amordiario.auth.AuthSessionState
 import com.example.amordiario.auth.authSessionFlow
 import com.example.amordiario.auth.signOut
 import com.example.amordiario.data.AmorThemePreset
+import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleContentRepository
+import com.example.amordiario.data.CoupleMemberStatusDoc
 import com.example.amordiario.data.LovePreferences
 import com.example.amordiario.data.LoveRepository
 import com.example.amordiario.data.PetLifecycleHelper
 import com.example.amordiario.notifications.LoveNotificationManager
 import com.example.amordiario.ui.LoveViewModel
 import com.example.amordiario.ui.components.ActiveCallSession
+import com.example.amordiario.ui.components.AmorEntrySplashOverlay
 import com.example.amordiario.ui.components.AuthScreen
 import com.example.amordiario.ui.components.CupidoAiDialog
 import com.example.amordiario.ui.components.FloatingHeartsEffect
@@ -97,6 +110,7 @@ import com.example.amordiario.ui.components.NoteItStudioDialog
 import com.example.amordiario.ui.components.RomanticBackground
 import com.example.amordiario.ui.components.VideoCallDialog
 import com.example.amordiario.ui.components.buildCoupleVideoRoomUrl
+import com.example.amordiario.ui.components.liquidGlassSpecularBorder
 import com.example.amordiario.ui.screens.CoupleChatScreen
 import com.example.amordiario.ui.screens.CoupleGamesScreen
 import com.example.amordiario.ui.screens.HomeScreen
@@ -104,16 +118,21 @@ import com.example.amordiario.ui.screens.LongDistanceScreen
 import com.example.amordiario.ui.screens.OurLoveHubScreen
 import com.example.amordiario.ui.screens.SettingsScreen
 import com.example.amordiario.ui.theme.AmorDiarioTheme
+import com.example.amordiario.util.AmorHaptics
 import com.example.amordiario.util.BatteryMonitor
+import com.example.amordiario.util.GameSoundEffect
 import com.example.amordiario.util.GameSoundManager
 import com.example.amordiario.wear.PhoneWearSyncManager
 import com.example.amordiario.wear.WearActionBus
 import com.example.amordiario.wear.WearSummaryPayload
 import com.example.amordiario.widget.AmorWidgetOption
 import com.example.amordiario.widget.AmorWidgetProvider
+import com.example.amordiario.widget.CoupleDaysGlanceReceiver
 import com.example.amordiario.widget.DaysTogetherWidgetProvider
+import com.example.amordiario.widget.DistanceMessageGlanceReceiver
 import com.example.amordiario.widget.NoteItPhotoWidgetProvider
 import com.example.amordiario.widget.PetAndMoodWidgetProvider
+import com.example.amordiario.widget.QuickHeartbeatGlanceReceiver
 import com.example.amordiario.widget.WidgetCenterDialog
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
@@ -121,6 +140,9 @@ import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
@@ -137,6 +159,7 @@ class MainActivity : ComponentActivity() {
 
     private val inviteHandleState = mutableStateOf<String?>(null)
     private val openRequestsTrigger = mutableStateOf(false)
+    private val openTabTrigger = mutableStateOf<NavDestination?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -153,6 +176,10 @@ class MainActivity : ComponentActivity() {
             val themePreset by preferences.themePresetFlow.collectAsStateWithLifecycle(
                 initialValue = AmorThemePreset.ROSE_CLASSIC
             )
+            val splashAnimationsEnabled by preferences.bgAnimationsEnabledFlow.collectAsStateWithLifecycle(
+                initialValue = true
+            )
+            var showEntrySplash by rememberSaveable { mutableStateOf(true) }
             val authSessionFlow = remember { Firebase.auth.authSessionFlow() }
             val initialAuthSession = remember {
                 val cachedUser = Firebase.auth.currentUser
@@ -167,51 +194,72 @@ class MainActivity : ComponentActivity() {
 
             val pendingInvite by inviteHandleState
             val openRequests by openRequestsTrigger
+            val openTab by openTabTrigger
+
+            LaunchedEffect(authSession) {
+                if (authSession == AuthSessionState.Unauthenticated) {
+                    AmorWidgetProvider.clearSessionData(this@MainActivity)
+                }
+            }
 
             AmorDiarioTheme(themePreset = themePreset) {
-                when (val session = authSession) {
-                    AuthSessionState.Loading -> {
-                        RomanticBackground(themePreset = themePreset) {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Text(
-                                        text = "Verificando tu sesión...",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onBackground
-                                    )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    when (val session = authSession) {
+                        AuthSessionState.Loading -> {
+                            RomanticBackground(themePreset = themePreset) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        Text(
+                                            text = "Verificando tu sesión...",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onBackground
+                                        )
+                                    }
                                 }
+                            }
+                        }
+
+                        AuthSessionState.Unauthenticated -> {
+                            AuthScreen(
+                                themePreset = themePreset,
+                                isDark = themePreset.isDark,
+                                onAuthSuccess = { /* AuthStateListener emits Authenticated automatically */ }
+                            )
+                        }
+
+                        is AuthSessionState.Authenticated -> {
+                            key(session.user.uid) {
+                                AuthenticatedAmorApp(
+                                    user = session.user,
+                                    preferences = preferences,
+                                    themePreset = themePreset,
+                                    isWideLayout = isWideLayout,
+                                    pendingInviteHandle = pendingInvite,
+                                    openRequestsFromIntent = openRequests,
+                                    openTabFromIntent = openTab,
+                                    onConsumedInviteIntent = {
+                                        inviteHandleState.value = null
+                                        openRequestsTrigger.value = false
+                                    },
+                                    onConsumedTabIntent = {
+                                        openTabTrigger.value = null
+                                    }
+                                )
                             }
                         }
                     }
 
-                    AuthSessionState.Unauthenticated -> {
-                        AuthScreen(
+                    if (showEntrySplash) {
+                        AmorEntrySplashOverlay(
                             themePreset = themePreset,
-                            isDark = themePreset.isDark,
-                            onAuthSuccess = { /* AuthStateListener emits Authenticated automatically */ }
+                            animationsEnabled = splashAnimationsEnabled,
+                            onFinished = { showEntrySplash = false }
                         )
-                    }
-
-                    is AuthSessionState.Authenticated -> {
-                        key(session.user.uid) {
-                            AuthenticatedAmorApp(
-                                user = session.user,
-                                preferences = preferences,
-                                themePreset = themePreset,
-                                isWideLayout = isWideLayout,
-                                pendingInviteHandle = pendingInvite,
-                                openRequestsFromIntent = openRequests,
-                                onConsumedInviteIntent = {
-                                    inviteHandleState.value = null
-                                    openRequestsTrigger.value = false
-                                }
-                            )
-                        }
                     }
                 }
             }
@@ -229,6 +277,11 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(LoveNotificationManager.EXTRA_OPEN_REQUESTS, false)) {
             openRequestsTrigger.value = true
         }
+        when (intent.getStringExtra(AmorWidgetProvider.EXTRA_OPEN_TAB)?.lowercase()) {
+            "chat" -> openTabTrigger.value = NavDestination.CHAT
+            "distance", "map" -> openTabTrigger.value = NavDestination.DISTANCE
+            "our_love", "pareja" -> openTabTrigger.value = NavDestination.OUR_LOVE
+        }
         val data: Uri? = intent.data
         val userParam = data?.getQueryParameter("user") ?: data?.getQueryParameter("handle")
         if (!userParam.isNullOrBlank()) {
@@ -245,7 +298,9 @@ private fun AuthenticatedAmorApp(
     isWideLayout: Boolean,
     pendingInviteHandle: String?,
     openRequestsFromIntent: Boolean,
-    onConsumedInviteIntent: () -> Unit
+    openTabFromIntent: NavDestination?,
+    onConsumedInviteIntent: () -> Unit,
+    onConsumedTabIntent: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -291,6 +346,7 @@ private fun AuthenticatedAmorApp(
     val partnerWeather by viewModel.partnerWeather.collectAsStateWithLifecycle()
     val weatherLoading by viewModel.weatherLoading.collectAsStateWithLifecycle()
     val bgAnimationsEnabled by viewModel.bgAnimationsEnabled.collectAsStateWithLifecycle()
+    val readReceiptsEnabled by viewModel.readReceiptsEnabled.collectAsStateWithLifecycle()
     val isInitializingAccount by viewModel.isInitializingAccount.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val roomErrorMessage by viewModel.roomErrorMessage.collectAsStateWithLifecycle()
@@ -320,8 +376,43 @@ private fun AuthenticatedAmorApp(
     LaunchedEffect(soundMuted) {
         soundManager.setMuted(soundMuted)
     }
+    LaunchedEffect(viewModel) {
+        viewModel.soundEvents.collect { effect ->
+            soundManager.play(effect)
+            when (effect) {
+                GameSoundEffect.MSG_SENT,
+                GameSoundEffect.MSG_RECEIVED -> AmorHaptics.performSoftTap(context)
+                GameSoundEffect.WHISPER -> AmorHaptics.performWhisperFeedback(context)
+                GameSoundEffect.HEARTBEAT -> AmorHaptics.performHeartbeatPulse(context)
+                else -> Unit
+            }
+        }
+    }
     DisposableEffect(Unit) {
         onDispose { soundManager.release() }
+    }
+
+    LaunchedEffect(openTabFromIntent) {
+        if (openTabFromIntent != null) {
+            currentTab = openTabFromIntent
+            onConsumedTabIntent()
+        }
+    }
+
+    var requestedNotificationPerm by rememberSaveable { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* Permission response handled silently; in-app notifications work if granted */ }
+
+    LaunchedEffect(notificationsEnabled) {
+        if (notificationsEnabled &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !requestedNotificationPerm &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestedNotificationPerm = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     // Retrieve latest Firebase Auth user metadata without blocking offline startup
@@ -339,13 +430,21 @@ private fun AuthenticatedAmorApp(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, user.uid) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.ensureInitializedIfNeeded()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    viewModel.ensureInitializedIfNeeded()
+                    viewModel.setPresenceOnline(true)
+                }
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    viewModel.setPresenceOnline(false)
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.setPresenceOnline(false)
         }
     }
 
@@ -394,6 +493,30 @@ private fun AuthenticatedAmorApp(
         }
     }
 
+    fun formatWearPresenceLabel(partner: CoupleMemberStatusDoc?): String {
+        if (partner == null) return "Esperando conexión"
+        val now = System.currentTimeMillis()
+        val typingUntil = partner.typingUntilMillis ?: 0L
+        if (typingUntil > now) return "Escribiendo... ✍️"
+        val lastActive = partner.lastActiveAtMillis ?: 0L
+        if (partner.onlineNow == true && (lastActive == 0L || (now - lastActive) < 120_000L)) {
+            return "En línea ahora 🟢"
+        }
+        return if (lastActive > 0L) {
+            val mins = ((now - lastActive).coerceAtLeast(0L)) / 60_000L
+            when {
+                mins < 1L -> "En línea hace un momento"
+                mins < 60L -> "Últ. vez hace $mins min"
+                else -> {
+                    val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(lastActive))
+                    "Últ. vez $timeStr"
+                }
+            }
+        } else {
+            "Conectados 💞"
+        }
+    }
+
     fun syncWidgets(customImageBase64: String? = null) {
         val prof = profile
         val myName = prof?.boyfriendName ?: "Tú"
@@ -401,6 +524,18 @@ private fun AuthenticatedAmorApp(
         val daysTogether = max(1L, TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - (prof?.anniversaryMillis ?: System.currentTimeMillis())))
         val reunionTarget = coupleRoom?.reunionMillis ?: prof?.reunionMillis ?: System.currentTimeMillis()
         val daysToReunion = max(0L, TimeUnit.MILLISECONDS.toDays(reunionTarget - System.currentTimeMillis()))
+        val hasCouple = (coupleRoom?.memberUids?.size ?: 0) >= 2 || !prof?.partnerUid.isNullOrBlank()
+
+        val myInitials = myName.trim().split(" ")
+            .filter { it.isNotBlank() }
+            .take(2)
+            .joinToString("") { it.first().uppercaseChar().toString() }
+            .ifBlank { "TÚ" }
+        val partnerInitials = partnerName.trim().split(" ")
+            .filter { it.isNotBlank() }
+            .take(2)
+            .joinToString("") { it.first().uppercaseChar().toString() }
+            .ifBlank { "❤️" }
 
         val moodStr = partnerStatus?.let { "${it.moodEmoji} ${it.displayName}: ${it.moodLabel}" }
             ?: "💞 Conectados con amor"
@@ -420,6 +555,43 @@ private fun AuthenticatedAmorApp(
         val petBars = "🍓 Pancita ${petComputed.effectiveHunger}% · 💖 Amor ${petComputed.effectiveHappiness}%"
         val caption = latestNoteIt?.title?.let { "🎨 $it" } ?: "💖 Toca para dibujar o enviar foto"
 
+        val partnerWhisper = memories.firstOrNull {
+            it.memoryType == "whisper" && it.authorUid != user.uid && !it.audioBase64.isNullOrBlank()
+        }
+        val partnerMsg = chatMessages.lastOrNull { it.senderUid != user.uid } ?: chatMessages.lastOrNull()
+        val partnerWhisperTs = partnerWhisper?.createdAt?.toDate()?.time ?: partnerWhisper?.eventTimestamp ?: 0L
+        val partnerMsgTs = partnerMsg?.createdAt?.toDate()?.time ?: 0L
+
+        val (lastSender, lastPreview, lastMsgAt) = if (partnerWhisper != null && partnerWhisperTs >= partnerMsgTs) {
+            Triple(
+                partnerWhisper.category?.ifBlank { partnerName } ?: partnerName,
+                "🎙️ Susurro: ${partnerWhisper.title.ifBlank { "Nota de voz" }}",
+                partnerWhisperTs
+            )
+        } else if (partnerMsg != null) {
+            val senderLabel = if (partnerMsg.senderUid == user.uid) "Tú" else partnerMsg.senderName.ifBlank { partnerName }
+            val previewText = when (partnerMsg.msgType) {
+                "voice" -> "🎙️ Nota de voz (${partnerMsg.audioDurationSec ?: 1L}s)"
+                "noteit" -> "🎨 NoteIt: ${partnerMsg.messageText.ifBlank { "Dibujo" }}"
+                "hug" -> "🫂 ¡Te envió un abrazo y latido!"
+                "letter" -> "💌 Carta romántica"
+                else -> partnerMsg.messageText
+                    .removePrefix("[CARTA_ROMANTICA]:")
+                    .removePrefix("[DUELO_PREGUNTAS]:")
+                    .trim()
+                    .ifBlank { partnerMsg.stickerEmoji ?: "💬 Mensaje nuevo" }
+            }.take(72)
+            Triple(senderLabel, previewText, partnerMsgTs)
+        } else {
+            Triple("", "", 0L)
+        }
+
+        val distKm = viewModel.computeDistanceKm() ?: -1.0
+        val locUpdatedAt = maxOf(
+            partnerStatus?.locationUpdatedAtMillis ?: 0L,
+            selfStatus?.locationUpdatedAtMillis ?: 0L
+        )
+
         AmorWidgetProvider.updateWidgetDataAndRefresh(
             context = context,
             coupleTitle = "💖 $myName & $partnerName",
@@ -436,8 +608,38 @@ private fun AuthenticatedAmorApp(
             latestNoteItBase64 = customImageBase64 ?: latestNoteItImageBase64,
             exactDaysCount = daysTogether,
             anniversaryMillis = prof?.anniversaryMillis ?: 0L,
-            reunionMillis = reunionTarget
+            reunionMillis = reunionTarget,
+            isLoggedIn = true,
+            hasCouple = hasCouple,
+            myInitials = myInitials,
+            partnerInitials = partnerInitials,
+            partnerName = partnerName,
+            partnerLastSeen = formatWearPresenceLabel(partnerStatus),
+            partnerAvatarBase64 = partnerStatus?.avatarBase64,
+            distanceKm = distKm,
+            selfCity = selfStatus?.cityLabel.orEmpty(),
+            partnerCity = partnerStatus?.cityLabel.orEmpty(),
+            locationUpdatedAtMillis = locUpdatedAt,
+            lastMessageSender = lastSender,
+            lastMessagePreview = lastPreview,
+            lastMessageAtMillis = lastMsgAt,
+            themeKey = themePreset.key
         )
+    }
+
+    fun compactWearMessages(messages: List<CoupleChatMessageDoc>, myUid: String): String {
+        if (messages.isEmpty()) return ""
+        return messages.takeLast(4).joinToString("\n") { msg ->
+            val who = if (msg.senderUid == myUid) "Tú" else msg.senderName.ifBlank { "Amor" }.substringBefore(" ")
+            val body = when (msg.msgType) {
+                "voice" -> "🎤 Audio (${msg.audioDurationSec ?: 1L}s)"
+                "noteit" -> "🎨 NoteIt: ${msg.messageText.ifBlank { "Dibujo" }}"
+                "hug" -> "🫂 Abrazo virtual"
+                "letter" -> "💌 Carta romántica"
+                else -> msg.messageText.ifBlank { msg.stickerEmoji ?: "💬" }
+            }.replace("\n", " ").trim().take(52)
+            "$who: $body"
+        }
     }
 
     fun buildWearPayload(): WearSummaryPayload {
@@ -457,6 +659,18 @@ private fun AuthenticatedAmorApp(
             ?: "Te pienso mucho hoy 💖"
         val petComputed = PetLifecycleHelper.compute(coupleRoom, daysTogether)
         val petSummary = "${petComputed.species.emoji} ${petComputed.petName} · Nv.${petComputed.level} · 🪙${petComputed.coins}"
+        val distKm = viewModel.computeDistanceKm() ?: -1.0
+        val dayKey = CoupleContentRepository.currentDayKey()
+        val dailyQ = CoupleContentRepository.getDailyBlindQuestion(dayKey)
+        val todayAnswers = blindAnswers.filter { it.dayKey == dayKey && it.questionId == dailyQ.id }
+        val myAnswered = todayAnswers.any { it.authorUid == user.uid }
+        val partnerAnswered = todayAnswers.any { it.authorUid != user.uid }
+        val selfLocTs = selfStatus?.locationUpdatedAtMillis ?: 0L
+        val partnerLocTs = partnerStatus?.locationUpdatedAtMillis ?: 0L
+        val partnerStatusTs = partnerStatus?.lastActiveAtMillis
+            ?: partnerStatus?.updatedAt?.toDate()?.time
+            ?: 0L
+
         return WearSummaryPayload(
             coupleTitle = "$myName & $partnerName",
             daysTogether = daysTogether,
@@ -468,11 +682,36 @@ private fun AuthenticatedAmorApp(
             themeKey = themePreset.key,
             whisperTitle = latestWhisper?.title.orEmpty(),
             whisperAudioBase64 = latestWhisper?.audioBase64?.takeIf { it.length <= 85_000 }.orEmpty(),
-            whisperDurationSec = latestWhisper?.audioDurationSec ?: 0L
+            whisperDurationSec = latestWhisper?.audioDurationSec ?: 0L,
+            distanceKm = distKm,
+            selfCity = selfStatus?.cityLabel.orEmpty(),
+            partnerCity = partnerStatus?.cityLabel.orEmpty(),
+            locationUpdatedAtMillis = maxOf(partnerLocTs, selfLocTs),
+            selfLocationUpdatedAtMillis = selfLocTs,
+            partnerLocationUpdatedAtMillis = partnerLocTs,
+            partnerStatusUpdatedAtMillis = partnerStatusTs,
+            partnerPresenceLabel = formatWearPresenceLabel(partnerStatus),
+            dailyQuestionText = "✨ ${dailyQ.question}",
+            myQuestionAnswered = myAnswered,
+            partnerQuestionAnswered = partnerAnswered,
+            recentMessagesCompact = compactWearMessages(chatMessages, user.uid),
+            appVersion = "4.5.6"
         )
     }
 
-    LaunchedEffect(profile, coupleRoom, coupleMembers, myWeather, partnerWeather, latestNoteItImageBase64, latestNoteIt?.title, latestWhisper?.id, themePreset) {
+    LaunchedEffect(
+        profile,
+        coupleRoom,
+        coupleMembers,
+        chatMessages,
+        blindAnswers,
+        myWeather,
+        partnerWeather,
+        latestNoteItImageBase64,
+        latestNoteIt?.title,
+        latestWhisper?.id,
+        themePreset
+    ) {
         syncWidgets()
         PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
     }
@@ -485,10 +724,15 @@ private fun AuthenticatedAmorApp(
                     label = action.label,
                     note = "Enviado desde mi reloj ⌚"
                 )
-                "hug" -> viewModel.sendVirtualHug()
+                "hug", "heartbeat" -> viewModel.sendVirtualHug()
                 "note" -> viewModel.sendChatMessage(
                     text = "⌚ Notita desde el reloj: ${action.label}",
                     stickerEmoji = action.emojiOrValue,
+                    msgType = "text"
+                )
+                "reply" -> viewModel.sendChatMessage(
+                    text = action.label,
+                    stickerEmoji = action.emojiOrValue.ifBlank { "💬" },
                     msgType = "text"
                 )
             }
@@ -512,6 +756,9 @@ private fun AuthenticatedAmorApp(
     fun pinSpecificWidget(option: AmorWidgetOption, customImageBase64: String? = null) {
         syncWidgets(customImageBase64)
         val providerClass = when (option) {
+            AmorWidgetOption.GLANCE_COUPLE_DAYS -> CoupleDaysGlanceReceiver::class.java
+            AmorWidgetOption.GLANCE_DISTANCE_MSG -> DistanceMessageGlanceReceiver::class.java
+            AmorWidgetOption.GLANCE_HEARTBEAT -> QuickHeartbeatGlanceReceiver::class.java
             AmorWidgetOption.DAYS_TOGETHER -> DaysTogetherWidgetProvider::class.java
             AmorWidgetOption.CLASSIC -> AmorWidgetProvider::class.java
             AmorWidgetOption.NOTEIT_FRAME -> NoteItPhotoWidgetProvider::class.java
@@ -550,6 +797,15 @@ private fun AuthenticatedAmorApp(
         )
     }
 
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val hideNavForLandscapeChat = isLandscape && currentTab == NavDestination.CHAT
+    val isGlassTheme = themePreset == AmorThemePreset.LIQUID_GLASS
+    val navChromeColor = if (isGlassTheme) {
+        Color.White.copy(alpha = 0.62f)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+    }
+
     RomanticBackground(themePreset = themePreset, animationsEnabled = bgAnimationsEnabled) {
         Box(modifier = Modifier.fillMaxSize()) {
             val useRail = isWideLayout
@@ -558,9 +814,17 @@ private fun AuthenticatedAmorApp(
                 containerColor = Color.Transparent,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
-                    if (!useRail) {
+                    if (!useRail && !hideNavForLandscapeChat) {
                         NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                            containerColor = navChromeColor,
+                            modifier = if (isGlassTheme) {
+                                Modifier.border(
+                                    border = liquidGlassSpecularBorder(0.95f),
+                                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                                )
+                            } else {
+                                Modifier
+                            }
                         ) {
                             NavDestination.entries.forEach { dest ->
                                 NavigationBarItem(
@@ -587,9 +851,17 @@ private fun AuthenticatedAmorApp(
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    if (useRail) {
+                    if (useRail && !hideNavForLandscapeChat) {
                         NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                            containerColor = navChromeColor,
+                            modifier = if (isGlassTheme) {
+                                Modifier.border(
+                                    border = liquidGlassSpecularBorder(0.95f),
+                                    shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
+                                )
+                            } else {
+                                Modifier
+                            }
                         ) {
                             NavDestination.entries.forEach { dest ->
                                 NavigationRailItem(
@@ -642,6 +914,7 @@ private fun AuthenticatedAmorApp(
                                     ) {
                                         TextButton(
                                             onClick = {
+                                                AmorWidgetProvider.clearSessionData(context)
                                                 viewModel.prepareSignOut()
                                                 signOut(credentialManager = credentialManager, scope = scope)
                                             }
@@ -764,7 +1037,10 @@ private fun AuthenticatedAmorApp(
                                     onLogDailyMood = { emoji, label, note, slot ->
                                         viewModel.updateMyMood(emoji, label, note, slot)
                                     },
-                                    onSendVirtualHug = { viewModel.sendVirtualHug() },
+                                    onSendVirtualHug = {
+                                        AmorHaptics.performHeartbeatPulse(context)
+                                        viewModel.sendVirtualHug()
+                                    },
                                     onNewSurpriseMessage = { viewModel.pickNewSurpriseMessage() },
                                     onSendLetterToChat = { letter ->
                                         val body = CoupleContentRepository.formatLoveText(letter.text, partnerNick, myName)
@@ -840,7 +1116,10 @@ private fun AuthenticatedAmorApp(
                                     onUpdateMyMood = { emoji, label, note, slot ->
                                         viewModel.updateMyMood(emoji, label, note, slot)
                                     },
-                                    onSendVirtualHug = { viewModel.sendVirtualHug() },
+                                    onSendVirtualHug = {
+                                        AmorHaptics.performHeartbeatPulse(context)
+                                        viewModel.sendVirtualHug()
+                                    },
                                     onOpenDistanceDateAi = { cupidoAiMode = CupidoAiMode.DISTANCE_DATE },
                                     onDiscoverPlaces = { category -> viewModel.discoverCouplePlaces(category) },
                                     onSavePlanToMemory = { title, body ->
@@ -865,7 +1144,9 @@ private fun AuthenticatedAmorApp(
                                     profile = profile,
                                     messages = chatMessages,
                                     partnerStatus = partnerStatus,
-                                    onSendMessage = { text, sticker, type, audioB64, audioSec, imageB64, mediaUrl ->
+                                    selfStatus = selfStatus,
+                                    readReceiptsEnabled = readReceiptsEnabled,
+                                    onSendMessage = { text, sticker, type, audioB64, audioSec, imageB64, mediaUrl, replyToId, replyToSender, replyToPreview ->
                                         viewModel.sendChatMessage(
                                             text = text,
                                             stickerEmoji = sticker,
@@ -873,9 +1154,14 @@ private fun AuthenticatedAmorApp(
                                             audioBase64 = audioB64,
                                             audioDurationSec = audioSec,
                                             imageBase64 = imageB64,
-                                            mediaUrl = mediaUrl
+                                            mediaUrl = mediaUrl,
+                                            replyToId = replyToId,
+                                            replyToSenderName = replyToSender,
+                                            replyToPreview = replyToPreview
                                         )
                                     },
+                                    onTypingChanged = { isTyping -> viewModel.setTypingActive(isTyping) },
+                                    onMarkChatRead = { latestTs -> viewModel.markChatAsRead(latestTs) },
                                     onToggleHeart = { msg -> viewModel.toggleMessageHeart(msg) },
                                     onReactMessage = { msg, emoji -> viewModel.reactToChatMessage(msg, emoji) },
                                     onSaveLetterToJar = { title, body ->
@@ -899,7 +1185,8 @@ private fun AuthenticatedAmorApp(
                                     onJoinInAppCall = { roomUrl, audioOnly ->
                                         startInAppCall(roomUrl = roomUrl, audioOnly = audioOnly, sendInviteMessage = false)
                                     },
-                                    isWideLayout = isWideLayout
+                                    isWideLayout = isWideLayout,
+                                    isLandscape = isLandscape
                                 )
 
                                 NavDestination.GAMES -> CoupleGamesScreen(
@@ -1045,6 +1332,7 @@ private fun AuthenticatedAmorApp(
                                         viewModel.saveHomeDate(recipeTitle, movieTitle, ambience, notes)
                                     },
                                     onSaveVoiceWhisper = { title, moodHint, audioB64, durSec ->
+                                        AmorHaptics.performWhisperFeedback(context)
                                         viewModel.saveVoiceWhisper(title, moodHint, audioB64, durSec)
                                     },
                                     onSaveSupportCapsule = { title, body, moodHint ->
@@ -1062,6 +1350,7 @@ private fun AuthenticatedAmorApp(
                                     relationshipMode = coupleRoom?.relationshipMode ?: "distance",
                                     soundMuted = soundMuted,
                                     bgAnimationsEnabled = bgAnimationsEnabled,
+                                    readReceiptsEnabled = readReceiptsEnabled,
                                     notificationsEnabled = notificationsEnabled,
                                     notifHour = notifHour,
                                     notifMinute = notifMinute,
@@ -1074,6 +1363,7 @@ private fun AuthenticatedAmorApp(
                                     onChangeRelationshipMode = { viewModel.updateRelationshipMode(it) },
                                     onToggleSoundMuted = { viewModel.setSoundMuted(it) },
                                     onToggleBgAnimations = { viewModel.setBgAnimationsEnabled(it) },
+                                    onToggleReadReceipts = { viewModel.setReadReceiptsEnabled(it) },
                                     onUpdateAvatar = { b64, url -> viewModel.updateMyAvatar(b64, url) },
                                     onRetryAccountSetup = { viewModel.retryAccountAndRoomSetup() },
                                     onSaveProfile = { myNameP, partnerNameP, nickP, annivP, reunionP ->
@@ -1096,6 +1386,7 @@ private fun AuthenticatedAmorApp(
                                         }
                                     },
                                     onSignOut = {
+                                        AmorWidgetProvider.clearSessionData(context)
                                         viewModel.prepareSignOut()
                                         signOut(credentialManager = credentialManager, scope = scope)
                                     }

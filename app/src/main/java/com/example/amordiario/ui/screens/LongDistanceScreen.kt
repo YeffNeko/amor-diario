@@ -78,7 +78,11 @@ import com.example.amordiario.data.UserProfileDoc
 import com.example.amordiario.ui.MapsDiscoveryState
 import com.example.amordiario.ui.components.CoupleRealWeatherCard
 import com.example.amordiario.ui.components.DailyMoodTimelineCard
+import com.example.amordiario.ui.components.amorCardBorder
+import com.example.amordiario.ui.components.amorCardColors
 import com.example.amordiario.ui.components.currentDaySlotLabel
+import com.example.amordiario.ui.components.isLiquidGlassTheme
+import com.example.amordiario.ui.components.liquidGlassSpecularBorder
 import com.example.amordiario.util.DistanceHelper
 import com.example.amordiario.util.RealWeatherData
 import kotlinx.coroutines.launch
@@ -228,9 +232,8 @@ fun LongDistanceScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(26.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    ),
+                    colors = amorCardColors(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+                    border = amorCardBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -364,9 +367,8 @@ fun LongDistanceScreen(
 
                 Card(
                     shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.52f)
-                    ),
+                    colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.52f)),
+                    border = amorCardBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -511,9 +513,8 @@ fun LongDistanceScreen(
 
                 Card(
                     shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
-                    ),
+                    colors = amorCardColors(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)),
+                    border = amorCardBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -769,9 +770,8 @@ fun LongDistanceScreen(
                 ) {
                     Card(
                         shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
-                        ),
+                        colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)),
+                        border = amorCardBorder(),
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(
@@ -794,9 +794,8 @@ fun LongDistanceScreen(
 
                     Card(
                         shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
-                        ),
+                        colors = amorCardColors(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)),
+                        border = amorCardBorder(),
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(
@@ -828,9 +827,8 @@ fun LongDistanceScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                    ),
+                    colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)),
+                    border = amorCardBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -901,6 +899,8 @@ fun LongDistanceScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(22.dp),
+                    colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
+                    border = amorCardBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(

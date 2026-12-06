@@ -96,9 +96,8 @@ fun AuthScreen(
                     .fillMaxWidth()
                     .widthIn(max = 460.dp),
                 shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
-                ),
+                colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),
+                border = amorCardBorder(),
                 elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
             ) {
                 Column(

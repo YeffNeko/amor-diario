@@ -87,6 +87,8 @@ import com.example.amordiario.ui.components.BlindDailyQuestionCard
 import com.example.amordiario.ui.components.CouplePetCard
 import com.example.amordiario.ui.components.CoupleRealWeatherCard
 import com.example.amordiario.ui.components.DailyMoodTimelineCard
+import com.example.amordiario.ui.components.amorCardBorder
+import com.example.amordiario.ui.components.amorCardColors
 import com.example.amordiario.util.ImageAndDrawingCodec
 import com.example.amordiario.util.RealWeatherData
 import java.util.concurrent.TimeUnit
@@ -319,9 +321,8 @@ fun HomeScreen(
         }
         Card(
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f)
-            ),
+            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f)),
+            border = amorCardBorder(),
             modifier = cardMod
         ) {
             Column(
@@ -470,13 +471,14 @@ fun HomeScreen(
                 item {
                     Card(
                         shape = RoundedCornerShape(24.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (incomingRequests.isNotEmpty()) {
+                        colors = amorCardColors(
+                            if (incomingRequests.isNotEmpty()) {
                                 MaterialTheme.colorScheme.tertiaryContainer
                             } else {
                                 MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
                             }
                         ),
+                        border = amorCardBorder(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -811,9 +813,8 @@ fun HomeScreen(
 
                     Card(
                         shape = RoundedCornerShape(24.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-                        ),
+                        colors = amorCardColors(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)),
+                        border = amorCardBorder(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -899,9 +900,8 @@ fun HomeScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.42f)
-                    ),
+                    colors = amorCardColors(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.42f)),
+                    border = amorCardBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -997,9 +997,8 @@ private fun SharedRecipesAndWishlistHomeCard(
 ) {
     Card(
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-        ),
+        colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
+        border = amorCardBorder(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(

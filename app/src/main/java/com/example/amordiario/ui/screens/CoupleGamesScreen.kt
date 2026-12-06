@@ -78,6 +78,8 @@ import androidx.compose.ui.unit.sp
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.CoupleQuestion
 import com.example.amordiario.data.UserProfileDoc
+import com.example.amordiario.ui.components.amorCardBorder
+import com.example.amordiario.ui.components.amorCardColors
 import com.example.amordiario.ui.components.FitnessActivitiesSection
 import com.example.amordiario.ui.components.KaraokeSection
 import com.example.amordiario.util.GameSoundEffect
@@ -301,9 +303,8 @@ private fun AnimatedCoupleQuizGame(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(
             shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
-            )
+            colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)),
+            border = amorCardBorder()
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
@@ -326,13 +327,14 @@ private fun AnimatedCoupleQuizGame(
         Box(modifier = Modifier.fillMaxWidth()) {
             Card(
                 shape = RoundedCornerShape(26.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (flipRotation <= 90f) {
+                colors = amorCardColors(
+                    if (flipRotation <= 90f) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
                         MaterialTheme.colorScheme.tertiaryContainer
                     }
                 ),
+                border = amorCardBorder(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {

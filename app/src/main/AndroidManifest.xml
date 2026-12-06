@@ -118,6 +118,42 @@
                 android:resource="@xml/days_together_widget_info" />
         </receiver>
 
+        <receiver
+            android:name=".widget.CoupleDaysGlanceReceiver"
+            android:exported="false"
+            android:label="@string/widget_glance_couple_days_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glance_couple_days_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.DistanceMessageGlanceReceiver"
+            android:exported="false"
+            android:label="@string/widget_glance_distance_msg_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glance_distance_message_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.QuickHeartbeatGlanceReceiver"
+            android:exported="false"
+            android:label="@string/widget_glance_heartbeat_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glance_heartbeat_widget_info" />
+        </receiver>
+
     </application>
 
 </manifest>

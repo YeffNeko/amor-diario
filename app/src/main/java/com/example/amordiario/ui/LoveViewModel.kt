@@ -33,6 +33,7 @@ import com.example.amordiario.data.UserProfileDoc
 import com.example.amordiario.data.formatFirestoreErrorForUser
 import com.example.amordiario.notifications.LoveNotificationManager
 import com.example.amordiario.util.DistanceHelper
+import com.example.amordiario.util.GameSoundEffect
 import com.example.amordiario.util.RealWeatherData
 import com.example.amordiario.util.RealWeatherService
 import com.google.firebase.Firebase
@@ -45,9 +46,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -156,6 +160,21 @@ class LoveViewModel(
     private var lastSentBatteryCoupleId: String? = null
     private val completingRequestIds = mutableSetOf<String>()
 
+    private var seededMessagesCoupleId: String? = null
+    private var knownMessageIds: Set<String> = emptySet()
+    private var seededMemoriesCoupleId: String? = null
+    private var knownMemoryIds: Set<String> = emptySet()
+    private var seededBlindCoupleId: String? = null
+    private var knownBlindIds: Set<String> = emptySet()
+    private var seededMembersCoupleId: String? = null
+    private var lastPartnerMoodKey: String? = null
+    private var lastPartnerHugMillis: Long? = null
+    private var lastTypingWriteMillis: Long = 0L
+    private var lastReadSentMillis: Long = 0L
+
+    private val _soundEvents = MutableSharedFlow<GameSoundEffect>(extraBufferCapacity = 16)
+    val soundEvents: SharedFlow<GameSoundEffect> = _soundEvents.asSharedFlow()
+
     val themePreset: StateFlow<AmorThemePreset> = preferences.themePresetFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AmorThemePreset.ROSE_CLASSIC)
 
@@ -169,6 +188,9 @@ class LoveViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
 
     val bgAnimationsEnabled: StateFlow<Boolean> = preferences.bgAnimationsEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
+
+    val readReceiptsEnabled: StateFlow<Boolean> = preferences.readReceiptsEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
 
     val notifHour: StateFlow<Int> = preferences.notifHourFlow
@@ -397,15 +419,40 @@ class LoveViewModel(
                 }
         }
 
-        // Couple-ID filtered incoming message notifications
+        // Couple-ID filtered incoming message notifications + sounds (suppressing initial history flood)
         viewModelScope.launch {
             chatMessages.collect { list ->
-                val latest = list.lastOrNull() ?: return@collect
                 val activeCoupleId = userProfile.value?.coupleId.orEmpty()
                 if (activeCoupleId.isBlank()) return@collect
-                if (latest.senderUid != currentUserId && latest.coupleId == activeCoupleId) {
+                val ids = list.mapNotNull { it.id.takeIf { id -> id.isNotBlank() } }.toSet()
+                if (seededMessagesCoupleId != activeCoupleId) {
+                    seededMessagesCoupleId = activeCoupleId
+                    knownMessageIds = ids
+                    list.lastOrNull()?.id?.takeIf { it.isNotBlank() }?.let {
+                        preferences.setLastNotifiedMessageId(it)
+                    }
+                    return@collect
+                }
+
+                val newPartnerMsgs = list.filter {
+                    it.id.isNotBlank() &&
+                        it.id !in knownMessageIds &&
+                        it.senderUid != currentUserId &&
+                        it.coupleId == activeCoupleId
+                }
+                knownMessageIds = knownMessageIds + ids
+                val latest = newPartnerMsgs.lastOrNull() ?: return@collect
+
+                val effect = when (latest.msgType) {
+                    "hug" -> GameSoundEffect.HEARTBEAT
+                    "voice" -> GameSoundEffect.WHISPER
+                    else -> GameSoundEffect.MSG_RECEIVED
+                }
+                emitSound(effect)
+
+                if (notificationsEnabled.value) {
                     val lastNotified = preferences.lastNotifiedMessageIdFlow.first()
-                    if (latest.id.isNotBlank() && latest.id != lastNotified) {
+                    if (latest.id != lastNotified) {
                         preferences.setLastNotifiedMessageId(latest.id)
                         val preview = when (latest.msgType) {
                             "voice" -> "🎙️ Nota de voz (${latest.audioDurationSec ?: 0}s)"
@@ -430,6 +477,142 @@ class LoveViewModel(
                 }
             }
         }
+
+        // Real-time notifications & soft sounds for whispers, capsules, NoteIts, plans & notes
+        viewModelScope.launch {
+            memories.collect { list ->
+                val activeCoupleId = userProfile.value?.coupleId.orEmpty()
+                if (activeCoupleId.isBlank()) return@collect
+                val ids = list.mapNotNull { it.id.takeIf { id -> id.isNotBlank() } }.toSet()
+                if (seededMemoriesCoupleId != activeCoupleId) {
+                    seededMemoriesCoupleId = activeCoupleId
+                    knownMemoryIds = ids
+                    return@collect
+                }
+                val newItems = list.filter {
+                    it.id.isNotBlank() &&
+                        it.id !in knownMemoryIds &&
+                        it.authorUid != currentUserId &&
+                        it.coupleId == activeCoupleId
+                }
+                knownMemoryIds = knownMemoryIds + ids
+                val newest = newItems.firstOrNull() ?: return@collect
+                val partnerName = coupleMembers.value.firstOrNull { it.userId != currentUserId }?.displayName
+                    ?: userProfile.value?.girlfriendNickname?.ifBlank { userProfile.value?.girlfriendName }
+                    ?: "Tu Amor"
+
+                when (newest.memoryType) {
+                    "whisper" -> {
+                        emitSound(GameSoundEffect.WHISPER)
+                        if (notificationsEnabled.value) {
+                            notificationManager.showActivityNotification(
+                                coupleId = activeCoupleId,
+                                targetCoupleIdFilter = activeCoupleId,
+                                tagKey = "mem_${newest.id}",
+                                title = "🎙️ Nuevo susurro de $partnerName",
+                                body = "${newest.title} (${newest.audioDurationSec ?: 1}s)"
+                            )
+                        }
+                    }
+                    "capsule", "note", "noteit", "plan", "home_date" -> {
+                        emitSound(GameSoundEffect.MSG_RECEIVED)
+                        if (notificationsEnabled.value) {
+                            notificationManager.showActivityNotification(
+                                coupleId = activeCoupleId,
+                                targetCoupleIdFilter = activeCoupleId,
+                                tagKey = "mem_${newest.id}",
+                                title = "${newest.emoji ?: "💌"} Nuevo recuerdo de $partnerName",
+                                body = newest.title
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Real-time notifications for Blind Daily Question answers
+        viewModelScope.launch {
+            blindAnswers.collect { list ->
+                val activeCoupleId = userProfile.value?.coupleId.orEmpty()
+                if (activeCoupleId.isBlank()) return@collect
+                val ids = list.mapNotNull { it.id.takeIf { id -> id.isNotBlank() } }.toSet()
+                if (seededBlindCoupleId != activeCoupleId) {
+                    seededBlindCoupleId = activeCoupleId
+                    knownBlindIds = ids
+                    return@collect
+                }
+                val newAnswer = list.firstOrNull {
+                    it.id.isNotBlank() && it.id !in knownBlindIds && it.authorUid != currentUserId
+                }
+                knownBlindIds = knownBlindIds + ids
+                if (newAnswer != null) {
+                    emitSound(GameSoundEffect.SUCCESS)
+                    if (notificationsEnabled.value) {
+                        notificationManager.showActivityNotification(
+                            coupleId = activeCoupleId,
+                            targetCoupleIdFilter = activeCoupleId,
+                            tagKey = "blind_${newAnswer.id}",
+                            title = "🔒 ${newAnswer.authorName} respondió la pregunta del día",
+                            body = "Responde la tuya o entra para desbloquear ambas respuestas 💞"
+                        )
+                    }
+                }
+            }
+        }
+
+        // Real-time notifications & heartbeat sound for partner mood updates and hugs
+        viewModelScope.launch {
+            coupleMembers.collect { members ->
+                val activeCoupleId = userProfile.value?.coupleId.orEmpty()
+                if (activeCoupleId.isBlank()) return@collect
+                val partner = members.firstOrNull { it.userId != currentUserId } ?: return@collect
+                val moodKey = "${partner.moodEmoji}|${partner.moodLabel}|${partner.moodNote.orEmpty()}"
+                val hugMillis = partner.lastHugAt?.toDate()?.time ?: 0L
+
+                if (seededMembersCoupleId != activeCoupleId) {
+                    seededMembersCoupleId = activeCoupleId
+                    lastPartnerMoodKey = moodKey
+                    lastPartnerHugMillis = hugMillis
+                    return@collect
+                }
+
+                val prevHug = lastPartnerHugMillis ?: 0L
+                if (hugMillis > prevHug && hugMillis > 0L) {
+                    lastPartnerHugMillis = hugMillis
+                    emitSound(GameSoundEffect.HEARTBEAT)
+                    if (notificationsEnabled.value) {
+                        notificationManager.showActivityNotification(
+                            coupleId = activeCoupleId,
+                            targetCoupleIdFilter = activeCoupleId,
+                            tagKey = "hug_$hugMillis",
+                            title = "💓 Latido y abrazo de ${partner.displayName}",
+                            body = "Te mandó un abrazo gigante ahora mismo 🫂"
+                        )
+                    }
+                }
+
+                if (moodKey != lastPartnerMoodKey) {
+                    lastPartnerMoodKey = moodKey
+                    if (notificationsEnabled.value) {
+                        notificationManager.showActivityNotification(
+                            coupleId = activeCoupleId,
+                            targetCoupleIdFilter = activeCoupleId,
+                            tagKey = "mood_${System.currentTimeMillis() / 10000L}",
+                            title = "${partner.moodEmoji} Estado de ${partner.displayName}",
+                            body = partner.moodNote?.takeIf { it.isNotBlank() }
+                                ?.let { "${partner.moodLabel} — \"$it\"" }
+                                ?: partner.moodLabel
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun emitSound(effect: GameSoundEffect) {
+        if (!soundMuted.value) {
+            _soundEvents.tryEmit(effect)
+        }
     }
 
     fun prepareSignOut() {
@@ -438,6 +621,21 @@ class LoveViewModel(
         _isInitializingAccount.value = false
         _seededUserProfile.value = null
         _roomErrorMessage.value = null
+        _searchHandleResult.value = null
+        _searchHandleError.value = null
+        _aiState.value = AiUiState.Idle
+        _mapsDiscoveryState.value = MapsDiscoveryState.Idle
+        seededMessagesCoupleId = null
+        knownMessageIds = emptySet()
+        seededMemoriesCoupleId = null
+        knownMemoryIds = emptySet()
+        seededBlindCoupleId = null
+        knownBlindIds = emptySet()
+        seededMembersCoupleId = null
+        lastPartnerMoodKey = null
+        lastPartnerHugMillis = null
+        lastTypingWriteMillis = 0L
+        lastReadSentMillis = 0L
     }
 
     fun ensureInitializedIfNeeded() {
@@ -1142,10 +1340,12 @@ class LoveViewModel(
                 latitude = latitude,
                 longitude = longitude,
                 cityLabel = cityLabel,
-                locationShared = true
+                locationShared = true,
+                locationUpdatedAtMillis = System.currentTimeMillis()
             )
             if (result.isSuccess) {
                 triggerHearts()
+                emitSound(GameSoundEffect.SUCCESS)
                 _statusBanner.value = "Ubicación GPS actualizada ($cityLabel) 📍"
             } else {
                 val err = result.exceptionOrNull()
@@ -1154,6 +1354,78 @@ class LoveViewModel(
                 } else {
                     "Error al guardar GPS"
                 }
+            }
+        }
+    }
+
+    fun setPresenceOnline(online: Boolean) {
+        if (auth.currentUser?.uid != currentUserId || _isSigningOut.value || !_isAccountInitialized.value) return
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        if (coupleMembers.value.none { it.userId == currentUserId }) return
+        viewModelScope.launch {
+            repository.updateMyPresence(
+                coupleId = coupleId,
+                onlineNow = online,
+                lastActiveAtMillis = System.currentTimeMillis(),
+                typingUntilMillis = if (!online) 0L else null,
+                readReceiptsEnabled = readReceiptsEnabled.value
+            )
+        }
+    }
+
+    fun setTypingActive(active: Boolean) {
+        if (auth.currentUser?.uid != currentUserId || _isSigningOut.value || !_isAccountInitialized.value) return
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        if (coupleMembers.value.none { it.userId == currentUserId }) return
+        val now = System.currentTimeMillis()
+        if (active) {
+            if (now - lastTypingWriteMillis < 2500L) return
+            lastTypingWriteMillis = now
+        } else {
+            if (lastTypingWriteMillis == 0L) return
+            lastTypingWriteMillis = 0L
+        }
+        viewModelScope.launch {
+            repository.updateMyPresence(
+                coupleId = coupleId,
+                onlineNow = true,
+                lastActiveAtMillis = now,
+                typingUntilMillis = if (active) now + 5500L else 0L
+            )
+        }
+    }
+
+    fun markChatAsRead(latestTimestampMillis: Long) {
+        if (!readReceiptsEnabled.value || latestTimestampMillis <= lastReadSentMillis) return
+        if (auth.currentUser?.uid != currentUserId || _isSigningOut.value || !_isAccountInitialized.value) return
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        if (coupleMembers.value.none { it.userId == currentUserId }) return
+        lastReadSentMillis = latestTimestampMillis
+        viewModelScope.launch {
+            repository.updateMyPresence(
+                coupleId = coupleId,
+                lastReadChatMillis = latestTimestampMillis,
+                readReceiptsEnabled = true
+            )
+        }
+    }
+
+    fun setReadReceiptsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setReadReceiptsEnabled(enabled)
+            val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+                ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            if (!coupleId.isNullOrBlank() && coupleMembers.value.any { it.userId == currentUserId }) {
+                repository.updateMyPresence(
+                    coupleId = coupleId,
+                    readReceiptsEnabled = enabled
+                )
             }
         }
     }
@@ -1175,6 +1447,7 @@ class LoveViewModel(
                 stickerEmoji = "🫂",
                 msgType = "hug"
             )
+            emitSound(GameSoundEffect.HEARTBEAT)
             triggerHearts()
             _statusBanner.value = "¡Abrazo virtual enviado a tu pareja! 🫂"
         }
@@ -1187,12 +1460,16 @@ class LoveViewModel(
         audioBase64: String? = null,
         audioDurationSec: Long? = null,
         imageBase64: String? = null,
-        mediaUrl: String? = null
+        mediaUrl: String? = null,
+        replyToId: String? = null,
+        replyToSenderName: String? = null,
+        replyToPreview: String? = null
     ) {
         val coupleId = userProfile.value?.coupleId.orEmpty()
         if (coupleId.isBlank()) return
         val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
         val senderName = userProfile.value?.boyfriendName ?: "Tú"
+        setTypingActive(false)
 
         viewModelScope.launch {
             val result = repository.sendChatMessage(
@@ -1205,9 +1482,19 @@ class LoveViewModel(
                 audioBase64 = audioBase64,
                 audioDurationSec = audioDurationSec,
                 imageBase64 = imageBase64,
-                mediaUrl = mediaUrl
+                mediaUrl = mediaUrl,
+                replyToId = replyToId,
+                replyToSenderName = replyToSenderName,
+                replyToPreview = replyToPreview
             )
             if (result.isSuccess) {
+                emitSound(
+                    when (msgType) {
+                        "hug" -> GameSoundEffect.HEARTBEAT
+                        "voice" -> GameSoundEffect.WHISPER
+                        else -> GameSoundEffect.MSG_SENT
+                    }
+                )
                 triggerHearts()
             } else {
                 val err = result.exceptionOrNull()
@@ -1218,6 +1505,14 @@ class LoveViewModel(
                 }
             }
         }
+    }
+
+    fun playWhisperCueSound() {
+        emitSound(GameSoundEffect.WHISPER)
+    }
+
+    fun playHeartbeatSound() {
+        emitSound(GameSoundEffect.HEARTBEAT)
     }
 
     fun toggleMessageHeart(msg: CoupleChatMessageDoc) {
@@ -1404,6 +1699,7 @@ class LoveViewModel(
                 audioDurationSec = durationSec.coerceIn(1L, 15L)
             )
             if (res.isSuccess) {
+                emitSound(GameSoundEffect.WHISPER)
                 repository.awardPetCoins(coupleId, 10L)
                 triggerHearts()
                 _statusBanner.value = "¡Susurro guardado en su Rincón de Voz! 🎙️💞 (+10 🪙)"
