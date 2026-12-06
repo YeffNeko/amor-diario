@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.data.BlindQuestionAnswerDoc
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.CoupleRecipeDoc
@@ -67,19 +68,28 @@ import com.example.amordiario.data.UserProfileDoc
 import com.example.amordiario.ui.components.CoupleRecipesSection
 import com.example.amordiario.ui.components.CoupleWishlistSection
 import com.example.amordiario.ui.components.DatePlannerSection
+import com.example.amordiario.ui.components.HomeDateSection
+import com.example.amordiario.ui.components.MilestonesTimelineSection
 import com.example.amordiario.ui.components.NoteItDrawingStudio
+import com.example.amordiario.ui.components.SupportCapsuleSection
+import com.example.amordiario.ui.components.VoiceWhispersSection
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlin.math.max
 
 @Composable
 fun OurLoveHubScreen(
+    currentUserId: String,
     profile: UserProfileDoc?,
     coupleRoom: CoupleRoomDoc?,
     memories: List<CoupleMemoryDoc>,
     recipes: List<CoupleRecipeDoc>,
     wishlistItems: List<CoupleWishlistItemDoc>,
+    blindAnswers: List<BlindQuestionAnswerDoc>,
     initialTab: Int = 0,
+    isWideLayout: Boolean = false,
     onSendLetterToChat: (LoveMessage) -> Unit,
     onSaveMemory: (memoryType: String, title: String, body: String, emoji: String) -> Unit,
     onDeleteMemory: (String) -> Unit,
@@ -95,12 +105,16 @@ fun OurLoveHubScreen(
     onSendNoteItToChat: (title: String, imageBase64: String) -> Unit,
     onSaveNoteItToGallery: (title: String, caption: String, imageBase64: String) -> Unit,
     onPinWidgetWithImage: (String) -> Unit,
+    onSaveHomeDate: (recipeTitle: String, movieTitle: String, ambience: String, notes: String) -> Unit,
+    onSaveVoiceWhisper: (title: String, moodHint: String?, audioBase64: String, durationSec: Long) -> Unit,
+    onSaveSupportCapsule: (title: String, body: String, moodHint: String) -> Unit,
+    onOpenSupportCapsule: (CoupleMemoryDoc) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 6)) }
+    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 8)) }
     LaunchedEffect(initialTab) {
-        selectedTab = initialTab.coerceIn(0, 6)
+        selectedTab = initialTab.coerceIn(0, 8)
     }
 
     var selectedCategory by remember { mutableStateOf<LoveCategory?>(null) }
@@ -109,6 +123,11 @@ fun OurLoveHubScreen(
     val myName = profile?.boyfriendName ?: "Tú"
     val partnerName = profile?.girlfriendNickname?.ifBlank { profile.girlfriendName } ?: "Mi Amor"
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale("es", "ES")) }
+
+    val daysTogether = remember(profile?.anniversaryMillis) {
+        val start = profile?.anniversaryMillis ?: System.currentTimeMillis()
+        max(1L, TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - start))
+    }
 
     val jarNotes = remember(memories) {
         memories.filter { it.memoryType in setOf("note", "quiz", "milestone") }
@@ -125,7 +144,7 @@ fun OurLoveHubScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 640.dp)
+                .widthIn(max = if (isWideLayout) 1040.dp else 640.dp)
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -142,9 +161,11 @@ fun OurLoveHubScreen(
                     "Recetas 🍳",
                     "Deseos 🌟",
                     "Dibujos 🎨",
-                    "Citas 🗓️",
+                    "Citas 🕯️",
+                    "Susurros 🎙️",
+                    "Cápsulas 💊",
                     "Frasco 🍯",
-                    "Historia 📖"
+                    "Logros 🏆"
                 )
                 Row(
                     modifier = Modifier
@@ -299,21 +320,83 @@ fun OurLoveHubScreen(
 
                     4 -> {
                         item {
-                            DatePlannerSection(
-                                coupleRoom = coupleRoom,
-                                savedMemories = memories,
-                                onSaveTastes = onSaveTastes,
-                                onSavePlan = { title, body ->
-                                    onSaveMemory("plan", title, body, "🗓️")
-                                },
-                                onDeletePlan = onDeleteMemory,
-                                onSharePlanToChat = onSharePlanToChat,
-                                onOpenAiPlanner = onOpenAiPlanner
-                            )
+                            if (isWideLayout) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    HomeDateSection(
+                                        recipes = recipes,
+                                        savedMemories = memories,
+                                        onSaveHomeDate = onSaveHomeDate,
+                                        onShareHomeDateToChat = onSharePlanToChat,
+                                        onDeleteHomeDate = onDeleteMemory,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        DatePlannerSection(
+                                            coupleRoom = coupleRoom,
+                                            savedMemories = memories,
+                                            onSaveTastes = onSaveTastes,
+                                            onSavePlan = { title, body ->
+                                                onSaveMemory("plan", title, body, "🗓️")
+                                            },
+                                            onDeletePlan = onDeleteMemory,
+                                            onSharePlanToChat = onSharePlanToChat,
+                                            onOpenAiPlanner = onOpenAiPlanner
+                                        )
+                                    }
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    HomeDateSection(
+                                        recipes = recipes,
+                                        savedMemories = memories,
+                                        onSaveHomeDate = onSaveHomeDate,
+                                        onShareHomeDateToChat = onSharePlanToChat,
+                                        onDeleteHomeDate = onDeleteMemory
+                                    )
+                                    DatePlannerSection(
+                                        coupleRoom = coupleRoom,
+                                        savedMemories = memories,
+                                        onSaveTastes = onSaveTastes,
+                                        onSavePlan = { title, body ->
+                                            onSaveMemory("plan", title, body, "🗓️")
+                                        },
+                                        onDeletePlan = onDeleteMemory,
+                                        onSharePlanToChat = onSharePlanToChat,
+                                        onOpenAiPlanner = onOpenAiPlanner
+                                    )
+                                }
+                            }
                         }
                     }
 
                     5 -> {
+                        item {
+                            VoiceWhispersSection(
+                                savedMemories = memories,
+                                onSaveWhisper = onSaveVoiceWhisper,
+                                onDeleteWhisper = onDeleteMemory
+                            )
+                        }
+                    }
+
+                    6 -> {
+                        item {
+                            SupportCapsuleSection(
+                                currentUserId = currentUserId,
+                                partnerName = partnerName,
+                                savedMemories = memories,
+                                onCreateCapsule = onSaveSupportCapsule,
+                                onOpenCapsule = onOpenSupportCapsule,
+                                onDeleteCapsule = onDeleteMemory
+                            )
+                        }
+                    }
+
+                    7 -> {
                         if (jarNotes.isEmpty()) {
                             item {
                                 EmptyHubCard(
@@ -332,13 +415,23 @@ fun OurLoveHubScreen(
                         }
                     }
 
-                    6 -> {
+                    8 -> {
+                        item {
+                            MilestonesTimelineSection(
+                                daysTogether = daysTogether,
+                                coupleRoom = coupleRoom,
+                                memories = memories,
+                                recipes = recipes,
+                                wishlistItems = wishlistItems,
+                                blindAnswers = blindAnswers
+                            )
+                        }
                         if (storyMilestones.isEmpty()) {
                             item {
                                 EmptyHubCard(
                                     emoji = "📖",
-                                    title = "Construyan Nuestra Historia",
-                                    body = "Agrega momentos inolvidables: primer beso, primer viaje, aniversario o promesa especial."
+                                    title = "Agrega Hitos a Nuestra Historia",
+                                    body = "Pulsa + para guardar momentos inolvidables: primer beso, primer viaje, aniversario o promesa."
                                 )
                             }
                         }
@@ -356,7 +449,7 @@ fun OurLoveHubScreen(
             }
         }
 
-        if (selectedTab == 5 || selectedTab == 6) {
+        if (selectedTab == 7 || selectedTab == 8) {
             FloatingActionButton(
                 onClick = { showAddDialog = true },
                 modifier = Modifier
@@ -372,7 +465,7 @@ fun OurLoveHubScreen(
     if (showAddDialog) {
         var title by remember { mutableStateOf("") }
         var body by remember { mutableStateOf("") }
-        val isStory = selectedTab == 6
+        val isStory = selectedTab == 8
 
         AlertDialog(
             onDismissRequest = { showAddDialog = false },

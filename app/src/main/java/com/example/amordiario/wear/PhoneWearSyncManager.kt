@@ -1,0 +1,77 @@
+package com.example.amordiario.wear
+
+import android.content.Context
+import android.util.Log
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.wearable.PutDataMapRequest
+import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+
+data class WearSummaryPayload(
+    val coupleTitle: String,
+    val daysTogether: Long,
+    val daysToReunion: Long,
+    val partnerMood: String,
+    val myMood: String,
+    val quickNote: String,
+    val petSummary: String,
+    val themeKey: String
+)
+
+data class WearIncomingAction(
+    val type: String,
+    val emojiOrValue: String,
+    val label: String
+)
+
+object WearActionBus {
+    private val _actions = MutableSharedFlow<WearIncomingAction>(extraBufferCapacity = 16)
+    val actions = _actions.asSharedFlow()
+
+    fun emit(action: WearIncomingAction) {
+        _actions.tryEmit(action)
+    }
+}
+
+object PhoneWearSyncManager {
+    private const val TAG = "PhoneWearSync"
+    const val PATH_SUMMARY = "/amor_summary"
+    const val PATH_WEAR_ACTION = "/amor_wear_action"
+
+    suspend fun pushSummaryToWatch(context: Context, payload: WearSummaryPayload): Boolean {
+        return try {
+            val request = PutDataMapRequest.create(PATH_SUMMARY).apply {
+                dataMap.putString("coupleTitle", payload.coupleTitle)
+                dataMap.putLong("daysTogether", payload.daysTogether)
+                dataMap.putLong("daysToReunion", payload.daysToReunion)
+                dataMap.putString("partnerMood", payload.partnerMood)
+                dataMap.putString("myMood", payload.myMood)
+                dataMap.putString("quickNote", payload.quickNote)
+                dataMap.putString("petSummary", payload.petSummary)
+                dataMap.putString("themeKey", payload.themeKey)
+                dataMap.putLong("updatedAt", System.currentTimeMillis())
+            }.asPutDataRequest().setUrgent()
+
+            val dataClient = Wearable.getDataClient(context.applicationContext)
+            awaitTaskBoolean(dataClient.putDataItem(request))
+        } catch (e: Throwable) {
+            Log.d(TAG, "Wear OS sync skipped (Wear API unavailable): ${e.message}")
+            false
+        }
+    }
+
+    private suspend fun <T> awaitTaskBoolean(task: Task<T>): Boolean =
+        suspendCancellableCoroutine { cont ->
+            task
+                .addOnSuccessListener {
+                    if (cont.isActive) cont.resume(true)
+                }
+                .addOnFailureListener { err ->
+                    Log.d(TAG, "Wear DataItem failed: ${err.message}")
+                    if (cont.isActive) cont.resume(false)
+                }
+        }
+}

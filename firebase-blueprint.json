@@ -88,6 +88,8 @@
         "petLastCaredAtMillis": { "type": "integer" },
         "petStageBonusXp": { "type": "integer" },
         "petStatus": { "type": "string", "enum": ["active", "hungry", "runaway", "deceased"] },
+        "petCoins": { "type": "integer" },
+        "petUnlockedOutfits": { "type": "string" },
         "reunionMillis": { "type": "integer" },
         "coupleTastes": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -112,6 +114,8 @@
         "locationShared": { "type": "boolean" },
         "batteryPercent": { "type": "integer" },
         "charging": { "type": "boolean" },
+        "photoUrl": { "type": "string" },
+        "avatarBase64": { "type": "string" },
         "lastHugAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -135,6 +139,7 @@
         "imageBase64": { "type": "string" },
         "mediaUrl": { "type": "string" },
         "heartReaction": { "type": "boolean" },
+        "reactionEmoji": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -148,18 +153,40 @@
         "coupleId": { "type": "string" },
         "authorUid": { "type": "string" },
         "memberUids": { "type": "array" },
-        "memoryType": { "type": "string", "enum": ["note", "quiz", "milestone", "story", "karaoke", "fitness", "plan", "tastes", "noteit", "mood_log"] },
+        "memoryType": { "type": "string", "enum": ["note", "quiz", "milestone", "story", "karaoke", "fitness", "plan", "tastes", "noteit", "mood_log", "home_date", "whisper", "capsule"] },
         "title": { "type": "string" },
         "body": { "type": "string" },
         "category": { "type": "string" },
         "emoji": { "type": "string" },
         "imageBase64": { "type": "string" },
+        "audioBase64": { "type": "string" },
+        "audioDurationSec": { "type": "integer" },
         "mediaUrl": { "type": "string" },
+        "openedByUid": { "type": "string" },
+        "openedAtMillis": { "type": "integer" },
         "eventTimestamp": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["coupleId", "authorUid", "memberUids", "memoryType", "title", "body", "createdAt", "updatedAt"]
+    },
+    "BlindQuestionAnswer": {
+      "title": "BlindQuestionAnswer",
+      "description": "Private partner answer to a daily blind couple question; both reveal once both have answered.",
+      "type": "object",
+      "properties": {
+        "coupleId": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "dayKey": { "type": "string" },
+        "questionId": { "type": "string" },
+        "questionText": { "type": "string" },
+        "answerText": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["coupleId", "authorUid", "authorName", "memberUids", "dayKey", "questionId", "questionText", "answerText", "createdAt", "updatedAt"]
     },
     "CoupleRecipe": {
       "title": "CoupleRecipe",
@@ -240,6 +267,10 @@
     "/couples/{coupleId}/wishlist/{itemId}": {
       "schema": { "$ref": "#/entities/CoupleWishlistItem" },
       "description": "Shared couple wishlist and goals."
+    },
+    "/couples/{coupleId}/blindQuestions/{answerId}": {
+      "schema": { "$ref": "#/entities/BlindQuestionAnswer" },
+      "description": "Daily blind Q&A answers per partner."
     }
   }
 }

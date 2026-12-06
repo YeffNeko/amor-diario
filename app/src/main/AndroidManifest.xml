@@ -58,6 +58,18 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".wear.PhoneWearListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:scheme="wear"
+                    android:host="*"
+                    android:pathPrefix="/amor_wear_action" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".widget.AmorWidgetProvider"
             android:exported="false">
@@ -91,6 +103,19 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/pet_mood_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.DaysTogetherWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_days_together_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/days_together_widget_info" />
         </receiver>
 
     </application>

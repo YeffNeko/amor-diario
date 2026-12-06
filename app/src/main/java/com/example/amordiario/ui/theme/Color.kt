@@ -1,6 +1,7 @@
 package com.example.amordiario.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import com.example.amordiario.data.AmorThemePreset
 
 // 1. Rosa Clásico (Light)
 val RosePrimaryLight = Color(0xFFD81B60)
@@ -96,3 +97,24 @@ val MintOnSurface = Color(0xFF171D1B)
 val MintSurfaceVariant = Color(0xFFDAE5E0)
 val MintOnSurfaceVariant = Color(0xFF3F4945)
 val MintOutline = Color(0xFF6F7975)
+
+fun themePreviewSwatchColor(preset: AmorThemePreset): Color = when (preset) {
+    AmorThemePreset.ROSE_CLASSIC -> RosePrimaryLight
+    AmorThemePreset.STARRY_NIGHT -> Color(0xFF2C1550)
+    AmorThemePreset.LAVENDER -> LavenderPrimary
+    AmorThemePreset.SUNSET -> SunsetPrimary
+    AmorThemePreset.MINT -> MintPrimary
+    AmorThemePreset.FALLOUT_VAULT3 -> Color(0xFF2EE86C)
+    AmorThemePreset.FALLOUT_VAULT4 -> Color(0xFF2979FF)
+    AmorThemePreset.MINECRAFT_CRAFT -> Color(0xFF4CAF50)
+    AmorThemePreset.FORTNITE_PULSE -> Color(0xFF9D4EDD)
+    AmorThemePreset.CHAMPAGNE_WEDDING -> Color(0xFFC59B5F)
+    AmorThemePreset.VINTAGE_LETTERS -> Color(0xFF8E3B46)
+    AmorThemePreset.PASTEL_KITTIES -> Color(0xFFE87A90)
+    AmorThemePreset.COTTON_BUNNIES -> Color(0xFF5C89D6)
+    AmorThemePreset.HONEY_BEARS -> Color(0xFFB56E27)
+    AmorThemePreset.BEACH_SUNSET -> Color(0xFF0097A7)
+    AmorThemePreset.AURORA_BOREALIS -> Color(0xFF2EE59D)
+    AmorThemePreset.CHERRY_GARDEN -> Color(0xFFEC407A)
+    AmorThemePreset.MOUNTAIN_CABIN -> Color(0xFFE07A38)
+}

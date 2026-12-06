@@ -28,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flight
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -49,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -103,7 +107,10 @@ fun LongDistanceScreen(
     onSendVirtualHug: () -> Unit,
     onDiscoverPlaces: (RomanticSpotCategory) -> Unit,
     onSavePlanToMemory: (title: String, body: String) -> Unit,
+    onSaveSpotAsPlan: (title: String, details: String, category: String, emoji: String) -> Unit,
+    onShareSpotToChat: (String) -> Unit,
     onOpenDistanceDateAi: () -> Unit,
+    isWideLayout: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -162,25 +169,34 @@ fun LongDistanceScreen(
     }
 
     fun openExternalUrl(url: String) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-        context.startActivity(intent)
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            gpsError = "No encontramos un navegador o app de mapas disponible para abrir este enlace."
+        }
     }
 
     fun openGoogleMapsSearch(query: String) {
         val lat = selfStatus?.latitude
         val lon = selfStatus?.longitude
-        val encoded = Uri.encode(query)
+        val localizedQuery = CoupleContentRepository.buildCoupleMapsQuery(query, selfStatus?.cityLabel)
+        val encoded = Uri.encode(localizedQuery)
         val uri = if (lat != null && lon != null) {
-            Uri.parse("geo:$lat,$lon?q=$encoded")
+            Uri.parse("geo:$lat,$lon?q=${Uri.encode(query)}")
         } else {
             Uri.parse("https://www.google.com/maps/search/?api=1&query=$encoded")
         }
         val mapIntent = Intent(Intent.ACTION_VIEW, uri).apply {
             setPackage("com.google.android.apps.maps")
         }
-        if (mapIntent.resolveActivity(context.packageManager) != null) {
-            context.startActivity(mapIntent)
-        } else {
+        try {
+            if (mapIntent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(mapIntent)
+            } else {
+                openExternalUrl("https://www.google.com/maps/search/?api=1&query=$encoded")
+            }
+        } catch (_: Exception) {
             openExternalUrl("https://www.google.com/maps/search/?api=1&query=$encoded")
         }
     }
@@ -189,7 +205,7 @@ fun LongDistanceScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 640.dp),
+                .widthIn(max = if (isWideLayout) 1040.dp else 640.dp),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -485,8 +501,14 @@ fun LongDistanceScreen(
                 }
             }
 
-            // Google Maps Romantic Places & Scenic Views Explorer
+            // Google Maps Romantic Places & Scenic Views Explorer (Local Curated Catalog + Direct Google Maps)
             item {
+                val curatedIdeas = remember(selectedSpotCategory.id) {
+                    CoupleContentRepository.spotsForCategory(selectedSpotCategory.id)
+                }
+                val activeLocationLabel = selfStatus?.cityLabel
+                    ?.takeIf { it.isNotBlank() && !it.equals("Sin activar", ignoreCase = true) }
+
                 Card(
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(
@@ -496,19 +518,23 @@ fun LongDistanceScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Place, contentDescription = "Google Maps Lugares", tint = MaterialTheme.colorScheme.tertiary)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Google Maps: Lugares y Paisajes 🌄",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Descubre sitios bonitos para parejas cerca de ${selfStatus?.cityLabel ?: "tu ubicación"}",
+                                    text = if (activeLocationLabel != null) {
+                                        "Sitios bonitos para pareja cerca de $activeLocationLabel"
+                                    } else {
+                                        "Miradores, cafés acogedores, paseos y rincones para fotos"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -522,7 +548,10 @@ fun LongDistanceScreen(
                             CoupleContentRepository.romanticSpotCategories.forEach { cat ->
                                 FilterChip(
                                     selected = selectedSpotCategory == cat,
-                                    onClick = { selectedSpotCategory = cat },
+                                    onClick = {
+                                        selectedSpotCategory = cat
+                                        onDiscoverPlaces(cat)
+                                    },
                                     label = { Text("${cat.emoji} ${cat.title}") },
                                     modifier = Modifier.testTag("maps_cat_${cat.id}")
                                 )
@@ -540,105 +569,189 @@ fun LongDistanceScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
-                                onClick = { onDiscoverPlaces(selectedSpotCategory) },
-                                enabled = mapsDiscoveryState !is MapsDiscoveryState.Loading,
+                                onClick = {
+                                    onDiscoverPlaces(selectedSpotCategory)
+                                    openGoogleMapsSearch(selectedSpotCategory.mapsQuery)
+                                },
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
                                     .testTag("discover_google_maps_button")
                             ) {
-                                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Buscar con Maps")
                             }
                             OutlinedButton(
-                                onClick = { openGoogleMapsSearch(selectedSpotCategory.mapsQuery) },
+                                onClick = { onDiscoverPlaces(selectedSpotCategory) },
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
                                     .testTag("launch_google_maps_app_button")
                             ) {
-                                Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Abrir Mapa 📍")
+                                Text("Ver Ideas ✨")
                             }
                         }
 
-                        when (val state = mapsDiscoveryState) {
-                            MapsDiscoveryState.Idle -> Unit
-                            MapsDiscoveryState.Loading -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.padding(top = 4.dp)
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                    Text("Consultando lugares reales en Google Maps...", style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                            is MapsDiscoveryState.Error -> {
-                                Text(
-                                    text = state.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                            is MapsDiscoveryState.Success -> {
+                        // Curated Local Couple Spot Cards (always available offline/online without quota limits)
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "Ideas recomendadas · ${selectedSpotCategory.title}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            curatedIdeas.forEach { idea ->
+                                val citySuffix = activeLocationLabel?.let { " cerca de $it" }.orEmpty()
                                 Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                                    tonalElevation = 1.dp,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "${idea.emoji} ${idea.title}",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = MaterialTheme.colorScheme.secondaryContainer
+                                            ) {
+                                                Text(
+                                                    text = idea.spotType,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
                                         Text(
-                                            text = "📍 ${state.categoryTitle} (Google Maps)",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
+                                            text = idea.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "📷 ${idea.photoTip}",
+                                            style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary
                                         )
-                                        Text(
-                                            text = state.result.summaryText,
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                        if (state.result.places.isNotEmpty()) {
-                                            Text(
-                                                text = "Fuentes de Google Maps:",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            state.result.places.forEach { place ->
-                                                Surface(
-                                                    onClick = { openExternalUrl(place.uri) },
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Text(
-                                                            text = "📌 ${place.title}",
-                                                            style = MaterialTheme.typography.labelMedium,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            modifier = Modifier.weight(1f)
-                                                        )
-                                                        Icon(
-                                                            Icons.Default.OpenInNew,
-                                                            contentDescription = "Abrir en Google Maps",
-                                                            modifier = Modifier.size(16.dp),
-                                                            tint = MaterialTheme.colorScheme.primary
-                                                        )
-                                                    }
-                                                }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = { openGoogleMapsSearch(idea.mapsSearchTerms) },
+                                                shape = RoundedCornerShape(12.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("spot_open_maps_${idea.id}")
+                                            ) {
+                                                Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Maps", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                             }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onSaveSpotAsPlan(
+                                                        "${idea.emoji} ${idea.title}$citySuffix",
+                                                        "${idea.description}\n📷 ${idea.photoTip} (${selectedSpotCategory.title})",
+                                                        selectedSpotCategory.title,
+                                                        idea.emoji
+                                                    )
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                modifier = Modifier
+                                                    .weight(1.15f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("spot_save_plan_${idea.id}")
+                                            ) {
+                                                Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Guardar plan", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    val query = CoupleContentRepository.buildCoupleMapsQuery(
+                                                        idea.mapsSearchTerms,
+                                                        activeLocationLabel
+                                                    )
+                                                    val mapsLink = "https://www.google.com/maps/search/?api=1&query=${Uri.encode(query)}"
+                                                    onShareSpotToChat(
+                                                        "📍 Propuesta de lugar bonito (${selectedSpotCategory.title}): ${idea.emoji} ${idea.title}$citySuffix\n" +
+                                                            "${idea.description}\n🗺️ Abrir en Maps: $mapsLink\n\n¿Elegimos este lugar para nuestra cita? 💕"
+                                                    )
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("spot_share_chat_${idea.id}")
+                                            ) {
+                                                Icon(Icons.Default.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Al Chat", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (mapsDiscoveryState is MapsDiscoveryState.Success) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "🗺️ Accesos directos a Google Maps (${mapsDiscoveryState.categoryTitle})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = mapsDiscoveryState.result.summaryText,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    mapsDiscoveryState.result.places.forEach { place ->
+                                        TextButton(
+                                            onClick = { openExternalUrl(place.uri) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "📌 ${place.title}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Icon(
+                                                Icons.Default.OpenInNew,
+                                                contentDescription = "Abrir en Google Maps",
+                                                modifier = Modifier.size(16.dp)
+                                            )
                                         }
                                     }
                                 }
@@ -859,7 +972,7 @@ fun LongDistanceScreen(
                 )
             }
 
-            // Cupido AI Distance Date Ideas Shortcut
+            // Varka Distance Date Ideas Shortcut
             item {
                 OutlinedButton(
                     onClick = onOpenDistanceDateAi,
@@ -871,7 +984,7 @@ fun LongDistanceScreen(
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Pedir a Cupido AI una Cita a Distancia ✨", fontWeight = FontWeight.SemiBold)
+                    Text("Pedir a Varka una Cita a Distancia ✨", fontWeight = FontWeight.SemiBold)
                 }
             }
         }

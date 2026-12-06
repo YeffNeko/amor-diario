@@ -1,14 +1,17 @@
 package com.example.amordiario.ui
 
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.amordiario.ai.CupidoAiMode
 import com.example.amordiario.ai.CupidoAiService
 import com.example.amordiario.ai.GoogleMapsDiscoveryResult
+import com.example.amordiario.ai.GroundedMapPlace
 import com.example.amordiario.auth.AuthSessionState
 import com.example.amordiario.auth.authSessionFlow
 import com.example.amordiario.data.AmorThemePreset
+import com.example.amordiario.data.BlindQuestionAnswerDoc
 import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
@@ -23,6 +26,7 @@ import com.example.amordiario.data.LoveMessage
 import com.example.amordiario.data.LovePreferences
 import com.example.amordiario.data.LoveRepository
 import com.example.amordiario.data.PetLifecycleHelper
+import com.example.amordiario.data.PetOutfit
 import com.example.amordiario.data.RomanticSpotCategory
 import com.example.amordiario.data.UserHandleDoc
 import com.example.amordiario.data.UserProfileDoc
@@ -157,6 +161,9 @@ class LoveViewModel(
     val notificationsEnabled: StateFlow<Boolean> = preferences.notificationsEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
 
+    val bgAnimationsEnabled: StateFlow<Boolean> = preferences.bgAnimationsEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
+
     val notifHour: StateFlow<Int> = preferences.notifHourFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 9)
 
@@ -275,6 +282,17 @@ class LoveViewModel(
             else repository.observeWishlist(coupleId, currentUserId)
                 .catch { error ->
                     unwrapFirestoreError("No pudimos cargar la lista de deseos", error, "deseos (couples/$coupleId/wishlist)", attemptAutoRepair = true)
+                    emit(emptyList())
+                }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val blindAnswers: StateFlow<List<BlindQuestionAnswerDoc>> = activeCoupleIdFlow
+        .flatMapLatest { coupleId ->
+            if (coupleId.isBlank()) flowOf(emptyList())
+            else repository.observeBlindQuestionAnswers(coupleId, currentUserId)
+                .catch { error ->
+                    Log.w(TAG, "observeBlindQuestionAnswers error: ${error.message}")
                     emit(emptyList())
                 }
         }
@@ -796,6 +814,16 @@ class LoveViewModel(
                 petStatus = newStatus
             )
             if (result.isSuccess) {
+                val coinReward = when {
+                    resetLifecycle -> 0L
+                    fedNow -> 8L
+                    bonusXpDelta >= 5L -> 8L
+                    bonusXpDelta > 0L -> 5L
+                    else -> 0L
+                }
+                if (coinReward > 0L) {
+                    repository.awardPetCoins(coupleId, coinReward)
+                }
                 if (happinessDelta > 0L || energyDelta > 0L || hungerDelta > 0L || resetLifecycle) {
                     triggerHearts()
                 }
@@ -808,6 +836,35 @@ class LoveViewModel(
                     formatFirestoreErrorForUser(err, "No se pudo actualizar la mascota")
                 } else {
                     "No se pudo actualizar la mascota"
+                }
+            }
+        }
+    }
+
+    fun purchaseOrEquipPetOutfit(outfit: PetOutfit) {
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        viewModelScope.launch {
+            val res = repository.purchaseOrEquipOutfit(
+                coupleId = coupleId,
+                outfitKey = outfit.key,
+                priceCoins = outfit.priceCoins.toLong()
+            )
+            if (res.isSuccess) {
+                val newlyPurchased = res.getOrNull() == true
+                triggerHearts()
+                _statusBanner.value = if (newlyPurchased) {
+                    "¡Compraste y equipaste ${outfit.displayName} ${outfit.emoji}! 🛍️✨"
+                } else {
+                    "¡Equipaste ${outfit.displayName} ${outfit.emoji}! 🐾"
+                }
+            } else {
+                val err = res.exceptionOrNull()
+                _statusBanner.value = if (err != null) {
+                    formatFirestoreErrorForUser(err, "No se pudo equipar el accesorio")
+                } else {
+                    "No se pudo equipar el accesorio"
                 }
             }
         }
@@ -852,7 +909,9 @@ class LoveViewModel(
         viewModelScope.launch {
             val res = repository.toggleRecipeStatus(coupleId, recipeId, currentStatus)
             if (res.isSuccess && currentStatus != "completed") {
+                repository.awardPetCoins(coupleId, 12L)
                 triggerHearts()
+                _statusBanner.value = "¡Receta cocinada juntos! +12 🪙"
             } else if (res.isFailure) {
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo actualizar la receta") else null
@@ -894,7 +953,9 @@ class LoveViewModel(
         viewModelScope.launch {
             val res = repository.toggleWishlistStatus(coupleId, itemId, currentStatus)
             if (res.isSuccess && currentStatus != "completed") {
+                repository.awardPetCoins(coupleId, 15L)
                 triggerHearts()
+                _statusBanner.value = "¡Deseo cumplido en pareja! +15 🪙"
             } else if (res.isFailure) {
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo actualizar el deseo") else null
@@ -916,26 +977,58 @@ class LoveViewModel(
 
     fun discoverCouplePlaces(category: RomanticSpotCategory) {
         mapsJob?.cancel()
-        mapsJob = viewModelScope.launch {
-            _mapsDiscoveryState.value = MapsDiscoveryState.Loading
-            try {
-                val selfStatus = coupleMembers.value.firstOrNull { it.userId == currentUserId }
-                val res = cupidoAiService.discoverNearbyCouplePlaces(
-                    categoryQuery = category.mapsQuery,
-                    latitude = selfStatus?.latitude,
-                    longitude = selfStatus?.longitude,
-                    cityLabel = selfStatus?.cityLabel
-                )
-                _mapsDiscoveryState.value = MapsDiscoveryState.Success(res, category.title)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: TimeoutCancellationException) {
-                _mapsDiscoveryState.value = MapsDiscoveryState.Error("Google Maps tardó demasiado. Intenta nuevamente.")
-            } catch (e: Exception) {
-                Log.e(TAG, "Google Maps discovery failed", e)
-                _mapsDiscoveryState.value = MapsDiscoveryState.Error(
-                    e.localizedMessage ?: "No se pudieron buscar lugares cercanos ahora."
-                )
+        val selfStatus = coupleMembers.value.firstOrNull { it.userId == currentUserId }
+        val cityLabel = selfStatus?.cityLabel?.takeIf { it.isNotBlank() }
+        val ideas = CoupleContentRepository.spotsForCategory(category.id)
+        val places = ideas.map { idea ->
+            val query = CoupleContentRepository.buildCoupleMapsQuery(idea.mapsSearchTerms, cityLabel)
+            GroundedMapPlace(
+                title = "${idea.emoji} ${idea.title} · ${idea.spotType}",
+                uri = "https://www.google.com/maps/search/?api=1&query=${Uri.encode(query)}",
+                placeId = idea.id
+            )
+        }
+        val locationLabel = cityLabel ?: "tu ubicación"
+        _mapsDiscoveryState.value = MapsDiscoveryState.Success(
+            result = GoogleMapsDiscoveryResult(
+                summaryText = "Sugerencias seleccionadas de ${category.title.lowercase()} cerca de $locationLabel para ir en pareja:",
+                places = places
+            ),
+            categoryTitle = category.title
+        )
+    }
+
+    fun saveSpotAsCouplePlan(title: String, details: String, category: String, emoji: String) {
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+        viewModelScope.launch {
+            val wishRes = repository.saveWishlistItem(
+                coupleId = coupleId,
+                memberUids = members,
+                title = title,
+                details = details,
+                category = category,
+                emoji = emoji
+            )
+            val memRes = repository.saveMemory(
+                coupleId = coupleId,
+                memberUids = members,
+                memoryType = "plan",
+                title = title,
+                body = details,
+                category = category,
+                emoji = emoji,
+                eventTimestamp = System.currentTimeMillis()
+            )
+            if (wishRes.isSuccess || memRes.isSuccess) {
+                repository.awardPetCoins(coupleId, 8L)
+                triggerHearts()
+                _statusBanner.value = "¡Lugar guardado en sus Planes y Lista de Deseos! 📍💖 (+8 🪙)"
+            } else {
+                val err = wishRes.exceptionOrNull() ?: memRes.exceptionOrNull()
+                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar el plan") else null
             }
         }
     }
@@ -971,8 +1064,9 @@ class LoveViewModel(
                     emoji = emoji,
                     eventTimestamp = System.currentTimeMillis()
                 )
+                repository.awardPetCoins(coupleId, 6L)
                 triggerHearts()
-                _statusBanner.value = "Ánimo del día guardado: $emoji $label"
+                _statusBanner.value = "Ánimo del día guardado: $emoji $label (+6 🪙)"
             } else {
                 val err = result.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
@@ -1081,14 +1175,47 @@ class LoveViewModel(
     }
 
     fun toggleMessageHeart(msg: CoupleChatMessageDoc) {
+        val current = msg.reactionEmoji ?: if (msg.heartReaction) "❤️" else null
+        reactToChatMessage(msg, if (current == null) "❤️" else current)
+    }
+
+    fun reactToChatMessage(msg: CoupleChatMessageDoc, emoji: String) {
         val coupleId = userProfile.value?.coupleId.orEmpty()
         if (coupleId.isBlank() || msg.id.isBlank()) return
+        val currentEmoji = msg.reactionEmoji ?: if (msg.heartReaction) "❤️" else null
+        val nextEmoji = if (currentEmoji == emoji) null else emoji
         viewModelScope.launch {
-            val result = repository.toggleMessageHeart(coupleId, msg.id, msg.heartReaction)
+            val result = repository.reactToChatMessage(coupleId, msg.id, nextEmoji)
             if (result.isFailure) {
                 val err = result.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo reaccionar al mensaje") else null
             }
+        }
+    }
+
+    fun updateMyAvatar(avatarBase64: String?, photoUrl: String? = auth.currentUser?.photoUrl?.toString()) {
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        viewModelScope.launch {
+            val result = repository.updateMyAvatar(coupleId, avatarBase64, photoUrl)
+            if (result.isSuccess) {
+                triggerHearts()
+                _statusBanner.value = if (avatarBase64 != null) {
+                    "Tu foto de perfil se actualizó 📸💖"
+                } else {
+                    "Foto de perfil restaurada ✨"
+                }
+            } else {
+                val err = result.exceptionOrNull()
+                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo actualizar tu foto") else null
+            }
+        }
+    }
+
+    fun setBgAnimationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setBgAnimationsEnabled(enabled)
         }
     }
 
@@ -1137,6 +1264,143 @@ class LoveViewModel(
             if (result.isFailure) {
                 val err = result.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo eliminar el recuerdo") else null
+            }
+        }
+    }
+
+    fun submitBlindQuestionAnswer(
+        dayKey: String,
+        questionId: String,
+        questionText: String,
+        answerText: String
+    ) {
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+        val authorName = userProfile.value?.boyfriendName ?: "Tú"
+        viewModelScope.launch {
+            val res = repository.submitBlindQuestionAnswer(
+                coupleId = coupleId,
+                memberUids = members,
+                authorName = authorName,
+                dayKey = dayKey,
+                questionId = questionId,
+                questionText = questionText,
+                answerText = answerText
+            )
+            if (res.isSuccess) {
+                repository.awardPetCoins(coupleId, 12L)
+                triggerHearts()
+                _statusBanner.value = "¡Respuesta guardada! Se desbloquea cuando ambos respondan 🔒✨ (+12 🪙)"
+            } else {
+                val err = res.exceptionOrNull()
+                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar la respuesta") else null
+            }
+        }
+    }
+
+    fun saveHomeDate(recipeTitle: String, movieTitle: String, ambience: String, notes: String) {
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+        val summary = buildString {
+            append("🍳 Receta: $recipeTitle\n")
+            append("🎬 Peli/Serie: $movieTitle\n")
+            append("✨ Ambiente: $ambience")
+            if (notes.isNotBlank()) append("\n💌 Nota: ${notes.trim()}")
+        }
+        viewModelScope.launch {
+            val res = repository.saveMemory(
+                coupleId = coupleId,
+                memberUids = members,
+                memoryType = "home_date",
+                title = "Cita en Casa: $recipeTitle",
+                body = summary,
+                category = ambience,
+                emoji = "🕯️",
+                eventTimestamp = System.currentTimeMillis()
+            )
+            if (res.isSuccess) {
+                repository.awardPetCoins(coupleId, 15L)
+                triggerHearts()
+                _statusBanner.value = "¡Cita en Casa guardada en su historial! 🕯️🍿 (+15 🪙)"
+            } else {
+                val err = res.exceptionOrNull()
+                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar la cita") else null
+            }
+        }
+    }
+
+    fun saveVoiceWhisper(title: String, moodHint: String?, audioBase64: String, durationSec: Long) {
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+        val authorName = userProfile.value?.boyfriendName ?: "Tú"
+        viewModelScope.launch {
+            val res = repository.saveMemory(
+                coupleId = coupleId,
+                memberUids = members,
+                memoryType = "whisper",
+                title = title.trim().ifBlank { "Susurro de $authorName" },
+                body = "🎙️ Susurro de $authorName (${durationSec}s)${moodHint?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}",
+                category = authorName,
+                emoji = "🎙️",
+                eventTimestamp = System.currentTimeMillis(),
+                audioBase64 = audioBase64,
+                audioDurationSec = durationSec.coerceIn(1L, 15L)
+            )
+            if (res.isSuccess) {
+                repository.awardPetCoins(coupleId, 10L)
+                triggerHearts()
+                _statusBanner.value = "¡Susurro guardado en su Rincón de Voz! 🎙️💞 (+10 🪙)"
+            } else {
+                val err = res.exceptionOrNull()
+                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar el susurro") else null
+            }
+        }
+    }
+
+    fun saveSupportCapsule(title: String, body: String, moodHint: String) {
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+        val authorName = userProfile.value?.boyfriendName ?: "Tú"
+        viewModelScope.launch {
+            val res = repository.saveMemory(
+                coupleId = coupleId,
+                memberUids = members,
+                memoryType = "capsule",
+                title = title.trim().ifBlank { "Para cuando necesites ánimo 💛" },
+                body = body.trim(),
+                category = moodHint.trim().ifBlank { "De $authorName" },
+                emoji = "💊",
+                eventTimestamp = System.currentTimeMillis()
+            )
+            if (res.isSuccess) {
+                repository.awardPetCoins(coupleId, 10L)
+                triggerHearts()
+                _statusBanner.value = "¡Cápsula de apoyo sellada con amor! 💊💛 (+10 🪙)"
+            } else {
+                val err = res.exceptionOrNull()
+                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo sellar la cápsula") else null
+            }
+        }
+    }
+
+    fun openSupportCapsule(memory: CoupleMemoryDoc) {
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        if (memory.id.isBlank()) return
+        viewModelScope.launch {
+            val res = repository.markCapsuleOpened(coupleId, memory.id)
+            if (res.isSuccess) {
+                triggerHearts()
+                _statusBanner.value = "💛 Abriste una cápsula de cariño para ti"
             }
         }
     }
@@ -1260,16 +1524,16 @@ class LoveViewModel(
                 if (finalBuffer.isNotBlank()) {
                     _aiState.value = AiUiState.Success(finalBuffer)
                 } else {
-                    _aiState.value = AiUiState.Error("Cupido AI no devolvió texto. Intenta nuevamente.")
+                    _aiState.value = AiUiState.Error("Varka no devolvió texto. Intenta nuevamente ✨")
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Cupido AI timed out", e)
-                _aiState.value = AiUiState.Error("La respuesta tardó demasiado. Intenta de nuevo.")
+                Log.e(TAG, "Varka AI timed out", e)
+                _aiState.value = AiUiState.Error("Varka tardó un poquito más de lo normal. Intenta de nuevo ✨")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Cupido AI error", e)
-                _aiState.value = AiUiState.Error(e.localizedMessage ?: "Error al conectar con Cupido AI")
+                Log.e(TAG, "Varka AI error", e)
+                _aiState.value = AiUiState.Error(cupidoAiService.sanitizeAiErrorSpanish(e))
             }
         }
     }

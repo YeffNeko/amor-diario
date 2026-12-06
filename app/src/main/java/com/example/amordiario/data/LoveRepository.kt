@@ -421,6 +421,8 @@ class LoveRepository(
                             "petLastCaredAtMillis" to nowMs,
                             "petStageBonusXp" to 0L,
                             "petStatus" to "active",
+                            "petCoins" to 120L,
+                            "petUnlockedOutfits" to "crown,bow",
                             "reunionMillis" to (nowMs + 86_400_000L * 14L),
                             "coupleTastes" to "",
                             "createdAt" to FieldValue.serverTimestamp(),
@@ -458,28 +460,33 @@ class LoveRepository(
         val memberRef = db.collection("couples").document(coupleId)
             .collection("members").document(uid)
         val memberSnap = memberRef.get().await()
+        val authPhotoUrl = auth.currentUser?.photoUrl?.toString()?.take(500)?.ifBlank { null }
         if (!memberSnap.exists()) {
-            memberRef.set(
-                mapOf(
-                    "userId" to uid,
-                    "memberUids" to roomMembers,
-                    "displayName" to displayName.ifBlank { "Tú" }.take(60),
-                    "moodEmoji" to "🥰",
-                    "moodLabel" to "Feliz contigo",
-                    "locationShared" to false,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val payload = mutableMapOf<String, Any?>(
+                "userId" to uid,
+                "memberUids" to roomMembers,
+                "displayName" to displayName.ifBlank { "Tú" }.take(60),
+                "moodEmoji" to "🥰",
+                "moodLabel" to "Feliz contigo",
+                "locationShared" to false,
+                "photoUrl" to authPhotoUrl,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null } as Map<String, Any>
+            memberRef.set(payload).await()
         } else {
+            val updates = mutableMapOf<String, Any>()
             val currentList = (memberSnap.get("memberUids") as? List<*>).orEmpty().filterIsInstance<String>()
             if (currentList != roomMembers && roomMembers.contains(uid)) {
-                memberRef.update(
-                    mapOf(
-                        "memberUids" to roomMembers,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                updates["memberUids"] = roomMembers
+            }
+            val currentPhoto = memberSnap.getString("photoUrl")
+            if (currentPhoto.isNullOrBlank() && !authPhotoUrl.isNullOrBlank()) {
+                updates["photoUrl"] = authPhotoUrl
+            }
+            if (updates.isNotEmpty()) {
+                updates["updatedAt"] = FieldValue.serverTimestamp()
+                memberRef.update(updates).await()
             }
         }
     }
@@ -657,6 +664,8 @@ class LoveRepository(
                     "petLastCaredAtMillis" to nowMs,
                     "petStageBonusXp" to 10L,
                     "petStatus" to "active",
+                    "petCoins" to 120L,
+                    "petUnlockedOutfits" to "crown,bow",
                     "reunionMillis" to (nowMs + 86_400_000L * 14L),
                     "coupleTastes" to "",
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -1006,6 +1015,33 @@ class LoveRepository(
         )
     }
 
+    fun observeBlindQuestionAnswers(coupleId: String, uid: String): Flow<List<BlindQuestionAnswerDoc>> = flow {
+        if (coupleId.isBlank() || !isSessionActiveFor(uid)) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "couples/$coupleId/blindQuestions"
+        emitAll(
+            db.collection("couples").document(coupleId).collection("blindQuestions")
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(BlindQuestionAnswerDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (!isSessionActiveFor(uid)) emit(emptyList())
+                    else {
+                        val root = fsErr ?: error
+                        handleFirestoreError(root, OperationType.LIST, path)
+                        throw FirestoreOperationException(OperationType.LIST, path, root)
+                    }
+                }
+        )
+    }
+
     suspend fun syncMemberListOnSelfStatus(coupleId: String, memberUids: List<String>): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Sin sesión"))
         val docRef = db.collection("couples").document(coupleId).collection("members").document(uid)
@@ -1153,6 +1189,8 @@ class LoveRepository(
                     "petLastCaredAtMillis" to (lastCaredAtMillis ?: nowMs),
                     "petStageBonusXp" to (stageBonusXp ?: 0L).coerceIn(0L, 100000L),
                     "petStatus" to (safeStatus ?: "active"),
+                    "petCoins" to 120L,
+                    "petUnlockedOutfits" to "crown,bow",
                     "coupleTastes" to "",
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -1317,19 +1355,123 @@ class LoveRepository(
         }
     }
 
+    suspend fun updateMyAvatar(
+        coupleId: String,
+        avatarBase64: String?,
+        photoUrl: String?
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Sin sesión"))
+        val path = "couples/$coupleId/members/$uid"
+        return try {
+            val payload = mutableMapOf<String, Any?>(
+                "avatarBase64" to avatarBase64?.take(120000),
+                "photoUrl" to photoUrl?.take(500),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("couples").document(coupleId)
+                .collection("members").document(uid)
+                .update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(FirestoreOperationException(OperationType.UPDATE, path, e))
+        }
+    }
+
     suspend fun toggleMessageHeart(coupleId: String, messageId: String, currentHeart: Boolean): Result<Unit> {
+        val nextHeart = !currentHeart
+        return reactToChatMessage(coupleId, messageId, if (nextHeart) "❤️" else null)
+    }
+
+    suspend fun reactToChatMessage(
+        coupleId: String,
+        messageId: String,
+        reactionEmoji: String?
+    ): Result<Unit> {
         val path = "couples/$coupleId/messages/$messageId"
         return try {
             requireUserId()
+            val cleanEmoji = reactionEmoji?.trim()?.take(16)?.ifBlank { null }
+            val payload = mutableMapOf<String, Any?>(
+                "heartReaction" to (cleanEmoji != null),
+                "reactionEmoji" to cleanEmoji,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
             db.collection("couples").document(coupleId)
                 .collection("messages").document(messageId)
-                .update(
+                .update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(FirestoreOperationException(OperationType.UPDATE, path, e))
+        }
+    }
+
+    suspend fun awardPetCoins(coupleId: String, delta: Long): Result<Unit> {
+        if (delta <= 0L) return Result.success(Unit)
+        val path = "couples/$coupleId"
+        return try {
+            requireUserId()
+            val ref = db.collection("couples").document(coupleId)
+            val snap = ref.get().await()
+            if (snap.exists()) {
+                val current = snap.getLong("petCoins") ?: 120L
+                val next = (current + delta).coerceIn(0L, 1_000_000L)
+                ref.update(
                     mapOf(
-                        "heartReaction" to !currentHeart,
+                        "petCoins" to next,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
+            }
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(FirestoreOperationException(OperationType.UPDATE, path, e))
+        }
+    }
+
+    suspend fun purchaseOrEquipOutfit(
+        coupleId: String,
+        outfitKey: String,
+        priceCoins: Long
+    ): Result<Boolean> {
+        val path = "couples/$coupleId"
+        return try {
+            requireUserId()
+            val ref = db.collection("couples").document(coupleId)
+            val snap = ref.get().await()
+            if (!snap.exists()) {
+                return Result.failure(IllegalStateException("La sala aún no existe."))
+            }
+            val currentCoins = snap.getLong("petCoins") ?: 120L
+            val unlocked = PetLifecycleHelper.parseUnlockedOutfits(snap.getString("petUnlockedOutfits")).toMutableSet()
+            val alreadyOwned = outfitKey in unlocked || priceCoins <= 0L
+            val nextCoins = if (alreadyOwned) {
+                currentCoins
+            } else {
+                if (currentCoins < priceCoins) {
+                    return Result.failure(IllegalStateException("Necesitas $priceCoins monedas 🪙 (tienes $currentCoins)."))
+                }
+                (currentCoins - priceCoins).coerceAtLeast(0L)
+            }
+            unlocked.add(outfitKey)
+            val unlockedCsv = unlocked.joinToString(",").take(1200)
+            ref.update(
+                mapOf(
+                    "petOutfit" to outfitKey.take(32),
+                    "petCoins" to nextCoins,
+                    "petUnlockedOutfits" to unlockedCsv,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(!alreadyOwned)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1348,7 +1490,11 @@ class LoveRepository(
         emoji: String? = "💌",
         eventTimestamp: Long? = null,
         imageBase64: String? = null,
-        mediaUrl: String? = null
+        mediaUrl: String? = null,
+        audioBase64: String? = null,
+        audioDurationSec: Long? = null,
+        openedByUid: String? = null,
+        openedAtMillis: Long? = null
     ): Result<Unit> {
         val memoryId = UUID.randomUUID().toString().replace("-", "").take(24)
         val path = "couples/$coupleId/memories/$memoryId"
@@ -1365,6 +1511,10 @@ class LoveRepository(
                 "emoji" to emoji?.take(16),
                 "imageBase64" to imageBase64?.take(280000),
                 "mediaUrl" to mediaUrl?.trim()?.take(500)?.ifBlank { null },
+                "audioBase64" to audioBase64?.take(350000),
+                "audioDurationSec" to audioDurationSec?.coerceIn(0L, 15L),
+                "openedByUid" to openedByUid?.take(128),
+                "openedAtMillis" to openedAtMillis,
                 "eventTimestamp" to eventTimestamp,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -1379,6 +1529,82 @@ class LoveRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(FirestoreOperationException(OperationType.CREATE, path, e))
+        }
+    }
+
+    suspend fun markCapsuleOpened(coupleId: String, memoryId: String): Result<Unit> {
+        val path = "couples/$coupleId/memories/$memoryId"
+        return try {
+            val uid = requireUserId()
+            db.collection("couples").document(coupleId)
+                .collection("memories").document(memoryId)
+                .update(
+                    mapOf(
+                        "openedByUid" to uid,
+                        "openedAtMillis" to System.currentTimeMillis(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(FirestoreOperationException(OperationType.UPDATE, path, e))
+        }
+    }
+
+    suspend fun submitBlindQuestionAnswer(
+        coupleId: String,
+        memberUids: List<String>,
+        authorName: String,
+        dayKey: String,
+        questionId: String,
+        questionText: String,
+        answerText: String
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Sin sesión"))
+        val cleanDay = dayKey.trim().take(20)
+        val cleanQId = questionId.trim().take(40)
+        val docId = "${cleanDay}_${cleanQId}_$uid"
+        val path = "couples/$coupleId/blindQuestions/$docId"
+        return try {
+            val cleanAnswer = answerText.trim().take(1200)
+            require(cleanAnswer.isNotBlank()) { "Escribe tu respuesta antes de guardarla." }
+            val ref = db.collection("couples").document(coupleId)
+                .collection("blindQuestions").document(docId)
+            val snap = ref.get().await()
+            if (snap.exists()) {
+                ref.update(
+                    mapOf(
+                        "answerText" to cleanAnswer,
+                        "authorName" to authorName.trim().take(60).ifBlank { "Tú" },
+                        "memberUids" to memberUids.ifEmpty { listOf(uid) }.take(2),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                ref.set(
+                    mapOf(
+                        "coupleId" to coupleId,
+                        "authorUid" to uid,
+                        "authorName" to authorName.trim().take(60).ifBlank { "Tú" },
+                        "memberUids" to memberUids.ifEmpty { listOf(uid) }.take(2),
+                        "dayKey" to cleanDay,
+                        "questionId" to cleanQId,
+                        "questionText" to questionText.trim().take(400),
+                        "answerText" to cleanAnswer,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(FirestoreOperationException(OperationType.WRITE, path, e))
         }
     }
 

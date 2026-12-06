@@ -11,7 +11,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +26,7 @@ import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Warning
@@ -44,6 +44,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +64,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,7 +92,6 @@ import com.example.amordiario.ui.components.FriendRequestDialog
 import com.example.amordiario.ui.components.InAppCallScreen
 import com.example.amordiario.ui.components.NoteItStudioDialog
 import com.example.amordiario.ui.components.RomanticBackground
-import com.example.amordiario.ui.components.SettingsDialog
 import com.example.amordiario.ui.components.VideoCallDialog
 import com.example.amordiario.ui.components.buildCoupleVideoRoomUrl
 import com.example.amordiario.ui.screens.CoupleChatScreen
@@ -96,26 +99,33 @@ import com.example.amordiario.ui.screens.CoupleGamesScreen
 import com.example.amordiario.ui.screens.HomeScreen
 import com.example.amordiario.ui.screens.LongDistanceScreen
 import com.example.amordiario.ui.screens.OurLoveHubScreen
+import com.example.amordiario.ui.screens.SettingsScreen
 import com.example.amordiario.ui.theme.AmorDiarioTheme
 import com.example.amordiario.util.BatteryMonitor
 import com.example.amordiario.util.GameSoundManager
+import com.example.amordiario.wear.PhoneWearSyncManager
+import com.example.amordiario.wear.WearActionBus
+import com.example.amordiario.wear.WearSummaryPayload
 import com.example.amordiario.widget.AmorWidgetOption
 import com.example.amordiario.widget.AmorWidgetProvider
+import com.example.amordiario.widget.DaysTogetherWidgetProvider
 import com.example.amordiario.widget.NoteItPhotoWidgetProvider
 import com.example.amordiario.widget.PetAndMoodWidgetProvider
 import com.example.amordiario.widget.WidgetCenterDialog
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
 private enum class NavDestination(val label: String, val icon: ImageVector) {
     HOME("Inicio", Icons.Default.Home),
-    DISTANCE("Distancia", Icons.Default.Explore),
+    DISTANCE("Mapa", Icons.Default.Explore),
     CHAT("Chat", Icons.Default.ChatBubble),
     GAMES("Juegos", Icons.Default.SportsEsports),
-    OUR_LOVE("Nosotros", Icons.Default.Favorite)
+    OUR_LOVE("Nosotros", Icons.Default.Favorite),
+    SETTINGS("Ajustes", Icons.Default.Settings)
 }
 
 class MainActivity : ComponentActivity() {
@@ -131,7 +141,10 @@ class MainActivity : ComponentActivity() {
 
         val preferences = LovePreferences(applicationContext)
 
+        @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
         setContent {
+            val windowSizeClass = calculateWindowSizeClass(this@MainActivity)
+            val isWideLayout = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
             val themePreset by preferences.themePresetFlow.collectAsStateWithLifecycle(
                 initialValue = AmorThemePreset.ROSE_CLASSIC
             )
@@ -175,6 +188,7 @@ class MainActivity : ComponentActivity() {
                                 user = session.user,
                                 preferences = preferences,
                                 themePreset = themePreset,
+                                isWideLayout = isWideLayout,
                                 pendingInviteHandle = pendingInvite,
                                 openRequestsFromIntent = openRequests,
                                 onConsumedInviteIntent = {
@@ -213,6 +227,7 @@ private fun AuthenticatedAmorApp(
     user: FirebaseUser,
     preferences: LovePreferences,
     themePreset: AmorThemePreset,
+    isWideLayout: Boolean,
     pendingInviteHandle: String?,
     openRequestsFromIntent: Boolean,
     onConsumedInviteIntent: () -> Unit
@@ -243,6 +258,7 @@ private fun AuthenticatedAmorApp(
     val memories by viewModel.memories.collectAsStateWithLifecycle()
     val recipes by viewModel.recipes.collectAsStateWithLifecycle()
     val wishlistItems by viewModel.wishlistItems.collectAsStateWithLifecycle()
+    val blindAnswers by viewModel.blindAnswers.collectAsStateWithLifecycle()
     val incomingRequests by viewModel.incomingRequests.collectAsStateWithLifecycle()
     val outgoingRequests by viewModel.outgoingRequests.collectAsStateWithLifecycle()
     val searchHandleResult by viewModel.searchHandleResult.collectAsStateWithLifecycle()
@@ -265,7 +281,6 @@ private fun AuthenticatedAmorApp(
 
     var currentTab by remember { mutableStateOf(NavDestination.HOME) }
     var hubInitialTab by remember { mutableIntStateOf(0) }
-    var showSettings by remember { mutableStateOf(false) }
     var showFriendRequests by remember { mutableStateOf(false) }
     var initialInviteQuery by remember { mutableStateOf("") }
     var showNoteItDialog by remember { mutableStateOf(false) }
@@ -368,12 +383,65 @@ private fun AuthenticatedAmorApp(
             reunionBadge = "✈️ ${daysToReunion}d",
             bothMoods = bothMoods,
             noteItCaption = caption,
-            latestNoteItBase64 = customImageBase64 ?: latestNoteItImageBase64
+            latestNoteItBase64 = customImageBase64 ?: latestNoteItImageBase64,
+            exactDaysCount = daysTogether,
+            anniversaryMillis = prof?.anniversaryMillis ?: 0L,
+            reunionMillis = reunionTarget
         )
     }
 
-    LaunchedEffect(profile, coupleRoom, coupleMembers, myWeather, partnerWeather, latestNoteItImageBase64, latestNoteIt?.title) {
+    fun buildWearPayload(): WearSummaryPayload {
+        val prof = profile
+        val myName = prof?.boyfriendName ?: "Tú"
+        val partnerName = prof?.girlfriendNickname?.ifBlank { prof.girlfriendName } ?: "Mi Amor"
+        val daysTogether = max(
+            1L,
+            TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - (prof?.anniversaryMillis ?: System.currentTimeMillis()))
+        )
+        val reunionTarget = coupleRoom?.reunionMillis ?: prof?.reunionMillis ?: System.currentTimeMillis()
+        val daysToReunion = max(0L, TimeUnit.MILLISECONDS.toDays(reunionTarget - System.currentTimeMillis()))
+        val selfStatus = coupleMembers.firstOrNull { it.userId == user.uid }
+        val partnerStatus = coupleMembers.firstOrNull { it.userId != user.uid }
+        val partnerMood = partnerStatus?.let { "${it.moodEmoji} ${it.moodLabel}" } ?: "💌 Conectados"
+        val myMood = selfStatus?.let { "${it.moodEmoji} ${it.moodLabel}" } ?: "🥰 Feliz"
+        val quickNote = partnerStatus?.moodNote?.takeIf { it.isNotBlank() }
+            ?: latestNoteIt?.title
+            ?: "Te pienso mucho hoy 💖"
+        val petComputed = PetLifecycleHelper.compute(coupleRoom, daysTogether)
+        val petSummary = "${petComputed.species.emoji} ${petComputed.petName} · Nv.${petComputed.level} · 🪙${petComputed.coins}"
+        return WearSummaryPayload(
+            coupleTitle = "$myName & $partnerName",
+            daysTogether = daysTogether,
+            daysToReunion = daysToReunion,
+            partnerMood = partnerMood,
+            myMood = myMood,
+            quickNote = quickNote,
+            petSummary = petSummary,
+            themeKey = themePreset.key
+        )
+    }
+
+    LaunchedEffect(profile, coupleRoom, coupleMembers, myWeather, partnerWeather, latestNoteItImageBase64, latestNoteIt?.title, themePreset) {
         syncWidgets()
+        PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
+    }
+
+    LaunchedEffect(Unit) {
+        WearActionBus.actions.collect { action ->
+            when (action.type) {
+                "mood" -> viewModel.updateMyMood(
+                    emoji = action.emojiOrValue,
+                    label = action.label,
+                    note = "Enviado desde mi reloj ⌚"
+                )
+                "hug" -> viewModel.sendVirtualHug()
+                "note" -> viewModel.sendChatMessage(
+                    text = "⌚ Notita desde el reloj: ${action.label}",
+                    stickerEmoji = action.emojiOrValue,
+                    msgType = "text"
+                )
+            }
+        }
     }
 
     LaunchedEffect(statusBanner) {
@@ -393,6 +461,7 @@ private fun AuthenticatedAmorApp(
     fun pinSpecificWidget(option: AmorWidgetOption, customImageBase64: String? = null) {
         syncWidgets(customImageBase64)
         val providerClass = when (option) {
+            AmorWidgetOption.DAYS_TOGETHER -> DaysTogetherWidgetProvider::class.java
             AmorWidgetOption.CLASSIC -> AmorWidgetProvider::class.java
             AmorWidgetOption.NOTEIT_FRAME -> NoteItPhotoWidgetProvider::class.java
             AmorWidgetOption.PET_AND_MOOD -> PetAndMoodWidgetProvider::class.java
@@ -431,8 +500,8 @@ private fun AuthenticatedAmorApp(
     }
 
     RomanticBackground(themePreset = themePreset) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useRail = maxWidth >= 600.dp
+        Box(modifier = Modifier.fillMaxSize()) {
+            val useRail = isWideLayout
 
             Scaffold(
                 containerColor = Color.Transparent,
@@ -440,14 +509,21 @@ private fun AuthenticatedAmorApp(
                 bottomBar = {
                     if (!useRail) {
                         NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
                         ) {
                             NavDestination.entries.forEach { dest ->
                                 NavigationBarItem(
                                     selected = currentTab == dest,
                                     onClick = { currentTab = dest },
                                     icon = { Icon(dest.icon, contentDescription = dest.label) },
-                                    label = { Text(dest.label, maxLines = 1) },
+                                    label = {
+                                        Text(
+                                            text = dest.label,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
                                     modifier = Modifier.testTag("nav_${dest.name.lowercase()}")
                                 )
                             }
@@ -462,14 +538,14 @@ private fun AuthenticatedAmorApp(
                 ) {
                     if (useRail) {
                         NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
                         ) {
                             NavDestination.entries.forEach { dest ->
                                 NavigationRailItem(
                                     selected = currentTab == dest,
                                     onClick = { currentTab = dest },
                                     icon = { Icon(dest.icon, contentDescription = dest.label) },
-                                    label = { Text(dest.label) },
+                                    label = { Text(dest.label, maxLines = 1) },
                                     modifier = Modifier.testTag("rail_${dest.name.lowercase()}")
                                 )
                             }
@@ -612,6 +688,7 @@ private fun AuthenticatedAmorApp(
                                     memories = memories,
                                     recipes = recipes,
                                     wishlistItems = wishlistItems,
+                                    blindAnswers = blindAnswers,
                                     incomingRequests = incomingRequests,
                                     featuredMessage = featuredMessage,
                                     distanceKm = distanceKm,
@@ -620,7 +697,7 @@ private fun AuthenticatedAmorApp(
                                     weatherLoading = weatherLoading,
                                     latestNoteIt = latestNoteIt,
                                     themePreset = themePreset,
-                                    onOpenSettings = { showSettings = true },
+                                    isWideLayout = isWideLayout,
                                     onOpenFriendRequests = { showFriendRequests = true },
                                     onToggleRelationshipMode = { nextMode -> viewModel.updateRelationshipMode(nextMode) },
                                     onOpenCupidoAi = { cupidoAiMode = CupidoAiMode.LOVE_LETTER },
@@ -670,6 +747,20 @@ private fun AuthenticatedAmorApp(
                                             feedbackMessage = feedback
                                         )
                                     },
+                                    onPurchaseOrEquipOutfit = { outfit ->
+                                        viewModel.purchaseOrEquipPetOutfit(outfit)
+                                    },
+                                    onSubmitBlindAnswer = { dayKey, qId, qText, answerText ->
+                                        viewModel.submitBlindQuestionAnswer(dayKey, qId, qText, answerText)
+                                    },
+                                    onShareBlindToChat = { summary ->
+                                        viewModel.sendChatMessage(
+                                            text = summary,
+                                            stickerEmoji = "🔒",
+                                            msgType = "quiz"
+                                        )
+                                        currentTab = NavDestination.CHAT
+                                    },
                                     onNavigateToDistance = { currentTab = NavDestination.DISTANCE },
                                     onOpenHubTab = { tabIndex ->
                                         hubInitialTab = tabIndex
@@ -701,7 +792,19 @@ private fun AuthenticatedAmorApp(
                                     onDiscoverPlaces = { category -> viewModel.discoverCouplePlaces(category) },
                                     onSavePlanToMemory = { title, body ->
                                         viewModel.saveMemory("plan", title, body, emoji = "✈️")
-                                    }
+                                    },
+                                    onSaveSpotAsPlan = { title, details, category, emoji ->
+                                        viewModel.saveSpotAsCouplePlan(title, details, category, emoji)
+                                    },
+                                    onShareSpotToChat = { chatText ->
+                                        viewModel.sendChatMessage(
+                                            text = chatText,
+                                            stickerEmoji = "📍",
+                                            msgType = "plan"
+                                        )
+                                        currentTab = NavDestination.CHAT
+                                    },
+                                    isWideLayout = isWideLayout
                                 )
 
                                 NavDestination.CHAT -> CoupleChatScreen(
@@ -740,7 +843,8 @@ private fun AuthenticatedAmorApp(
                                     onOpenVideoCall = { showVideoCallDialog = true },
                                     onJoinInAppCall = { roomUrl, audioOnly ->
                                         startInAppCall(roomUrl = roomUrl, audioOnly = audioOnly, sendInviteMessage = false)
-                                    }
+                                    },
+                                    isWideLayout = isWideLayout
                                 )
 
                                 NavDestination.GAMES -> CoupleGamesScreen(
@@ -806,16 +910,20 @@ private fun AuthenticatedAmorApp(
                                             eventTimestamp = durationMins.toLong()
                                         )
                                     },
-                                    onTriggerHearts = { viewModel.triggerHearts() }
+                                    onTriggerHearts = { viewModel.triggerHearts() },
+                                    isWideLayout = isWideLayout
                                 )
 
                                 NavDestination.OUR_LOVE -> OurLoveHubScreen(
+                                    currentUserId = user.uid,
                                     profile = profile,
                                     coupleRoom = coupleRoom,
                                     memories = memories,
                                     recipes = recipes,
                                     wishlistItems = wishlistItems,
+                                    blindAnswers = blindAnswers,
                                     initialTab = hubInitialTab,
+                                    isWideLayout = isWideLayout,
                                     onSendLetterToChat = { letter ->
                                         val body = CoupleContentRepository.formatLoveText(letter.text, partnerNick, myName)
                                         viewModel.sendChatMessage(
@@ -877,6 +985,57 @@ private fun AuthenticatedAmorApp(
                                     },
                                     onPinWidgetWithImage = { imageB64 ->
                                         pinSpecificWidget(AmorWidgetOption.NOTEIT_FRAME, customImageBase64 = imageB64)
+                                    },
+                                    onSaveHomeDate = { recipeTitle, movieTitle, ambience, notes ->
+                                        viewModel.saveHomeDate(recipeTitle, movieTitle, ambience, notes)
+                                    },
+                                    onSaveVoiceWhisper = { title, moodHint, audioB64, durSec ->
+                                        viewModel.saveVoiceWhisper(title, moodHint, audioB64, durSec)
+                                    },
+                                    onSaveSupportCapsule = { title, body, moodHint ->
+                                        viewModel.saveSupportCapsule(title, body, moodHint)
+                                    },
+                                    onOpenSupportCapsule = { memory ->
+                                        viewModel.openSupportCapsule(memory)
+                                    }
+                                )
+
+                                NavDestination.SETTINGS -> SettingsScreen(
+                                    profile = profile,
+                                    themePreset = themePreset,
+                                    relationshipMode = coupleRoom?.relationshipMode ?: "distance",
+                                    soundMuted = soundMuted,
+                                    notificationsEnabled = notificationsEnabled,
+                                    notifHour = notifHour,
+                                    notifMinute = notifMinute,
+                                    userEmail = user.email,
+                                    isWideLayout = isWideLayout,
+                                    onOpenFriendRequests = { showFriendRequests = true },
+                                    onSelectThemePreset = { viewModel.setThemePreset(it) },
+                                    onChangeRelationshipMode = { viewModel.updateRelationshipMode(it) },
+                                    onToggleSoundMuted = { viewModel.setSoundMuted(it) },
+                                    onSaveProfile = { myNameP, partnerNameP, nickP, annivP, reunionP ->
+                                        viewModel.updateProfile(myNameP, partnerNameP, nickP, annivP, reunionP)
+                                    },
+                                    onSaveNotifications = { enabled, hour, minute ->
+                                        viewModel.updateNotificationSettings(enabled, hour, minute)
+                                    },
+                                    onSendTestNotification = { viewModel.sendTestNotification() },
+                                    onUpdateGpsLocation = { lat, lon, city ->
+                                        viewModel.updateMyLocation(lat, lon, city)
+                                    },
+                                    onSyncWearNow = {
+                                        scope.launch {
+                                            val synced = PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
+                                            snackbarHostState.showSnackbar(
+                                                if (synced) "⌚ Datos sincronizados con tu reloj Wear OS"
+                                                else "⌚ No se detectó un reloj emparejado ahora; se sincronizará al conectar"
+                                            )
+                                        }
+                                    },
+                                    onSignOut = {
+                                        viewModel.prepareSignOut()
+                                        signOut(credentialManager = credentialManager, scope = scope)
                                     }
                                 )
                             }
@@ -887,38 +1046,6 @@ private fun AuthenticatedAmorApp(
 
             FloatingHeartsEffect(trigger = heartTrigger)
         }
-    }
-
-    if (showSettings) {
-        SettingsDialog(
-            profile = profile,
-            themePreset = themePreset,
-            relationshipMode = coupleRoom?.relationshipMode ?: "distance",
-            soundMuted = soundMuted,
-            notificationsEnabled = notificationsEnabled,
-            notifHour = notifHour,
-            notifMinute = notifMinute,
-            userEmail = user.email,
-            onSelectThemePreset = { viewModel.setThemePreset(it) },
-            onChangeRelationshipMode = { viewModel.updateRelationshipMode(it) },
-            onToggleSoundMuted = { viewModel.setSoundMuted(it) },
-            onSaveProfile = { myName, partnerName, nick, anniv, reunion ->
-                viewModel.updateProfile(myName, partnerName, nick, anniv, reunion)
-            },
-            onSaveNotifications = { enabled, hour, minute ->
-                viewModel.updateNotificationSettings(enabled, hour, minute)
-            },
-            onSendTestNotification = { viewModel.sendTestNotification() },
-            onUpdateGpsLocation = { lat, lon, city ->
-                viewModel.updateMyLocation(lat, lon, city)
-            },
-            onSignOut = {
-                showSettings = false
-                viewModel.prepareSignOut()
-                signOut(credentialManager = credentialManager, scope = scope)
-            },
-            onDismiss = { showSettings = false }
-        )
     }
 
     if (showFriendRequests) {

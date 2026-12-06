@@ -24,6 +24,7 @@ class LovePreferences(private val context: Context) {
         val NOTIF_MINUTE = intPreferencesKey("notif_minute")
         val LAST_NOTIFIED_MSG_ID = stringPreferencesKey("last_notified_msg_id")
         val LAST_NOTIFIED_REQ_ID = stringPreferencesKey("last_notified_req_id")
+        val BG_ANIMATIONS_ENABLED = booleanPreferencesKey("bg_animations_enabled")
     }
 
     val themePresetFlow: Flow<AmorThemePreset> = context.loveDataStore.data.map { prefs ->
@@ -58,6 +59,10 @@ class LovePreferences(private val context: Context) {
         prefs[Keys.LAST_NOTIFIED_REQ_ID] ?: ""
     }
 
+    val bgAnimationsEnabledFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.BG_ANIMATIONS_ENABLED] ?: true
+    }
+
     suspend fun setThemePreset(preset: AmorThemePreset) {
         context.loveDataStore.edit { prefs ->
             prefs[Keys.THEME_PRESET] = preset.key
@@ -87,5 +92,9 @@ class LovePreferences(private val context: Context) {
 
     suspend fun setLastNotifiedRequestId(reqId: String) {
         context.loveDataStore.edit { it[Keys.LAST_NOTIFIED_REQ_ID] = reqId }
+    }
+
+    suspend fun setBgAnimationsEnabled(enabled: Boolean) {
+        context.loveDataStore.edit { it[Keys.BG_ANIMATIONS_ENABLED] = enabled }
     }
 }

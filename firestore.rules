@@ -96,6 +96,8 @@ service cloud.firestore {
              (!('petLastCaredAtMillis' in data) || data.petLastCaredAtMillis == null || (data.petLastCaredAtMillis is int && data.petLastCaredAtMillis >= 0)) &&
              (!('petStageBonusXp' in data) || data.petStageBonusXp == null || (data.petStageBonusXp is int && data.petStageBonusXp >= 0 && data.petStageBonusXp <= 100000)) &&
              (!('petStatus' in data) || data.petStatus == null || (data.petStatus is string && data.petStatus in ['active', 'hungry', 'runaway', 'deceased'])) &&
+             (!('petCoins' in data) || data.petCoins == null || (data.petCoins is int && data.petCoins >= 0 && data.petCoins <= 1000000)) &&
+             (!('petUnlockedOutfits' in data) || data.petUnlockedOutfits == null || (data.petUnlockedOutfits is string && data.petUnlockedOutfits.size() <= 1200)) &&
              (!('reunionMillis' in data) || data.reunionMillis == null || data.reunionMillis is int) &&
              (!('coupleTastes' in data) || data.coupleTastes == null || (data.coupleTastes is string && data.coupleTastes.size() <= 1200)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -133,6 +135,7 @@ service cloud.firestore {
              (!('imageBase64' in data) || data.imageBase64 == null || (data.imageBase64 is string && data.imageBase64.size() <= 280000)) &&
              (!('mediaUrl' in data) || data.mediaUrl == null || (data.mediaUrl is string && data.mediaUrl.size() <= 500)) &&
              data.heartReaction is bool &&
+             (!('reactionEmoji' in data) || data.reactionEmoji == null || (data.reactionEmoji is string && data.reactionEmoji.size() <= 16)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -141,14 +144,31 @@ service cloud.firestore {
       return data.coupleId is string && data.coupleId.size() >= 4 && data.coupleId.size() <= 128 &&
              data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
              isValidMemberList(data.memberUids) &&
-             data.memoryType in ['note', 'quiz', 'milestone', 'story', 'karaoke', 'fitness', 'plan', 'tastes', 'noteit', 'mood_log'] &&
+             data.memoryType in ['note', 'quiz', 'milestone', 'story', 'karaoke', 'fitness', 'plan', 'tastes', 'noteit', 'mood_log', 'home_date', 'whisper', 'capsule'] &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
              data.body is string && data.body.size() <= 4000 &&
              (!('category' in data) || data.category == null || (data.category is string && data.category.size() <= 60)) &&
              (!('emoji' in data) || data.emoji == null || (data.emoji is string && data.emoji.size() <= 16)) &&
              (!('imageBase64' in data) || data.imageBase64 == null || (data.imageBase64 is string && data.imageBase64.size() <= 280000)) &&
+             (!('audioBase64' in data) || data.audioBase64 == null || (data.audioBase64 is string && data.audioBase64.size() <= 350000)) &&
+             (!('audioDurationSec' in data) || data.audioDurationSec == null || (data.audioDurationSec is int && data.audioDurationSec >= 0 && data.audioDurationSec <= 60)) &&
              (!('mediaUrl' in data) || data.mediaUrl == null || (data.mediaUrl is string && data.mediaUrl.size() <= 500)) &&
+             (!('openedByUid' in data) || data.openedByUid == null || (data.openedByUid is string && data.openedByUid.size() <= 128)) &&
+             (!('openedAtMillis' in data) || data.openedAtMillis == null || (data.openedAtMillis is int && data.openedAtMillis >= 0)) &&
              (!('eventTimestamp' in data) || data.eventTimestamp == null || data.eventTimestamp is int) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBlindQuestionAnswer(data) {
+      return data.coupleId is string && data.coupleId.size() >= 4 && data.coupleId.size() <= 128 &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+             isValidMemberList(data.memberUids) &&
+             data.dayKey is string && data.dayKey.size() >= 4 && data.dayKey.size() <= 32 &&
+             data.questionId is string && data.questionId.size() >= 1 && data.questionId.size() <= 64 &&
+             data.questionText is string && data.questionText.size() >= 1 && data.questionText.size() <= 300 &&
+             data.answerText is string && data.answerText.size() >= 1 && data.answerText.size() <= 1000 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -327,7 +347,8 @@ service cloud.firestore {
                          'ownerUid', 'memberUids', 'relationshipMode',
                          'petSpecies', 'petName', 'petOutfit', 'petHappiness',
                          'petEnergy', 'petHunger', 'petLastFedAtMillis', 'petLastCaredAtMillis',
-                         'petStageBonusXp', 'petStatus', 'reunionMillis', 'coupleTastes',
+                         'petStageBonusXp', 'petStatus', 'petCoins', 'petUnlockedOutfits',
+                         'reunionMillis', 'coupleTastes',
                          'createdAt', 'updatedAt'
                        ]) &&
                        isValidCoupleRoom(incoming());
@@ -343,7 +364,8 @@ service cloud.firestore {
                             'relationshipMode',
                             'petSpecies', 'petName', 'petOutfit', 'petHappiness',
                             'petEnergy', 'petHunger', 'petLastFedAtMillis', 'petLastCaredAtMillis',
-                            'petStageBonusXp', 'petStatus', 'reunionMillis', 'coupleTastes', 'updatedAt'
+                            'petStageBonusXp', 'petStatus', 'petCoins', 'petUnlockedOutfits',
+                            'reunionMillis', 'coupleTastes', 'updatedAt'
                           ])) ||
                          (existing().memberUids.size() == 1 &&
                           !(request.auth.uid in existing().memberUids) &&
@@ -372,7 +394,7 @@ service cloud.firestore {
                          incoming().keys().hasOnly([
                            'userId', 'memberUids', 'displayName', 'moodEmoji', 'moodLabel',
                            'moodNote', 'latitude', 'longitude', 'cityLabel', 'locationShared',
-                           'batteryPercent', 'charging', 'lastHugAt', 'createdAt', 'updatedAt'
+                           'batteryPercent', 'charging', 'photoUrl', 'avatarBase64', 'lastHugAt', 'createdAt', 'updatedAt'
                          ]) &&
                          isValidCoupleMemberStatus(incoming());
         allow update: if isSignedIn() &&
@@ -387,7 +409,7 @@ service cloud.firestore {
                             incoming().diff(existing()).affectedKeys().hasOnly([
                               'memberUids', 'displayName', 'moodEmoji', 'moodLabel',
                               'moodNote', 'latitude', 'longitude', 'cityLabel',
-                              'locationShared', 'batteryPercent', 'charging', 'lastHugAt', 'updatedAt'
+                              'locationShared', 'batteryPercent', 'charging', 'photoUrl', 'avatarBase64', 'lastHugAt', 'updatedAt'
                             ])) ||
                            (request.auth.uid in existing().memberUids &&
                             incoming().memberUids == existing().memberUids &&
@@ -415,7 +437,7 @@ service cloud.firestore {
                            'coupleId', 'senderUid', 'senderName', 'memberUids',
                            'messageText', 'stickerEmoji', 'msgType', 'audioBase64',
                            'audioDurationSec', 'imageBase64', 'mediaUrl',
-                           'heartReaction', 'createdAt', 'updatedAt'
+                           'heartReaction', 'reactionEmoji', 'createdAt', 'updatedAt'
                          ]) &&
                          isValidChatMessage(incoming());
         allow update: if isSignedIn() &&
@@ -427,7 +449,7 @@ service cloud.firestore {
                          incoming().senderUid == existing().senderUid &&
                          incoming().memberUids == existing().memberUids &&
                          incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['heartReaction', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['heartReaction', 'reactionEmoji', 'updatedAt']);
         allow delete: if isSignedIn() && isValidId(coupleId) && isValidId(messageId) &&
                          request.auth.uid in existing().memberUids &&
                          existing().senderUid == request.auth.uid;
@@ -450,8 +472,9 @@ service cloud.firestore {
                          ]) &&
                          incoming().keys().hasOnly([
                            'coupleId', 'authorUid', 'memberUids', 'memoryType',
-                           'title', 'body', 'category', 'emoji', 'imageBase64', 'mediaUrl',
-                           'eventTimestamp', 'createdAt', 'updatedAt'
+                           'title', 'body', 'category', 'emoji', 'imageBase64',
+                           'audioBase64', 'audioDurationSec', 'mediaUrl',
+                           'openedByUid', 'openedAtMillis', 'eventTimestamp', 'createdAt', 'updatedAt'
                          ]) &&
                          isValidCoupleMemory(incoming());
         allow update: if isSignedIn() &&
@@ -464,7 +487,9 @@ service cloud.firestore {
                          incoming().memberUids == existing().memberUids &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
-                           'title', 'body', 'category', 'emoji', 'imageBase64', 'mediaUrl', 'eventTimestamp', 'updatedAt'
+                           'title', 'body', 'category', 'emoji', 'imageBase64',
+                           'audioBase64', 'audioDurationSec', 'mediaUrl',
+                           'openedByUid', 'openedAtMillis', 'eventTimestamp', 'updatedAt'
                          ]);
         allow delete: if isSignedIn() && isValidId(coupleId) && isValidId(memoryId) &&
                          request.auth.uid in existing().memberUids;
@@ -542,6 +567,46 @@ service cloud.firestore {
                          ]);
         allow delete: if isSignedIn() && isValidId(coupleId) && isValidId(itemId) &&
                          request.auth.uid in existing().memberUids;
+      }
+
+      // 5f. Daily Blind Questions (author-owned answers, unlocked once both partners respond)
+      match /blindQuestions/{answerId} {
+        allow get: if isSignedIn() && isValidId(coupleId) && isValidId(answerId) &&
+                      (resource == null || request.auth.uid in existing().memberUids);
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(coupleId) &&
+                         isValidId(answerId) &&
+                         incoming().coupleId == coupleId &&
+                         incoming().authorUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'coupleId', 'authorUid', 'authorName', 'memberUids',
+                           'dayKey', 'questionId', 'questionText', 'answerText',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'coupleId', 'authorUid', 'authorName', 'memberUids',
+                           'dayKey', 'questionId', 'questionText', 'answerText',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidBlindQuestionAnswer(incoming());
+        allow update: if isSignedIn() &&
+                         isValidId(coupleId) &&
+                         isValidId(answerId) &&
+                         isValidBlindQuestionAnswer(incoming()) &&
+                         request.auth.uid in existing().memberUids &&
+                         existing().authorUid == request.auth.uid &&
+                         incoming().coupleId == existing().coupleId &&
+                         incoming().authorUid == existing().authorUid &&
+                         incoming().memberUids == existing().memberUids &&
+                         incoming().dayKey == existing().dayKey &&
+                         incoming().questionId == existing().questionId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['answerText', 'authorName', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(coupleId) && isValidId(answerId) &&
+                         request.auth.uid in existing().memberUids &&
+                         existing().authorUid == request.auth.uid;
       }
     }
   }

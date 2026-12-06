@@ -1,6 +1,8 @@
 package com.example.amordiario.ai
 
+import android.net.Uri
 import android.util.Log
+import com.example.amordiario.data.CoupleContentRepository
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -23,7 +25,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
 
-private const val TAG = "CupidoAiService"
+private const val TAG = "VarkaAiService"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 
@@ -44,7 +46,7 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 enum class CupidoAiMode(val label: String, val emoji: String, val description: String) {
     LOVE_LETTER("Carta Romántica", "💌", "Poemas o cartas personalizadas para tu pareja"),
     MOVIES_SERIES("Pelis y Series", "🎬", "Recomendaciones inteligentes de películas y series para ver juntos"),
-    SMART_COACH("Cupido Pro", "🧠", "Consejos inteligentes con el contexto real de su relación, clima y gustos"),
+    SMART_COACH("Varka Pro", "🧠", "Consejos inteligentes con el contexto real de su relación, clima y gustos"),
     DISTANCE_DATE("Cita a Distancia", "🌍", "Planes creativos para hacer juntos desde lejos"),
     MOOD_ADVICE("Consejo de Pareja", "💞", "Empatía y gestos según cómo se siente tu pareja"),
     DAILY_QUESTION("Pregunta Profunda", "✨", "Genera una pregunta única para conocerse más"),
@@ -70,7 +72,7 @@ class CupidoAiService {
             modelName = modelName,
             systemInstruction = content {
                 text(
-                    "Eres Cupido AI Pro, una inteligencia emocional y creativa experta en relaciones de pareja " +
+                    "Eres Varka, una inteligencia emocional y creativa experta en relaciones de pareja " +
                         "(presenciales y a distancia). Tienes memoria del contexto que te pasan (nombres, días juntos, " +
                         "clima real de cada ciudad, estado de ánimo, distancia y gustos compartidos). " +
                         "Responde en español natural, cercano, práctico y específico — evitando clichés vacíos — " +
@@ -233,12 +235,12 @@ class CupidoAiService {
             withTimeout(PRIMARY_TIMEOUT_MS) { primaryMapsModel.generateContent(prompt) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            withTimeout(FALLBACK_TIMEOUT_MS) { fallbackMapsModel.generateContent(prompt) }
+            return buildLocalMapsFallback(categoryQuery, cityLabel)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) throw e
-            withTimeout(FALLBACK_TIMEOUT_MS) { fallbackMapsModel.generateContent(prompt) }
+            Log.w(TAG, "discoverNearbyCouplePlaces falling back to curated catalog: ${e.message}")
+            return buildLocalMapsFallback(categoryQuery, cityLabel)
         }
 
         val chunks = response.candidates.firstOrNull()
@@ -253,11 +255,59 @@ class CupidoAiService {
             }
             .distinctBy { it.uri }
 
+        if (chunks.isEmpty()) {
+            return buildLocalMapsFallback(categoryQuery, cityLabel)
+        }
+
         return GoogleMapsDiscoveryResult(
             summaryText = response.text.orEmpty().ifBlank {
                 "Lugares sugeridos en Google Maps para disfrutar en pareja."
             },
             places = chunks
         )
+    }
+
+    private fun buildLocalMapsFallback(
+        categoryQuery: String,
+        cityLabel: String?
+    ): GoogleMapsDiscoveryResult {
+        val matchedCategory = CoupleContentRepository.romanticSpotCategories.firstOrNull {
+            categoryQuery.contains(it.title, ignoreCase = true) ||
+                categoryQuery.contains(it.id, ignoreCase = true) ||
+                it.mapsQuery.equals(categoryQuery, ignoreCase = true)
+        } ?: CoupleContentRepository.romanticSpotCategories.first()
+        val ideas = CoupleContentRepository.spotsForCategory(matchedCategory.id)
+        val locationLabel = cityLabel?.takeIf { it.isNotBlank() } ?: "tu ubicación"
+        return GoogleMapsDiscoveryResult(
+            summaryText = "Sugerencias seleccionadas de ${matchedCategory.title.lowercase()} cerca de $locationLabel para ir en pareja:",
+            places = ideas.map { idea ->
+                val query = CoupleContentRepository.buildCoupleMapsQuery(idea.mapsSearchTerms, cityLabel)
+                GroundedMapPlace(
+                    title = "${idea.emoji} ${idea.title} · ${idea.spotType}",
+                    uri = "https://www.google.com/maps/search/?api=1&query=${Uri.encode(query)}",
+                    placeId = idea.id
+                )
+            }
+        )
+    }
+
+    fun sanitizeAiErrorSpanish(error: Throwable?): String {
+        if (error == null) return "Varka no pudo responder ahora. Intenta de nuevo en un momento."
+        val msg = error.message.orEmpty().lowercase()
+        val isQuotaOrRate = error is QuotaExceededException ||
+            TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg) ||
+            TRANSIENT_SERVER_ERROR_PHRASES.any { it in msg } ||
+            "exceeded" in msg ||
+            "billing" in msg
+        return when {
+            error is TimeoutCancellationException || error is RequestTimeoutException ->
+                "Varka tardó un poquito más de lo normal. Intenta nuevamente ✨"
+            isQuotaOrRate ->
+                "Varka está recibiendo muchas peticiones ahora mismo. Respira hondo e intenta de nuevo en unos segundos ✨"
+            "app check" in msg || "401" in msg || "403" in msg ->
+                "No se pudo verificar la conexión segura con Varka en este momento."
+            else ->
+                "Varka tuvo un pequeño contratiempo al inspirarse. Intenta otra vez ✨"
+        }
     }
 }

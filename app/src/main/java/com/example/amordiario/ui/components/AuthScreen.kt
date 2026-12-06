@@ -128,7 +128,7 @@ fun AuthScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
-                        text = "Tu espacio privado de pareja: cartas, chat con notas de voz, amor a distancia con GPS, mascota virtual y Cupido AI.",
+                        text = "Tu espacio privado de pareja: cartas, chat con notas de voz, amor a distancia con GPS, mascota virtual y Varka.",
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -108,6 +108,7 @@ fun CoupleChatScreen(
     onOpenNoteItStudio: () -> Unit,
     onOpenVideoCall: () -> Unit,
     onJoinInAppCall: (roomUrl: String, audioOnly: Boolean) -> Unit,
+    isWideLayout: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -156,7 +157,7 @@ fun CoupleChatScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 640.dp)
+                .widthIn(max = if (isWideLayout) 960.dp else 640.dp)
         ) {
             // Top Chat Header
             Surface(
@@ -271,6 +272,7 @@ fun CoupleChatScreen(
                         msg = msg,
                         isMine = isMine,
                         isPlayingVoice = playingMessageId == msg.id,
+                        isWideLayout = isWideLayout,
                         onToggleHeart = { onToggleHeart(msg) },
                         onPlayVoice = {
                             val b64 = msg.audioBase64
@@ -507,6 +509,7 @@ private fun ChatMessageBubble(
     msg: CoupleChatMessageDoc,
     isMine: Boolean,
     isPlayingVoice: Boolean,
+    isWideLayout: Boolean,
     onToggleHeart: () -> Unit,
     onPlayVoice: () -> Unit,
     onSaveToJar: () -> Unit,
@@ -542,7 +545,7 @@ private fun ChatMessageBubble(
                     else -> MaterialTheme.colorScheme.surfaceVariant
                 }
             ),
-            modifier = Modifier.widthIn(max = 310.dp)
+            modifier = Modifier.widthIn(max = if (isWideLayout) 460.dp else 310.dp)
         ) {
             Column(
                 modifier = Modifier.padding(12.dp),

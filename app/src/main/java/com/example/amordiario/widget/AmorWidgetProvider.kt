@@ -37,6 +37,9 @@ class AmorWidgetProvider : AppWidgetProvider() {
         const val KEY_REUNION_BADGE = "reunion_badge"
         const val KEY_BOTH_MOODS = "both_moods"
         const val KEY_NOTEIT_CAPTION = "noteit_caption"
+        const val KEY_DAYS_EXACT_COUNT = "days_exact_count"
+        const val KEY_ANNIVERSARY_MILLIS = "anniversary_millis"
+        const val KEY_REUNION_MILLIS = "reunion_millis"
 
         fun updateWidgetDataAndRefresh(
             context: Context,
@@ -51,7 +54,10 @@ class AmorWidgetProvider : AppWidgetProvider() {
             reunionBadge: String = "✈️ 14d",
             bothMoods: String = moodText,
             noteItCaption: String = "💖 Dibujo / Foto NoteIt",
-            latestNoteItBase64: String? = null
+            latestNoteItBase64: String? = null,
+            exactDaysCount: Long = 1L,
+            anniversaryMillis: Long = 0L,
+            reunionMillis: Long = 0L
         ) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit()
@@ -66,6 +72,9 @@ class AmorWidgetProvider : AppWidgetProvider() {
                 .putString(KEY_REUNION_BADGE, reunionBadge)
                 .putString(KEY_BOTH_MOODS, bothMoods)
                 .putString(KEY_NOTEIT_CAPTION, noteItCaption)
+                .putLong(KEY_DAYS_EXACT_COUNT, exactDaysCount)
+                .putLong(KEY_ANNIVERSARY_MILLIS, anniversaryMillis)
+                .putLong(KEY_REUNION_MILLIS, reunionMillis)
                 .apply()
 
             if (!latestNoteItBase64.isNullOrBlank()) {
@@ -79,6 +88,7 @@ class AmorWidgetProvider : AppWidgetProvider() {
             }
             NoteItPhotoWidgetProvider.refreshAll(context, manager)
             PetAndMoodWidgetProvider.refreshAll(context, manager)
+            DaysTogetherWidgetProvider.refreshAll(context, manager)
         }
 
         fun pinToHomeScreen(context: Context): Boolean {

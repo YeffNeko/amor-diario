@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Pets
@@ -40,6 +41,11 @@ enum class AmorWidgetOption(
     val subtitle: String,
     val sizeBadge: String
 ) {
+    DAYS_TOGETHER(
+        title = "Contador Estético: Días Juntos 💕",
+        subtitle = "Muestra en grande sus días exactos juntos, la fecha de inicio y días para verse.",
+        sizeBadge = "2x2"
+    ),
     CLASSIC(
         title = "Widget Completo de Pareja 💖",
         subtitle = "Muestra días juntos, ánimo de tu pareja, clima real, mascota y dibujo NoteIt.",
@@ -100,6 +106,12 @@ fun WidgetCenterDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                WidgetOptionCard(
+                    option = AmorWidgetOption.DAYS_TOGETHER,
+                    icon = Icons.Default.CalendarMonth,
+                    testTag = "pin_widget_days_together",
+                    onPin = { onPinWidget(AmorWidgetOption.DAYS_TOGETHER) }
+                )
                 WidgetOptionCard(
                     option = AmorWidgetOption.CLASSIC,
                     icon = Icons.Default.Favorite,

@@ -21,3 +21,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "AmorDiario"
 include(":app")
+include(":wear")

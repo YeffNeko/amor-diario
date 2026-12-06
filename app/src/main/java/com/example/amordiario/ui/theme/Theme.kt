@@ -7,6 +7,7 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.amordiario.data.AmorThemePreset
 
@@ -120,12 +121,318 @@ private val MintColorScheme = lightColorScheme(
     outline = MintOutline
 )
 
+// 1) Fallout 3 Inspired (Phosphor Pip Terminal Dark)
+private val FalloutVault3ColorScheme = darkColorScheme(
+    primary = Color(0xFF42FF7E),
+    onPrimary = Color(0xFF00240C),
+    primaryContainer = Color(0xFF124622),
+    onPrimaryContainer = Color(0xFFB9FFD0),
+    secondary = Color(0xFF9DE66E),
+    onSecondary = Color(0xFF142A06),
+    secondaryContainer = Color(0xFF243B18),
+    onSecondaryContainer = Color(0xFFD6F7BE),
+    tertiary = Color(0xFFE0C858),
+    onTertiary = Color(0xFF2B2300),
+    tertiaryContainer = Color(0xFF463B10),
+    onTertiaryContainer = Color(0xFFFFEEAA),
+    background = Color(0xFF09120B),
+    onBackground = Color(0xFFD4F8DF),
+    surface = Color(0xFF0E1A11),
+    onSurface = Color(0xFFD4F8DF),
+    surfaceVariant = Color(0xFF1A2C1E),
+    onSurfaceVariant = Color(0xFF9AC5A6),
+    outline = Color(0xFF4E865E)
+)
+
+// 2) Fallout 4 Inspired (Vault Cobalt & Warm Amber Steel)
+private val FalloutVault4ColorScheme = darkColorScheme(
+    primary = Color(0xFF5DAEFF),
+    onPrimary = Color(0xFF002247),
+    primaryContainer = Color(0xFF164A88),
+    onPrimaryContainer = Color(0xFFD7E9FF),
+    secondary = Color(0xFFF6C945),
+    onSecondary = Color(0xFF332600),
+    secondaryContainer = Color(0xFF4E3D0C),
+    onSecondaryContainer = Color(0xFFFFEAA6),
+    tertiary = Color(0xFF66DFD8),
+    onTertiary = Color(0xFF002B29),
+    tertiaryContainer = Color(0xFF124947),
+    onTertiaryContainer = Color(0xFFB9F6F2),
+    background = Color(0xFF0F1722),
+    onBackground = Color(0xFFE5EDF8),
+    surface = Color(0xFF141E2D),
+    onSurface = Color(0xFFE5EDF8),
+    surfaceVariant = Color(0xFF223045),
+    onSurfaceVariant = Color(0xFFB4C3D8),
+    outline = Color(0xFF6B819E)
+)
+
+// 3) Minecraft Inspired (Grass Green, Earth Brown, Diamond Blue)
+private val MinecraftCraftColorScheme = lightColorScheme(
+    primary = Color(0xFF3B8B2D),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFCDEFC2),
+    onPrimaryContainer = Color(0xFF0A2E04),
+    secondary = Color(0xFF7B502F),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFF0D8C3),
+    onSecondaryContainer = Color(0xFF301A08),
+    tertiary = Color(0xFF008BA3),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFBDF1FB),
+    onTertiaryContainer = Color(0xFF00252C),
+    background = Color(0xFFF3F9EE),
+    onBackground = Color(0xFF1B2318),
+    surface = Color(0xFFF7FBF3),
+    onSurface = Color(0xFF1B2318),
+    surfaceVariant = Color(0xFFE0EAD7),
+    onSurfaceVariant = Color(0xFF45513E),
+    outline = Color(0xFF75826D)
+)
+
+// 4) Fortnite Inspired (Vibrant Purple, Electric Turquoise, Neon Fuchsia)
+private val FortnitePulseColorScheme = darkColorScheme(
+    primary = Color(0xFFB975FF),
+    onPrimary = Color(0xFF280054),
+    primaryContainer = Color(0xFF56189A),
+    onPrimaryContainer = Color(0xFFF0DBFF),
+    secondary = Color(0xFF00E5FF),
+    onSecondary = Color(0xFF002B33),
+    secondaryContainer = Color(0xFF004D5A),
+    onSecondaryContainer = Color(0xFFB3F7FF),
+    tertiary = Color(0xFFFF4D9E),
+    onTertiary = Color(0xFF450020),
+    tertiaryContainer = Color(0xFF750B42),
+    onTertiaryContainer = Color(0xFFFFD8E7),
+    background = Color(0xFF120A26),
+    onBackground = Color(0xFFF2EBFF),
+    surface = Color(0xFF191033),
+    onSurface = Color(0xFFF2EBFF),
+    surfaceVariant = Color(0xFF291D4D),
+    onSurfaceVariant = Color(0xFFC8BBE8),
+    outline = Color(0xFF7F6EA8)
+)
+
+// Romantic Couple Additions
+private val ChampagneWeddingColorScheme = lightColorScheme(
+    primary = Color(0xFF9F7236),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFF7E4C7),
+    onPrimaryContainer = Color(0xFF332004),
+    secondary = Color(0xFFB35D74),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFFFDCE5),
+    onSecondaryContainer = Color(0xFF3E101E),
+    tertiary = Color(0xFF7D6B5D),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFEDE2DA),
+    onTertiaryContainer = Color(0xFF2B211A),
+    background = Color(0xFFFFFBF4),
+    onBackground = Color(0xFF241E17),
+    surface = Color(0xFFFFFBF6),
+    onSurface = Color(0xFF241E17),
+    surfaceVariant = Color(0xFFF2E7DA),
+    onSurfaceVariant = Color(0xFF52473B),
+    outline = Color(0xFF86786A)
+)
+
+private val VintageLettersColorScheme = lightColorScheme(
+    primary = Color(0xFF8E2941),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFFAD8DF),
+    onPrimaryContainer = Color(0xFF3C0615),
+    secondary = Color(0xFF7A5638),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFF2DFCD),
+    onSecondaryContainer = Color(0xFF2E1B0B),
+    tertiary = Color(0xFF4F6652),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFD6E8D8),
+    onTertiaryContainer = Color(0xFF112314),
+    background = Color(0xFFFCF5EC),
+    onBackground = Color(0xFF271D18),
+    surface = Color(0xFFFDF8F0),
+    onSurface = Color(0xFF271D18),
+    surfaceVariant = Color(0xFFEDE0D3),
+    onSurfaceVariant = Color(0xFF534439),
+    outline = Color(0xFF837163)
+)
+
+// Cute Animals Additions
+private val PastelKittiesColorScheme = lightColorScheme(
+    primary = Color(0xFFE0577E),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFFFDCE5),
+    onPrimaryContainer = Color(0xFF3E0017),
+    secondary = Color(0xFFD47B46),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFFFE2CF),
+    onSecondaryContainer = Color(0xFF3A1802),
+    tertiary = Color(0xFF9C699A),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFF5DDF4),
+    onTertiaryContainer = Color(0xFF341033),
+    background = Color(0xFFFFF7F4),
+    onBackground = Color(0xFF251A1C),
+    surface = Color(0xFFFFFAF8),
+    onSurface = Color(0xFF251A1C),
+    surfaceVariant = Color(0xFFF7E2DE),
+    onSurfaceVariant = Color(0xFF564245),
+    outline = Color(0xFF897074)
+)
+
+private val CottonBunniesColorScheme = lightColorScheme(
+    primary = Color(0xFF4A72C6),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFD9E5FF),
+    onPrimaryContainer = Color(0xFF0A2151),
+    secondary = Color(0xFFD85B8E),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFFFDAE7),
+    onSecondaryContainer = Color(0xFF3E0520),
+    tertiary = Color(0xFF6B65AD),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFE6E3FF),
+    onTertiaryContainer = Color(0xFF181447),
+    background = Color(0xFFF6F9FF),
+    onBackground = Color(0xFF1A1E29),
+    surface = Color(0xFFFAFCFF),
+    onSurface = Color(0xFF1A1E29),
+    surfaceVariant = Color(0xFFE2E8F5),
+    onSurfaceVariant = Color(0xFF454C5C),
+    outline = Color(0xFF747C8E)
+)
+
+private val HoneyBearsColorScheme = lightColorScheme(
+    primary = Color(0xFFA65E1E),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFFFDFC0),
+    onPrimaryContainer = Color(0xFF361900),
+    secondary = Color(0xFF7D5836),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFF5E0CC),
+    onSecondaryContainer = Color(0xFF2E1A07),
+    tertiary = Color(0xFFB5495B),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFFD9DF),
+    onTertiaryContainer = Color(0xFF3D0613),
+    background = Color(0xFFFFF8EE),
+    onBackground = Color(0xFF241B12),
+    surface = Color(0xFFFFFBF4),
+    onSurface = Color(0xFF241B12),
+    surfaceVariant = Color(0xFFF2E3D0),
+    onSurfaceVariant = Color(0xFF524334),
+    outline = Color(0xFF84725F)
+)
+
+// Scenic Places Additions
+private val BeachSunsetColorScheme = lightColorScheme(
+    primary = Color(0xFF008394),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFB8F0F8),
+    onPrimaryContainer = Color(0xFF00242A),
+    secondary = Color(0xFFD9653B),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFFFDDD1),
+    onSecondaryContainer = Color(0xFF3B1100),
+    tertiary = Color(0xFF946E14),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFFE5AE),
+    onTertiaryContainer = Color(0xFF2B1E00),
+    background = Color(0xFFF3FBFD),
+    onBackground = Color(0xFF142024),
+    surface = Color(0xFFF7FCFD),
+    onSurface = Color(0xFF142024),
+    surfaceVariant = Color(0xFFD9ECEF),
+    onSurfaceVariant = Color(0xFF3E5054),
+    outline = Color(0xFF6B8085)
+)
+
+private val AuroraBorealisColorScheme = darkColorScheme(
+    primary = Color(0xFF38F2B0),
+    onPrimary = Color(0xFF002B1C),
+    primaryContainer = Color(0xFF0B523B),
+    onPrimaryContainer = Color(0xFFB6FFE2),
+    secondary = Color(0xFF7B9DFF),
+    onSecondary = Color(0xFF051A52),
+    secondaryContainer = Color(0xFF1B3375),
+    onSecondaryContainer = Color(0xFFDCE5FF),
+    tertiary = Color(0xFFC27DFF),
+    onTertiary = Color(0xFF2C0052),
+    tertiaryContainer = Color(0xFF4F1D7D),
+    onTertiaryContainer = Color(0xFFF1DAFF),
+    background = Color(0xFF081421),
+    onBackground = Color(0xFFE0F4F5),
+    surface = Color(0xFF0E1D2E),
+    onSurface = Color(0xFFE0F4F5),
+    surfaceVariant = Color(0xFF192E45),
+    onSurfaceVariant = Color(0xFFA2C2CF),
+    outline = Color(0xFF567D91)
+)
+
+private val CherryGardenColorScheme = lightColorScheme(
+    primary = Color(0xFFD13A75),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFFFD8E6),
+    onPrimaryContainer = Color(0xFF3F001C),
+    secondary = Color(0xFF517C5E),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFD3EEDB),
+    onSecondaryContainer = Color(0xFF0E2917),
+    tertiary = Color(0xFF8C5A72),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFADCE9),
+    onTertiaryContainer = Color(0xFF371124),
+    background = Color(0xFFFFF7FA),
+    onBackground = Color(0xFF22191D),
+    surface = Color(0xFFFFFAFC),
+    onSurface = Color(0xFF22191D),
+    surfaceVariant = Color(0xFFF4DFE7),
+    onSurfaceVariant = Color(0xFF524249),
+    outline = Color(0xFF857179)
+)
+
+private val MountainCabinColorScheme = darkColorScheme(
+    primary = Color(0xFFFF984F),
+    onPrimary = Color(0xFF3D1700),
+    primaryContainer = Color(0xFF6B320B),
+    onPrimaryContainer = Color(0xFFFFDFCB),
+    secondary = Color(0xFF7FD19C),
+    onSecondary = Color(0xFF032C15),
+    secondaryContainer = Color(0xFF184C2C),
+    onSecondaryContainer = Color(0xFFC7F6D7),
+    tertiary = Color(0xFFF0C46B),
+    onTertiary = Color(0xFF332200),
+    tertiaryContainer = Color(0xFF573E0B),
+    onTertiaryContainer = Color(0xFFFFEAB9),
+    background = Color(0xFF14110F),
+    onBackground = Color(0xFFF4ECE5),
+    surface = Color(0xFF1E1915),
+    onSurface = Color(0xFFF4ECE5),
+    surfaceVariant = Color(0xFF302821),
+    onSurfaceVariant = Color(0xFFD0C2B5),
+    outline = Color(0xFF8F7D6E)
+)
+
 fun colorSchemeForPreset(preset: AmorThemePreset): ColorScheme = when (preset) {
     AmorThemePreset.ROSE_CLASSIC -> RoseLightColorScheme
     AmorThemePreset.STARRY_NIGHT -> StarryDarkColorScheme
     AmorThemePreset.LAVENDER -> LavenderColorScheme
     AmorThemePreset.SUNSET -> SunsetColorScheme
     AmorThemePreset.MINT -> MintColorScheme
+    AmorThemePreset.FALLOUT_VAULT3 -> FalloutVault3ColorScheme
+    AmorThemePreset.FALLOUT_VAULT4 -> FalloutVault4ColorScheme
+    AmorThemePreset.MINECRAFT_CRAFT -> MinecraftCraftColorScheme
+    AmorThemePreset.FORTNITE_PULSE -> FortnitePulseColorScheme
+    AmorThemePreset.CHAMPAGNE_WEDDING -> ChampagneWeddingColorScheme
+    AmorThemePreset.VINTAGE_LETTERS -> VintageLettersColorScheme
+    AmorThemePreset.PASTEL_KITTIES -> PastelKittiesColorScheme
+    AmorThemePreset.COTTON_BUNNIES -> CottonBunniesColorScheme
+    AmorThemePreset.HONEY_BEARS -> HoneyBearsColorScheme
+    AmorThemePreset.BEACH_SUNSET -> BeachSunsetColorScheme
+    AmorThemePreset.AURORA_BOREALIS -> AuroraBorealisColorScheme
+    AmorThemePreset.CHERRY_GARDEN -> CherryGardenColorScheme
+    AmorThemePreset.MOUNTAIN_CABIN -> MountainCabinColorScheme
 }
 
 val AmorDiarioShapes = Shapes(

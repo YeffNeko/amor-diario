@@ -112,6 +112,7 @@ fun CoupleGamesScreen(
     onCompleteWorkout: (title: String, summary: String, emoji: String) -> Unit,
     onCreateCustomWorkout: (title: String, durationMinutes: Int, description: String) -> Unit,
     onTriggerHearts: () -> Unit,
+    isWideLayout: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var activityHubTab by remember { mutableIntStateOf(0) } // 0 = Juegos, 1 = Karaoke, 2 = Físico
@@ -123,7 +124,7 @@ fun CoupleGamesScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 640.dp),
+                .widthIn(max = if (isWideLayout) 1040.dp else 640.dp),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {

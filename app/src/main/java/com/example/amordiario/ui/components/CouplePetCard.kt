@@ -9,7 +9,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,10 +44,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +61,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.amordiario.data.CoupleRoomDoc
 import com.example.amordiario.data.PetLifecycleHelper
 import com.example.amordiario.data.PetOutfit
@@ -79,6 +85,22 @@ fun CouplePetCard(
         resetLifecycle: Boolean,
         feedbackMessage: String?
     ) -> Unit,
+    onPurchaseOrEquipOutfit: (PetOutfit) -> Unit = { fit ->
+        val safeRoom = coupleRoom ?: CoupleRoomDoc()
+        onUpdatePet(
+            safeRoom.petSpecies,
+            safeRoom.petName,
+            fit.key,
+            4L,
+            0L,
+            0L,
+            false,
+            2L,
+            null,
+            false,
+            "¡${fit.displayName} ${fit.emoji} equipado!"
+        )
+    },
     modifier: Modifier = Modifier
 ) {
     val computed = remember(coupleRoom, daysTogether) {
@@ -89,6 +111,7 @@ fun CouplePetCard(
     val petName = computed.petName
 
     var showCustomize by remember { mutableStateOf(false) }
+    var dialogTab by remember { mutableIntStateOf(0) } // 0 = Tienda de Ropa, 1 = Animalitos y Nombre
     var bounceTrigger by remember { mutableStateOf(false) }
     var speechLine by remember(species.key, computed.status) {
         mutableStateOf(
@@ -177,16 +200,36 @@ fun CouplePetCard(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
-                        Text(
-                            text = "Traje: ${outfit.displayName} ${outfit.emoji} · Crece con sus ${computed.relationshipDays} días",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Traje: ${outfit.displayName} ${outfit.emoji}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.tertiaryContainer
+                            ) {
+                                Text(
+                                    text = "🪙 ${computed.coins}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
                 IconButton(
-                    onClick = { showCustomize = true },
+                    onClick = {
+                        dialogTab = 1
+                        showCustomize = true
+                    },
                     modifier = Modifier.testTag("customize_pet_button")
                 ) {
                     Icon(Icons.Default.Edit, contentDescription = "Personalizar Mascota")
@@ -327,7 +370,7 @@ fun CouplePetCard(
                                 onUpdatePet(
                                     species.key, petName, outfit.key,
                                     6L, 4L, 28L, true, 5L, "active", false,
-                                    "¡Alimentaste a $petName! +5 XP de crecimiento 🍓"
+                                    "¡Alimentaste a $petName! +5 XP y +8 🪙"
                                 )
                             },
                             shape = RoundedCornerShape(14.dp),
@@ -345,7 +388,7 @@ fun CouplePetCard(
                                 onUpdatePet(
                                     species.key, petName, outfit.key,
                                     10L, -5L, -4L, false, 6L, null, false,
-                                    "¡Jugaron con $petName! +6 XP 🎾"
+                                    "¡Jugaron con $petName! +6 XP y +8 🪙"
                                 )
                             },
                             shape = RoundedCornerShape(14.dp),
@@ -363,7 +406,7 @@ fun CouplePetCard(
                                 onUpdatePet(
                                     species.key, petName, outfit.key,
                                     4L, 20L, 0L, false, 3L, null, false,
-                                    "$petName descansó feliz +3 XP 😴"
+                                    "$petName descansó feliz +3 XP y +5 🪙"
                                 )
                             },
                             shape = RoundedCornerShape(14.dp),
@@ -376,17 +419,37 @@ fun CouplePetCard(
                         }
                     }
 
-                    Button(
-                        onClick = { showCustomize = true },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("pet_wardrobe_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Favorite, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Elegir entre ${PetSpecies.entries.size} Animalitos y Trajes 🐾")
+                        Button(
+                            onClick = {
+                                dialogTab = 0
+                                showCustomize = true
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("pet_clothing_store_button")
+                        ) {
+                            Icon(Icons.Default.ShoppingBag, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Tienda de Ropa (${computed.unlockedOutfits.size}/${PetOutfit.entries.size})")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                dialogTab = 1
+                                showCustomize = true
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("pet_wardrobe_button")
+                        ) {
+                            Text("Mascotas 🐾")
+                        }
                     }
                 }
             }
@@ -396,18 +459,61 @@ fun CouplePetCard(
     if (showCustomize) {
         var editedName by remember(showCustomize, petName) { mutableStateOf(petName) }
         var editedSpecies by remember(showCustomize, species) { mutableStateOf(species) }
-        var editedOutfit by remember(showCustomize, outfit) { mutableStateOf(outfit) }
+        var previewOutfit by remember(showCustomize, outfit) { mutableStateOf(outfit) }
+        var selectedCategory by remember { mutableStateOf("Todos") }
+
+        val categories = remember { listOf("Todos", "Gorros", "Trajes", "Lentes", "Bufandas", "Collares", "Coronas", "Accesorios") }
+        val filteredOutfits = remember(selectedCategory) {
+            if (selectedCategory == "Todos") PetOutfit.entries
+            else PetOutfit.entries.filter { it.category == selectedCategory }
+        }
 
         AlertDialog(
             onDismissRequest = { showCustomize = false },
-            title = { Text("Mascota de la Pareja 🐾", fontWeight = FontWeight.Bold) },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (dialogTab == 0) "Tienda de Ropa 🛍️" else "Mascota (${PetSpecies.entries.size}) 🐾",
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.tertiaryContainer
+                    ) {
+                        Text(
+                            text = "🪙 ${computed.coins} monedas",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            },
             text = {
                 Column(
                     modifier = Modifier
-                        .heightIn(max = 440.dp)
+                        .heightIn(max = 460.dp)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    TabRow(selectedTabIndex = dialogTab) {
+                        Tab(
+                            selected = dialogTab == 0,
+                            onClick = { dialogTab = 0 },
+                            text = { Text("Ropa 🛍️") }
+                        )
+                        Tab(
+                            selected = dialogTab == 1,
+                            onClick = { dialogTab = 1 },
+                            text = { Text("Animalitos 🐾") }
+                        )
+                    }
+
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
@@ -420,90 +526,173 @@ fun CouplePetCard(
                         ) {
                             CustomPetCanvas(
                                 species = editedSpecies,
-                                outfit = editedOutfit,
+                                outfit = previewOutfit,
                                 stage = computed.stage,
                                 status = if (computed.status == "runaway" || computed.status == "deceased") "active" else computed.status,
-                                sizeDp = 82.dp
+                                sizeDp = 84.dp
                             )
                             Spacer(modifier = Modifier.width(12.dp))
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "${editedName.ifBlank { editedSpecies.displayName }} · ${editedSpecies.displayName}",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "${editedOutfit.displayName} ${editedOutfit.emoji}",
+                                    text = "Vista previa: ${previewOutfit.displayName} ${previewOutfit.emoji}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "Gana 🪙 cuidándolo o completando retos diarios.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     }
 
-                    OutlinedTextField(
-                        value = editedName,
-                        onValueChange = { editedName = it },
-                        label = { Text("Nombre de la mascota") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Text("Elige animalito (${PetSpecies.entries.size} modelos):", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        PetSpecies.entries.forEach { sp ->
-                            FilterChip(
-                                selected = editedSpecies == sp,
-                                onClick = { editedSpecies = sp },
-                                label = { Text("${sp.emoji} ${sp.displayName}") }
-                            )
+                    if (dialogTab == 0) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            categories.forEach { cat ->
+                                FilterChip(
+                                    selected = selectedCategory == cat,
+                                    onClick = { selectedCategory = cat },
+                                    label = { Text(cat) }
+                                )
+                            }
                         }
-                    }
 
-                    Text("Elige traje centrado:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        PetOutfit.entries.forEach { fit ->
-                            FilterChip(
-                                selected = editedOutfit == fit,
-                                onClick = { editedOutfit = fit },
-                                label = { Text("${fit.emoji} ${fit.displayName}") }
-                            )
+                        filteredOutfits.forEach { fit ->
+                            val isUnlocked = fit.key in computed.unlockedOutfits || fit.priceCoins == 0
+                            val isEquipped = fit == outfit
+                            val canAfford = computed.coins >= fit.priceCoins
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (isEquipped) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                    }
+                                ),
+                                border = if (previewOutfit == fit) {
+                                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                                } else null,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { previewOutfit = fit }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(fit.emoji, fontSize = 24.sp)
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text(fit.displayName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                            Text(
+                                                text = if (isUnlocked) "${fit.category} · En tu armario" else "${fit.category} · Precio: ${fit.priceCoins} 🪙",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Button(
+                                        onClick = {
+                                            previewOutfit = fit
+                                            onPurchaseOrEquipOutfit(fit)
+                                        },
+                                        enabled = isUnlocked || canAfford,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.testTag("store_outfit_${fit.key}")
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                isEquipped -> "Puesto ✓"
+                                                isUnlocked -> "Equipar"
+                                                canAfford -> "Comprar ${fit.priceCoins}🪙"
+                                                else -> "Faltan 🪙"
+                                            },
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = editedName,
+                            onValueChange = { editedName = it },
+                            label = { Text("Nombre de la mascota") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Text(
+                            text = "Elige animalito (${PetSpecies.entries.size} modelos):",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            PetSpecies.entries.forEach { sp ->
+                                FilterChip(
+                                    selected = editedSpecies == sp,
+                                    onClick = { editedSpecies = sp },
+                                    label = { Text("${sp.emoji} ${sp.displayName}") }
+                                )
+                            }
                         }
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val finalName = editedName.trim().ifBlank { editedSpecies.displayName }
-                    speechLine = editedSpecies.soundLine
-                    onUpdatePet(
-                        editedSpecies.key,
-                        finalName,
-                        editedOutfit.key,
-                        5L,
-                        0L,
-                        0L,
-                        false,
-                        0L,
-                        null,
-                        false,
-                        "¡Guardaste a $finalName (${editedSpecies.displayName})! 🐾"
-                    )
-                    showCustomize = false
-                }) {
-                    Text("Guardar")
+                if (dialogTab == 1) {
+                    Button(onClick = {
+                        val finalName = editedName.trim().ifBlank { editedSpecies.displayName }
+                        speechLine = editedSpecies.soundLine
+                        onUpdatePet(
+                            editedSpecies.key,
+                            finalName,
+                            outfit.key,
+                            5L,
+                            0L,
+                            0L,
+                            false,
+                            0L,
+                            null,
+                            false,
+                            "¡Guardaste a $finalName (${editedSpecies.displayName})! 🐾"
+                        )
+                        showCustomize = false
+                    }) {
+                        Text("Guardar Mascota")
+                    }
+                } else {
+                    TextButton(onClick = { showCustomize = false }) {
+                        Text("Listo")
+                    }
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCustomize = false }) {
-                    Text("Cancelar")
+                    Text("Cerrar")
                 }
             }
         )

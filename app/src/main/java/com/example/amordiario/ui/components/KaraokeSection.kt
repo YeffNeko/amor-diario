@@ -352,7 +352,7 @@ fun KaraokeSection(
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Crear Letra Personalizada con Cupido AI ✨")
+                    Text("Crear Letra Personalizada con Varka ✨")
                 }
             }
         }

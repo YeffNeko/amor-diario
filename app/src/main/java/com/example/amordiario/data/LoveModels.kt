@@ -6,18 +6,48 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
+enum class ThemeCategory(val title: String, val emoji: String) {
+    GAMING("Videojuegos", "🎮"),
+    COUPLE("Pareja", "💞"),
+    ANIMALS("Animalitos", "🐾"),
+    SCENIC("Paisajes", "🏞️")
+}
+
 enum class AmorThemePreset(
     val key: String,
     val displayName: String,
     val emoji: String,
     val subtitle: String,
-    val isDark: Boolean
+    val isDark: Boolean,
+    val category: ThemeCategory
 ) {
-    ROSE_CLASSIC("rose_classic", "Rosa Clásico", "🌹", "Romántico luminoso", false),
-    STARRY_NIGHT("starry_night", "Noche Estrellada", "🌌", "Oscuro con estrellas", true),
-    LAVENDER("lavender", "Lavanda", "💜", "Suave floral violeta", false),
-    SUNSET("sunset", "Atardecer", "🌅", "Cálido coral dorado", false),
-    MINT("mint", "Menta", "🌿", "Fresco esmeralda", false);
+    // 5 Clásicos originales
+    ROSE_CLASSIC("rose_classic", "Rosa Clásico", "🌹", "Romántico luminoso", false, ThemeCategory.COUPLE),
+    STARRY_NIGHT("starry_night", "Noche Estrellada", "🌌", "Oscuro con estrellas", true, ThemeCategory.SCENIC),
+    LAVENDER("lavender", "Lavanda", "💜", "Suave floral violeta", false, ThemeCategory.COUPLE),
+    SUNSET("sunset", "Atardecer", "🌅", "Cálido coral dorado", false, ThemeCategory.SCENIC),
+    MINT("mint", "Menta", "🌿", "Fresco esmeralda", false, ThemeCategory.COUPLE),
+
+    // 4 Inspirados en Videojuegos
+    FALLOUT_VAULT3("fallout_vault3", "Terminal Fósforo", "☢️", "Estilo Pip-Boy verde retro", true, ThemeCategory.GAMING),
+    FALLOUT_VAULT4("fallout_vault4", "Refugio Azul", "💙", "Azul bóveda y amarillo cálido", true, ThemeCategory.GAMING),
+    MINECRAFT_CRAFT("minecraft_craft", "Mundo Bloque", "⛏️", "Césped verde, tierra y diamante", false, ThemeCategory.GAMING),
+    FORTNITE_PULSE("fortnite_pulse", "Pulso Neón", "⚡", "Morado vibrante y turquesa neón", true, ThemeCategory.GAMING),
+
+    // Románticos de Pareja
+    CHAMPAGNE_WEDDING("champagne_wedding", "Champán Dorado", "🥂", "Marfil elegante y oro rosado", false, ThemeCategory.COUPLE),
+    VINTAGE_LETTERS("vintage_letters", "Cartas Vintage", "📜", "Pergamino cálido y borgoña", false, ThemeCategory.COUPLE),
+
+    // Animalitos Tiernos
+    PASTEL_KITTIES("pastel_kitties", "Gatitos Pastel", "🐱", "Durazno suave y crema dulce", false, ThemeCategory.ANIMALS),
+    COTTON_BUNNIES("cotton_bunnies", "Conejitos Algodón", "🐰", "Nube azulada y rosa algodón", false, ThemeCategory.ANIMALS),
+    HONEY_BEARS("honey_bears", "Ositos Miel", "🐻", "Miel dorada y cacao cálido", false, ThemeCategory.ANIMALS),
+
+    // Lugares Bonitos / Paisajes
+    BEACH_SUNSET("beach_sunset", "Playa Tropical", "🏖️", "Arena cálida y mar turquesa", false, ThemeCategory.SCENIC),
+    AURORA_BOREALIS("aurora_borealis", "Aurora Boreal", "🏔️", "Noche ártica con luces esmeralda", true, ThemeCategory.SCENIC),
+    CHERRY_GARDEN("cherry_garden", "Jardín Sakura", "🌸", "Pétalos de cerezo y cielo claro", false, ThemeCategory.SCENIC),
+    MOUNTAIN_CABIN("mountain_cabin", "Cabaña Nocturna", "🪵", "Bosque nocturno y luz de fogata", true, ThemeCategory.SCENIC);
 
     companion object {
         fun fromKey(raw: String?): AmorThemePreset? =
@@ -130,6 +160,8 @@ data class CoupleRoomDoc(
     val petLastCaredAtMillis: Long? = null,
     val petStageBonusXp: Long = 0L,
     val petStatus: String = "active",
+    val petCoins: Long = 120L,
+    val petUnlockedOutfits: String = "crown,bow",
     val reunionMillis: Long = System.currentTimeMillis() + 86_400_000L * 14L,
     val coupleTastes: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -152,6 +184,8 @@ data class CoupleMemberStatusDoc(
     val locationShared: Boolean = false,
     val batteryPercent: Long? = null,
     val charging: Boolean? = null,
+    val photoUrl: String? = null,
+    val avatarBase64: String? = null,
     val lastHugAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -173,6 +207,7 @@ data class CoupleChatMessageDoc(
     val imageBase64: String? = null,
     val mediaUrl: String? = null,
     val heartReaction: Boolean = false,
+    val reactionEmoji: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -191,7 +226,27 @@ data class CoupleMemoryDoc(
     val emoji: String? = null,
     val imageBase64: String? = null,
     val mediaUrl: String? = null,
+    val audioBase64: String? = null,
+    val audioDurationSec: Long? = null,
+    val openedByUid: String? = null,
+    val openedAtMillis: Long? = null,
     val eventTimestamp: Long? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class BlindQuestionAnswerDoc(
+    @DocumentId val id: String = "",
+    val coupleId: String = "",
+    val authorUid: String = "",
+    val authorName: String = "",
+    val memberUids: List<String> = emptyList(),
+    val dayKey: String = "",
+    val questionId: String = "",
+    val questionText: String = "",
+    val answerText: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -274,17 +329,30 @@ enum class PetSpecies(val key: String, val displayName: String, val emoji: Strin
     DINO("dino", "Dinosaurio", "🦖", "¡Te amo tamaño dinosaurio!")
 }
 
-enum class PetOutfit(val key: String, val displayName: String, val emoji: String) {
-    CROWN("crown", "Corona Real", "👑"),
-    BOW("bow", "Moñito Rosa", "🎀"),
-    GLASSES("glasses", "Lentes Cool", "🕶️"),
-    SCARF("scarf", "Bufanda Cálida", "🧣"),
-    FLOWER("flower", "Flor", "🌸"),
-    TOPHAT("tophat", "Sombrero", "🎩"),
-    HEADPHONES("headphones", "Audífonos", "🎧"),
-    STAR("star", "Estrellita", "⭐"),
-    BUTTERFLY("butterfly", "Mariposa", "🦋"),
-    HEART("heart", "Corazón", "💖")
+enum class PetOutfit(
+    val key: String,
+    val displayName: String,
+    val emoji: String,
+    val category: String,
+    val priceCoins: Int
+) {
+    CROWN("crown", "Corona Real", "👑", "Coronas", 0),
+    BOW("bow", "Moñito Rosa", "🎀", "Gorros", 0),
+    FLOWER("flower", "Flor Sakura", "🌸", "Gorros", 25),
+    STAR("star", "Collar Estrella", "⭐", "Collares", 30),
+    HEART("heart", "Collar Corazón", "💖", "Collares", 35),
+    SCARF("scarf", "Bufanda Cálida", "🧣", "Bufandas", 40),
+    GLASSES("glasses", "Lentes Cool", "🕶️", "Lentes", 45),
+    BUTTERFLY("butterfly", "Mariposa", "🦋", "Gorros", 50),
+    HEART_GLASSES("heart_glasses", "Lentes Corazón", "😍", "Lentes", 55),
+    TOPHAT("tophat", "Sombrero", "🎩", "Gorros", 60),
+    CHEF_HAT("chef_hat", "Gorro Chef", "👨‍🍳", "Gorros", 65),
+    HEADPHONES("headphones", "Audífonos", "🎧", "Accesorios", 65),
+    COZY_SWEATER("cozy_sweater", "Suéter Amor", "🧶", "Trajes", 70),
+    EXPLORER_HAT("explorer_hat", "Sombrero Viajero", "🧭", "Gorros", 75),
+    HERO_CAPE("hero_cape", "Capa Héroe", "🦸", "Trajes", 80),
+    ANGEL_WINGS("angel_wings", "Alas Celestiales", "🪽", "Trajes", 95),
+    VAULT_SUIT("vault_suit", "Traje Refugio", "🛡️", "Trajes", 110)
 }
 
 enum class PetGrowthStage(
@@ -314,12 +382,25 @@ data class PetComputedState(
     val hoursUntilRunaway: Long,
     val hoursUntilDeceased: Long,
     val relationshipDays: Long,
-    val bonusXp: Int
+    val bonusXp: Int,
+    val coins: Int,
+    val unlockedOutfits: Set<String>
 )
 
 object PetLifecycleHelper {
     const val RUNAWAY_HOURS = 48L
     const val DECEASED_HOURS = 96L
+
+    fun parseUnlockedOutfits(rawCsv: String?): Set<String> {
+        val parsed = rawCsv.orEmpty()
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .toMutableSet()
+        parsed.add(PetOutfit.CROWN.key)
+        parsed.add(PetOutfit.BOW.key)
+        return parsed
+    }
 
     fun compute(room: CoupleRoomDoc?, daysTogether: Long, nowMillis: Long = System.currentTimeMillis()): PetComputedState {
         val safeRoom = room ?: CoupleRoomDoc()
@@ -363,7 +444,9 @@ object PetLifecycleHelper {
             hoursUntilRunaway = (RUNAWAY_HOURS - elapsedHours).coerceAtLeast(0L),
             hoursUntilDeceased = (DECEASED_HOURS - elapsedHours).coerceAtLeast(0L),
             relationshipDays = safeDays,
-            bonusXp = bonusXp
+            bonusXp = bonusXp,
+            coins = safeRoom.petCoins.toInt().coerceAtLeast(0),
+            unlockedOutfits = parseUnlockedOutfits(safeRoom.petUnlockedOutfits)
         )
     }
 }
@@ -392,6 +475,17 @@ data class RomanticSpotCategory(
     val title: String,
     val mapsQuery: String,
     val description: String,
+    val emoji: String
+)
+
+data class RomanticSpotIdea(
+    val id: String,
+    val categoryId: String,
+    val title: String,
+    val spotType: String,
+    val description: String,
+    val photoTip: String,
+    val mapsSearchTerms: String,
     val emoji: String
 )
 
@@ -497,39 +591,206 @@ object CoupleContentRepository {
         RomanticSpotCategory(
             id = "viewpoints",
             title = "Paisajes y Miradores",
-            mapsQuery = "mirador paisajes bonitos vista panoramica",
-            description = "Vistas panorámicas, cerros y atardeceres para fotos en pareja",
+            mapsQuery = "mirador paisajes bonitos vista panoramica atardecer",
+            description = "Miradores, cerros y vistas panorámicas ideales para fotos en pareja",
             emoji = "🌄"
         ),
         RomanticSpotCategory(
             id = "cafes",
-            title = "Cafés Románticos",
-            mapsQuery = "cafeteria bonita acogedora para parejas",
-            description = "Cafecitos tranquilos con buen ambiente para platicar horas",
+            title = "Cafés Acogedores",
+            mapsQuery = "cafeteria bonita acogedora terraza parejas",
+            description = "Cafecitos cálidos y rincones tranquilos para platicar sin prisa",
             emoji = "☕"
         ),
         RomanticSpotCategory(
             id = "parks",
             title = "Parques y Picnic",
-            mapsQuery = "parque jardin botanico bonito para caminar en pareja",
-            description = "Áreas verdes, lagos y jardines ideales para caminar o hacer picnic",
+            mapsQuery = "parque jardin botanico bonito caminar pareja",
+            description = "Jardines, paseos arbolados y áreas verdes para picnic o caminata",
             emoji = "🌿"
         ),
         RomanticSpotCategory(
             id = "dinner",
-            title = "Cenas Especiales",
-            mapsQuery = "restaurante romantico terraza cena en pareja",
-            description = "Terrazas iluminadas y restaurantes con toque especial",
+            title = "Citas Tranquilas",
+            mapsQuery = "restaurante bistro terraza luces romantico parejas",
+            description = "Terrazas iluminadas, bistrós tranquilos y cenas con encanto",
             emoji = "🕯️"
         ),
         RomanticSpotCategory(
             id = "sunset",
-            title = "Paseos y Agua",
-            mapsQuery = "lago malecon paseo atardecer bonito",
-            description = "Muelles, lagos, fuentes o paseos peatonales encantadores",
-            emoji = "🌅"
+            title = "Paseos y Fotos",
+            mapsQuery = "lago malecon centro historico paseo bonito fotos",
+            description = "Paseos peatonales, lagos y rincones fotogénicos al atardecer",
+            emoji = "📸"
         )
     )
+
+    val romanticSpotIdeas = listOf(
+        RomanticSpotIdea(
+            id = "spot_v1",
+            categoryId = "viewpoints",
+            title = "Mirador al Atardecer",
+            spotType = "Vista panorámica",
+            description = "Suban antes de que caiga el sol para ver cómo cambian los colores del cielo juntos.",
+            photoTip = "Foto sugerida: silueta abrazados con el horizonte dorado detrás.",
+            mapsSearchTerms = "mirador vista panoramica atardecer",
+            emoji = "🌇"
+        ),
+        RomanticSpotIdea(
+            id = "spot_v2",
+            categoryId = "viewpoints",
+            title = "Cerro o Colina Natural",
+            spotType = "Naturaleza y aire libre",
+            description = "Un respiro tranquilo lejos del tráfico con vista amplia de la ciudad o montañas.",
+            photoTip = "Foto sugerida: selfie con bebidas calientes y el paisaje de fondo.",
+            mapsSearchTerms = "cerro mirador natural parque panoramico",
+            emoji = "⛰️"
+        ),
+        RomanticSpotIdea(
+            id = "spot_v3",
+            categoryId = "viewpoints",
+            title = "Terraza o Mirador Nocturno",
+            spotType = "Luces de ciudad",
+            description = "Ideal para ir de noche, ver las luces encendidas y conversar con calma.",
+            photoTip = "Foto sugerida: retrato suave usando las luces de la ciudad como bokeh.",
+            mapsSearchTerms = "mirador nocturno terraza vista ciudad",
+            emoji = "🌃"
+        ),
+        RomanticSpotIdea(
+            id = "spot_c1",
+            categoryId = "cafes",
+            title = "Café con Jardín o Patio",
+            spotType = "Cafetería acogedora",
+            description = "Mesitas rodeadas de plantas y luz cálida para compartir un postre y café.",
+            photoTip = "Foto sugerida: sus dos tazas juntas con sus manos entrelazadas.",
+            mapsSearchTerms = "cafeteria jardin patio acogedora bonita",
+            emoji = "🪴"
+        ),
+        RomanticSpotIdea(
+            id = "spot_c2",
+            categoryId = "cafes",
+            title = "Café de Especialidad y Panadería",
+            spotType = "Cita tranquila",
+            description = "Aroma a café recién molido, pan artesanal y ambiente relajado para dos.",
+            photoTip = "Foto sugerida: mesa de ventana con luz natural de tarde.",
+            mapsSearchTerms = "cafeteria especialidad panaderia artesanal bonita",
+            emoji = "🥐"
+        ),
+        RomanticSpotIdea(
+            id = "spot_c3",
+            categoryId = "cafes",
+            title = "Librería Café o Rincón Bohemio",
+            spotType = "Ambiente tranquilo",
+            description = "Elijan un libro o escríbanse una notita mientras toman chocolate o té caliente.",
+            photoTip = "Foto sugerida: sosteniendo sus libros favoritos junto al café.",
+            mapsSearchTerms = "cafe libreria ambiente tranquilo parejas",
+            emoji = "📚"
+        ),
+        RomanticSpotIdea(
+            id = "spot_p1",
+            categoryId = "parks",
+            title = "Jardín Botánico o Invernadero",
+            spotType = "Rincón para fotos",
+            description = "Senderos llenos de flores, arcos verdes y rincones hermosos para caminar despacio.",
+            photoTip = "Foto sugerida: caminando de la mano entre flores y árboles.",
+            mapsSearchTerms = "jardin botanico invernadero flores parque",
+            emoji = "🌺"
+        ),
+        RomanticSpotIdea(
+            id = "spot_p2",
+            categoryId = "parks",
+            title = "Pradera para Picnic en Pareja",
+            spotType = "Picnic romántico",
+            description = "Lleven manta, fruta fresca y su música favorita para pasar una tarde sin prisas.",
+            photoTip = "Foto sugerida: toma cenital de la manta de picnic con sus snacks.",
+            mapsSearchTerms = "parque cesped areas verdes picnic lago",
+            emoji = "🧺"
+        ),
+        RomanticSpotIdea(
+            id = "spot_p3",
+            categoryId = "parks",
+            title = "Bosque Urbano o Alameda",
+            spotType = "Paseo bonito",
+            description = "Caminata bajo sombra de árboles escuchando su playlist compartida.",
+            photoTip = "Foto sugerida: foto espontánea caminando bajo los árboles.",
+            mapsSearchTerms = "parque alameda bosque sendero bonito caminar",
+            emoji = "🌳"
+        ),
+        RomanticSpotIdea(
+            id = "spot_d1",
+            categoryId = "dinner",
+            title = "Terraza Iluminada con Luces",
+            spotType = "Cena romántica",
+            description = "Ambiente cálido con guirnaldas de luces para brindar y celebrar su historia.",
+            photoTip = "Foto sugerida: brindis nocturno con las luces cálidas detrás.",
+            mapsSearchTerms = "restaurante terraza luces romantico parejas",
+            emoji = "✨"
+        ),
+        RomanticSpotIdea(
+            id = "spot_d2",
+            categoryId = "dinner",
+            title = "Bistró o Restaurante Italiano",
+            spotType = "Cita tranquila",
+            description = "Pasta o pizza artesanal al centro para compartir en una mesa tranquila.",
+            photoTip = "Foto sugerida: mesa servida con velitas y sonrisas.",
+            mapsSearchTerms = "restaurante italiano bistro acogedor pareja",
+            emoji = "🍝"
+        ),
+        RomanticSpotIdea(
+            id = "spot_d3",
+            categoryId = "dinner",
+            title = "Crepería o Heladería Nocturna",
+            spotType = "Antojo dulce",
+            description = "Un plan sencillo, económico y súper dulce después de caminar por la tarde.",
+            photoTip = "Foto sugerida: chocando sus helados o crepas con el cielo de tarde.",
+            mapsSearchTerms = "creperia heladeria postres bonita cita",
+            emoji = "🍨"
+        ),
+        RomanticSpotIdea(
+            id = "spot_s1",
+            categoryId = "sunset",
+            title = "Malecón, Lago o Muelle",
+            spotType = "Paseo junto al agua",
+            description = "El reflejo del agua al caer la tarde crea uno de los paisajes más románticos.",
+            photoTip = "Foto sugerida: abrazados mirando el reflejo del atardecer en el agua.",
+            mapsSearchTerms = "lago malecon muelle paseo atardecer bonito",
+            emoji = "🌊"
+        ),
+        RomanticSpotIdea(
+            id = "spot_s2",
+            categoryId = "sunset",
+            title = "Centro Histórico y Plazas",
+            spotType = "Rincón fotogénico",
+            description = "Calles peatonales, arquitectura bonita, fuentes y banquitas para conversar.",
+            photoTip = "Foto sugerida: bajo un arco antiguo o junto a una fuente iluminada.",
+            mapsSearchTerms = "centro historico plaza fuente paseo bonito",
+            emoji = "🏛️"
+        ),
+        RomanticSpotIdea(
+            id = "spot_s3",
+            categoryId = "sunset",
+            title = "Pasaje Cultural o Puente Peatonal",
+            spotType = "Paseo bonito",
+            description = "Recorran tiendas locales, murales bonitos y tómense fotos recuerdo del paseo.",
+            photoTip = "Foto sugerida: junto a murales coloridos o luces colgantes.",
+            mapsSearchTerms = "paseo peatonal corredor cultural bonito fotos",
+            emoji = "🏮"
+        )
+    )
+
+    fun spotsForCategory(categoryId: String): List<RomanticSpotIdea> {
+        val list = romanticSpotIdeas.filter { it.categoryId == categoryId }
+        return list.ifEmpty { romanticSpotIdeas.take(3) }
+    }
+
+    fun buildCoupleMapsQuery(baseQuery: String, cityLabel: String?): String {
+        val cleanCity = cityLabel?.trim()?.takeIf {
+            it.isNotBlank() &&
+                !it.equals("Sin activar", ignoreCase = true) &&
+                !it.equals("Sin compartir", ignoreCase = true)
+        }
+        return if (cleanCity != null) "$baseQuery cerca de $cleanCity" else baseQuery
+    }
 
     val tasteFoodOptions = listOf("Tacos / Mexicana", "Pizza / Italiana", "Sushi / Asiática", "Café y Postres", "Picnic Casero", "Comida Saludable")
     val tasteVibeOptions = listOf("Naturaleza y Paisajes", "Acogedor en Casa", "Ciudad Nocturna", "Playa o Lago", "Arte y Museos", "Aventura al Aire Libre")
@@ -613,6 +874,55 @@ object CoupleContentRepository {
         CoupleQuestion("q7", "Diversión", "Si nuestra relación fuera una película, ¿qué título tendría?"),
         CoupleQuestion("q8", "Sinceridad", "¿Qué meta o sueño te emociona más cumplir juntos este año?")
     )
+
+    val blindQuestionsPool = listOf(
+        CoupleQuestion("bq1", "Complicidad", "¿Qué canción o sonido te hace pensar en nosotros sin importar dónde estés?"),
+        CoupleQuestion("bq2", "Gratitud", "¿Qué pequeño hábito o detalle mío te da más paz en un día pesado?"),
+        CoupleQuestion("bq3", "Cita Ideal", "Si esta noche tuviéramos 3 horas libres juntos en casa, ¿qué cocinarías y veríamos?"),
+        CoupleQuestion("bq4", "Recuerdo Vivo", "¿Cuál fue el momento exacto en que pensaste: 'aquí me quiero quedar'?"),
+        CoupleQuestion("bq5", "Futuro", "¿Qué nueva tradición de pareja te gustaría que empecemos este mes?"),
+        CoupleQuestion("bq6", "Ternura", "¿Qué palabra o frase mía te derrite el corazón aunque estemos lejos?"),
+        CoupleQuestion("bq7", "Aventura", "¿Qué comida, ciudad o paisaje sueñas probar de la mano conmigo?"),
+        CoupleQuestion("bq8", "Promesa", "¿Qué te gustaría agradecerle hoy a nuestra versión del pasado por llegar hasta aquí?")
+    )
+
+    val homeDateAmbiences = listOf(
+        "🕯️ Velas cálidas y luces tenues",
+        "🎶 Playlist acústica o lo-fi de fondo",
+        "🍿 Manta gigante y cojines de cine",
+        "✨ Picnic romántico en la sala",
+        "🌙 Charla nocturna con té o chocolate caliente"
+    )
+
+    val homeDateMovies = listOf(
+        "🎬 About Time (Cuestión de tiempo)",
+        "🎥 La La Land",
+        "🍿 Up: Una aventura de altura",
+        "🎞️ Antes del amanecer (Before Sunrise)",
+        "💖 Diario de una pasión",
+        "🍿 Tu película o serie pendiente juntos"
+    )
+
+    val homeDateRecipeSuggestions = listOf(
+        "🍝 Pasta cremosa con ajo y albahaca",
+        "🌮 Noche de tacos caseros hechos en equipo",
+        "🍕 Pizza artesanal con ingredientes favoritos",
+        "🥞 Hotcakes con fresas y chocolate",
+        "🍣 Bowls de arroz, aguacate y salmón/pollo"
+    )
+
+    fun currentDayKey(nowMillis: Long = System.currentTimeMillis()): String {
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val y = cal.get(java.util.Calendar.YEAR)
+        val m = cal.get(java.util.Calendar.MONTH) + 1
+        val d = cal.get(java.util.Calendar.DAY_OF_MONTH)
+        return "%04d-%02d-%02d".format(y, m, d)
+    }
+
+    fun getDailyBlindQuestion(dayKey: String = currentDayKey()): CoupleQuestion {
+        val idx = (dayKey.hashCode() and 0x7FFFFFFF) % blindQuestionsPool.size
+        return blindQuestionsPool[idx]
+    }
 
     fun formatLoveText(template: String, nickname: String, sender: String): String {
         return template

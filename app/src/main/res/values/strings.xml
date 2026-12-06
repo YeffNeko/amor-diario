@@ -5,4 +5,6 @@
     <string name="widget_noteit_description">Marco cuadrado para ver el último dibujo o foto con filtros de tu pareja.</string>
     <string name="widget_pet_mood_title">Amor Diario · Mascota y Ánimo</string>
     <string name="widget_pet_mood_description">Muestra tu mascota de pareja, estados de ánimo del día, clima real y reencuentro.</string>
+    <string name="widget_days_together_title">Amor Diario · Días Juntos</string>
+    <string name="widget_days_together_description">Contador estético con los días exactos juntos, fecha de inicio y cuenta regresiva.</string>
 </resources>

@@ -84,13 +84,13 @@ fun CupidoAiDialog(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = "Cupido AI",
+                            contentDescription = "Varka",
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "Cupido AI ✨",
+                                text = "Varka ✨",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
                             )
@@ -102,7 +102,7 @@ fun CupidoAiDialog(
                         }
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Cerrar Cupido AI")
+                        Icon(Icons.Default.Close, contentDescription = "Cerrar Varka")
                     }
                 }
 
@@ -148,7 +148,7 @@ fun CupidoAiDialog(
                     label = {
                         Text(
                             if (selectedMode == CupidoAiMode.MOVIES_SERIES) "Género, plataforma o película parecida"
-                            else "Cuéntale un detalle a Cupido (opcional)"
+                            else "Cuéntale un detalle a Varka (opcional)"
                         )
                     },
                     placeholder = {
@@ -181,9 +181,9 @@ fun CupidoAiDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (aiState is AiUiState.Loading || aiState is AiUiState.Streaming) {
-                            "Inspirando a Cupido..."
+                            "Inspirando a Varka..."
                         } else {
-                            "Generar con Cupido AI"
+                            "Generar con Varka"
                         },
                         fontWeight = FontWeight.SemiBold
                     )

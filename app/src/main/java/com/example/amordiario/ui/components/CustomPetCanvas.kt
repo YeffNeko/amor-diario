@@ -94,8 +94,19 @@ fun CustomPetCanvas(
             size = Size(r * 2.1f, r * 0.34f)
         )
 
-        if (status == "deceased") {
+        if (status == "deceased" || outfit == PetOutfit.ANGEL_WINGS) {
             drawAngelWings(cx, bodyY - r * 0.1f, r)
+        }
+        if (status != "deceased" && outfit == PetOutfit.HERO_CAPE) {
+            val cape = Path().apply {
+                moveTo(cx - r * 0.62f, neckY - r * 0.04f)
+                lineTo(cx - r * 1.18f, bodyY + r * 0.68f)
+                quadraticTo(cx, bodyY + r * 0.88f, cx + r * 1.18f, bodyY + r * 0.68f)
+                lineTo(cx + r * 0.62f, neckY - r * 0.04f)
+                close()
+            }
+            drawPath(cape, color = Color(0xFFD90429))
+            drawPath(cape, color = Color(0xFF8D0801), style = Stroke(width = r * 0.04f))
         }
 
         // Back / Ears layer
@@ -781,6 +792,136 @@ private fun DrawScope.drawCenteredOutfit(
             }
             drawPath(heart, color = Color(0xFFFF1744))
             drawPath(heart, color = Color.White.copy(alpha = 0.7f), style = Stroke(width = r * 0.035f))
+        }
+
+        PetOutfit.HEART_GLASSES -> {
+            // Pink heart-shaped glasses centered symmetrically over eyes
+            drawLine(
+                color = Color(0xFFFF5C8A),
+                start = Offset(cx - eyeOffsetX + r * 0.20f, eyeY - r * 0.05f),
+                end = Offset(cx + eyeOffsetX - r * 0.20f, eyeY - r * 0.05f),
+                strokeWidth = r * 0.065f
+            )
+            listOf(-1f, 1f).forEach { dir ->
+                val gx = cx + eyeOffsetX * dir
+                val gy = eyeY
+                val lensHeart = Path().apply {
+                    moveTo(gx, gy + r * 0.22f)
+                    cubicTo(gx - r * 0.30f, gy + r * 0.02f, gx - r * 0.26f, gy - r * 0.22f, gx, gy - r * 0.06f)
+                    cubicTo(gx + r * 0.26f, gy - r * 0.22f, gx + r * 0.30f, gy + r * 0.02f, gx, gy + r * 0.22f)
+                    close()
+                }
+                drawPath(lensHeart, color = Color(0xFFFF4D8D).copy(alpha = 0.85f))
+                drawPath(lensHeart, color = Color(0xFFFFD6E5), style = Stroke(width = r * 0.045f))
+            }
+        }
+
+        PetOutfit.CHEF_HAT -> {
+            val baseY = headY - r * 0.85f
+            // Crisp chef band
+            drawRoundRect(
+                color = Color(0xFFFFFFFF),
+                topLeft = Offset(cx - r * 0.44f, baseY - r * 0.26f),
+                size = Size(r * 0.88f, r * 0.30f),
+                cornerRadius = CornerRadius(r * 0.07f, r * 0.07f)
+            )
+            // Puffy top cloud centered
+            drawCircle(color = Color(0xFFFAFAFA), radius = r * 0.28f, center = Offset(cx - r * 0.28f, baseY - r * 0.38f))
+            drawCircle(color = Color(0xFFFFFFFF), radius = r * 0.34f, center = Offset(cx, baseY - r * 0.46f))
+            drawCircle(color = Color(0xFFFAFAFA), radius = r * 0.28f, center = Offset(cx + r * 0.28f, baseY - r * 0.38f))
+            drawLine(
+                color = Color(0xFFE0E0E0),
+                start = Offset(cx - r * 0.42f, baseY - r * 0.05f),
+                end = Offset(cx + r * 0.42f, baseY - r * 0.05f),
+                strokeWidth = r * 0.04f
+            )
+        }
+
+        PetOutfit.COZY_SWEATER -> {
+            // Warm knitted pastel sweater centered over torso
+            val torsoTop = neckY - r * 0.02f
+            drawRoundRect(
+                color = Color(0xFFF28482),
+                topLeft = Offset(cx - r * 0.78f, torsoTop),
+                size = Size(r * 1.56f, r * 0.94f),
+                cornerRadius = CornerRadius(r * 0.34f, r * 0.34f)
+            )
+            // Cream collar & heart motif
+            drawRoundRect(
+                color = Color(0xFFF7EDE2),
+                topLeft = Offset(cx - r * 0.56f, torsoTop - r * 0.06f),
+                size = Size(r * 1.12f, r * 0.18f),
+                cornerRadius = CornerRadius(r * 0.09f, r * 0.09f)
+            )
+            val hy = torsoTop + r * 0.44f
+            val miniHeart = Path().apply {
+                moveTo(cx, hy + r * 0.16f)
+                cubicTo(cx - r * 0.22f, hy + r * 0.02f, cx - r * 0.18f, hy - r * 0.14f, cx, hy - r * 0.03f)
+                cubicTo(cx + r * 0.18f, hy - r * 0.14f, cx + r * 0.22f, hy + r * 0.02f, cx, hy + r * 0.16f)
+                close()
+            }
+            drawPath(miniHeart, color = Color(0xFFFFF8F0))
+        }
+
+        PetOutfit.EXPLORER_HAT -> {
+            val brimY = headY - r * 0.82f
+            drawOval(
+                color = Color(0xFFB07D48),
+                topLeft = Offset(cx - r * 0.78f, brimY - r * 0.08f),
+                size = Size(r * 1.56f, r * 0.24f)
+            )
+            drawRoundRect(
+                color = Color(0xFFC8965E),
+                topLeft = Offset(cx - r * 0.44f, brimY - r * 0.48f),
+                size = Size(r * 0.88f, r * 0.46f),
+                cornerRadius = CornerRadius(r * 0.16f, r * 0.16f)
+            )
+            drawRect(
+                color = Color(0xFF4F772D),
+                topLeft = Offset(cx - r * 0.44f, brimY - r * 0.14f),
+                size = Size(r * 0.88f, r * 0.10f)
+            )
+        }
+
+        PetOutfit.HERO_CAPE -> {
+            // Cape back already drawn behind torso; draw golden clasp on collar
+            drawCollarBand(cx, neckY, r, Color(0xFFD90429))
+            drawCircle(color = Color(0xFFFFD166), radius = r * 0.12f, center = Offset(cx, neckY + r * 0.04f))
+        }
+
+        PetOutfit.ANGEL_WINGS -> {
+            // Wings drawn behind torso; add glowing halo above head
+            drawOval(
+                color = Color(0xFFFFE066),
+                topLeft = Offset(cx - r * 0.52f, headY - r * 1.32f),
+                size = Size(r * 1.04f, r * 0.24f),
+                style = Stroke(width = r * 0.09f)
+            )
+        }
+
+        PetOutfit.VAULT_SUIT -> {
+            // Vault-inspired blue & warm yellow explorer suit over torso
+            val torsoTop = neckY - r * 0.02f
+            drawRoundRect(
+                color = Color(0xFF1D5FA8),
+                topLeft = Offset(cx - r * 0.78f, torsoTop),
+                size = Size(r * 1.56f, r * 0.94f),
+                cornerRadius = CornerRadius(r * 0.32f, r * 0.32f)
+            )
+            // Yellow collar + vertical chest stripe + golden emblem
+            drawRoundRect(
+                color = Color(0xFFF6C945),
+                topLeft = Offset(cx - r * 0.56f, torsoTop - r * 0.05f),
+                size = Size(r * 1.12f, r * 0.16f),
+                cornerRadius = CornerRadius(r * 0.08f, r * 0.08f)
+            )
+            drawRect(
+                color = Color(0xFFF6C945),
+                topLeft = Offset(cx - r * 0.10f, torsoTop + r * 0.08f),
+                size = Size(r * 0.20f, r * 0.80f)
+            )
+            drawCircle(color = Color(0xFFF6C945), radius = r * 0.18f, center = Offset(cx, torsoTop + r * 0.44f))
+            drawCircle(color = Color(0xFF1D5FA8), radius = r * 0.10f, center = Offset(cx, torsoTop + r * 0.44f))
         }
     }
 }

@@ -210,7 +210,7 @@ fun DatePlannerSection(
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Personalizar aún más con Cupido AI ✨")
+                    Text("Personalizar aún más con Varka ✨")
                 }
             }
         }

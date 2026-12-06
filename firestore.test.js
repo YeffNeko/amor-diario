@@ -351,3 +351,202 @@ test("Couple room relationshipMode, member battery, messages, memories, recipes,
     eveDb.collection("couples").doc(coupleId).collection("wishlist").doc("wish_1").get()
   );
 });
+
+test("Pet clothing store, voice whispers, capsules, home_date, and blindQuestions enforce couple access", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const eveDb = testEnv.authenticatedContext(EVE_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+  const coupleId = "COUPLE-NEW-FEATURES";
+
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).set({
+      ownerUid: ALICE_UID,
+      memberUids: [ALICE_UID, BOB_UID],
+      relationshipMode: "nearby",
+      petSpecies: "kitty",
+      petName: "Miel",
+      petOutfit: "crown",
+      petCoins: 120,
+      petUnlockedOutfits: "crown,bow",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Buying/equipping outfit updates petCoins, petUnlockedOutfits, petOutfit
+  await assertSucceeds(
+    bobDb.collection("couples").doc(coupleId).update({
+      petCoins: 70,
+      petUnlockedOutfits: "crown,bow,angel_wings",
+      petOutfit: "angel_wings",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Negative coins rejected
+  await assertFails(
+    bobDb.collection("couples").doc(coupleId).update({
+      petCoins: -10,
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Voice whisper (up to 15s) & Support capsule in memories
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).collection("memories").doc("whisper_1").set({
+      coupleId,
+      authorUid: ALICE_UID,
+      memberUids: [ALICE_UID, BOB_UID],
+      memoryType: "whisper",
+      title: "Susurro antes de dormir",
+      body: "Te extraño mucho",
+      audioBase64: "AAAA",
+      audioDurationSec: 12,
+      emoji: "🎙️",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).collection("memories").doc("capsule_1").set({
+      coupleId,
+      authorUid: ALICE_UID,
+      memberUids: [ALICE_UID, BOB_UID],
+      memoryType: "capsule",
+      title: "Para cuando estés cansado",
+      body: "Respira hondo, estoy orgullosa de ti.",
+      emoji: "💊",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob opens Alice's capsule
+  await assertSucceeds(
+    bobDb.collection("couples").doc(coupleId).collection("memories").doc("capsule_1").update({
+      openedByUid: BOB_UID,
+      openedAtMillis: Date.now() - 100,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Home date memory
+  await assertSucceeds(
+    bobDb.collection("couples").doc(coupleId).collection("memories").doc("date_1").set({
+      coupleId,
+      authorUid: BOB_UID,
+      memberUids: [ALICE_UID, BOB_UID],
+      memoryType: "home_date",
+      title: "Cita en Casa: Pasta + Estudio Ghibli",
+      body: "Velas cálidas y música acústica",
+      emoji: "🕯️",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Blind daily Q&A: Alice and Bob each write only their own doc
+  const qAliceId = `2026-12-05_q1_${ALICE_UID}`;
+  const qBobId = `2026-12-05_q1_${BOB_UID}`;
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).collection("blindQuestions").doc(qAliceId).set({
+      coupleId,
+      authorUid: ALICE_UID,
+      authorName: "Alice",
+      memberUids: [ALICE_UID, BOB_UID],
+      dayKey: "2026-12-05",
+      questionId: "q1",
+      questionText: "¿Qué momento repetirías hoy?",
+      answerText: "Nuestro café de lluvia",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("couples").doc(coupleId).collection("blindQuestions").doc(qBobId).set({
+      coupleId,
+      authorUid: BOB_UID,
+      authorName: "Bob",
+      memberUids: [ALICE_UID, BOB_UID],
+      dayKey: "2026-12-05",
+      questionId: "q1",
+      questionText: "¿Qué momento repetirías hoy?",
+      answerText: "Caminar de la mano",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob cannot overwrite Alice's blind answer, and Eve cannot read/query
+  await assertFails(
+    bobDb.collection("couples").doc(coupleId).collection("blindQuestions").doc(qAliceId).update({
+      answerText: "Hacked",
+      updatedAt: new Date(Date.now() - 50),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).collection("blindQuestions")
+      .where("memberUids", "array-contains", ALICE_UID).get()
+  );
+  await assertFails(
+    eveDb.collection("couples").doc(coupleId).collection("blindQuestions").doc(qAliceId).get()
+  );
+
+  // Member avatar fields & chat reactionEmoji parity checks
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).collection("members").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      memberUids: [ALICE_UID, BOB_UID],
+      displayName: "Alice",
+      moodEmoji: "🥰",
+      moodLabel: "Feliz",
+      locationShared: false,
+      photoUrl: "https://example.com/alice.jpg",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).collection("members").doc(ALICE_UID).update({
+      avatarBase64: "AAAA_AVATAR",
+      updatedAt: new Date(Date.now() - 40),
+    })
+  );
+  // Bob cannot overwrite Alice's avatar
+  await assertFails(
+    bobDb.collection("couples").doc(coupleId).collection("members").doc(ALICE_UID).update({
+      avatarBase64: "HACKED",
+      updatedAt: new Date(Date.now() - 30),
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).collection("messages").doc("msg_react_1").set({
+      coupleId,
+      senderUid: ALICE_UID,
+      senderName: "Alice",
+      memberUids: [ALICE_UID, BOB_UID],
+      messageText: "Te quiero",
+      msgType: "text",
+      heartReaction: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("couples").doc(coupleId).collection("messages").doc("msg_react_1").update({
+      heartReaction: true,
+      reactionEmoji: "🥰",
+      updatedAt: new Date(Date.now() - 20),
+    })
+  );
+  await assertFails(
+    eveDb.collection("couples").doc(coupleId).collection("messages").doc("msg_react_1").update({
+      heartReaction: true,
+      reactionEmoji: "🔥",
+      updatedAt: new Date(Date.now() - 10),
+    })
+  );
+});
