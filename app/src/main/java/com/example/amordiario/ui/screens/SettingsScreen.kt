@@ -8,9 +8,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,14 +38,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Button
@@ -73,21 +80,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
 import com.example.amordiario.data.AmorThemePreset
+import com.example.amordiario.data.CoupleMemberStatusDoc
 import com.example.amordiario.data.ThemeCategory
 import com.example.amordiario.data.UserProfileDoc
 import com.example.amordiario.ui.components.ContactSupportCard
 import com.example.amordiario.ui.components.PrivacyAndTermsDialog
 import com.example.amordiario.ui.theme.themePreviewSwatchColor
 import com.example.amordiario.util.DistanceHelper
+import com.example.amordiario.util.ImageAndDrawingCodec
 import com.example.amordiario.widget.AmorWidgetProvider
 import com.example.amordiario.widget.DaysTogetherWidgetProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -96,18 +110,25 @@ import java.util.Locale
 @Composable
 fun SettingsScreen(
     profile: UserProfileDoc?,
+    selfStatus: CoupleMemberStatusDoc? = null,
     themePreset: AmorThemePreset,
     relationshipMode: String,
     soundMuted: Boolean,
+    bgAnimationsEnabled: Boolean = true,
     notificationsEnabled: Boolean,
     notifHour: Int,
     notifMinute: Int,
     userEmail: String?,
     isWideLayout: Boolean = false,
+    isAccountLoading: Boolean = false,
+    accountErrorMessage: String? = null,
     onOpenFriendRequests: () -> Unit,
     onSelectThemePreset: (AmorThemePreset) -> Unit,
     onChangeRelationshipMode: (String) -> Unit,
     onToggleSoundMuted: (Boolean) -> Unit,
+    onToggleBgAnimations: (Boolean) -> Unit = {},
+    onUpdateAvatar: (avatarBase64: String?, photoUrl: String?) -> Unit = { _, _ -> },
+    onRetryAccountSetup: () -> Unit = {},
     onSaveProfile: (String, String, String, Long, Long) -> Unit,
     onSaveNotifications: (Boolean, Int, Int) -> Unit,
     onSendTestNotification: () -> Unit,
@@ -139,7 +160,34 @@ fun SettingsScreen(
     var gpsStatusNote by remember { mutableStateOf<String?>(null) }
 
     val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy", Locale("es", "ES")) }
-    val myHandle = profile?.handle?.ifBlank { "@Generando..." } ?: "@Generando..."
+    val rawHandle = profile?.handle.orEmpty().trim()
+    val avatarBitmap = remember(selfStatus?.avatarBase64) {
+        ImageAndDrawingCodec.decodeBase64ToBitmap(selfStatus?.avatarBase64)
+    }
+
+    val avatarPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val encoded = withContext(Dispatchers.IO) {
+                    val bmp = ImageAndDrawingCodec.decodeSampledBitmapFromUri(context, uri, maxDim = 256)
+                    if (bmp != null) {
+                        ImageAndDrawingCodec.encodeBitmapToBase64(
+                            bitmap = bmp,
+                            maxDim = 256,
+                            maxBase64Chars = 110_000
+                        )
+                    } else null
+                }
+                if (!encoded.isNullOrBlank()) {
+                    onUpdateAvatar(encoded, null)
+                } else {
+                    Toast.makeText(context, "No se pudo procesar la imagen elegida.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     val filteredThemes = remember(selectedThemeCategory) {
         if (selectedThemeCategory == null) AmorThemePreset.entries
@@ -209,9 +257,12 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         SettingsIdentityCard(
-                            myHandle = myHandle,
+                            rawHandle = rawHandle,
+                            isAccountLoading = isAccountLoading,
+                            accountErrorMessage = accountErrorMessage,
                             context = context,
                             onOpenFriendRequests = onOpenFriendRequests,
+                            onRetryAccountSetup = onRetryAccountSetup,
                             modifier = Modifier.weight(1f)
                         )
                         SettingsModeCard(
@@ -223,9 +274,12 @@ fun SettingsScreen(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         SettingsIdentityCard(
-                            myHandle = myHandle,
+                            rawHandle = rawHandle,
+                            isAccountLoading = isAccountLoading,
+                            accountErrorMessage = accountErrorMessage,
                             context = context,
-                            onOpenFriendRequests = onOpenFriendRequests
+                            onOpenFriendRequests = onOpenFriendRequests,
+                            onRetryAccountSetup = onRetryAccountSetup
                         )
                         SettingsModeCard(
                             relationshipMode = relationshipMode,
@@ -235,7 +289,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Theme Gallery (18 themes categorized)
+            // Theme Gallery (19 themes categorized)
             item {
                 Card(
                     shape = RoundedCornerShape(22.dp),
@@ -360,6 +414,87 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                val profilePhotoUrl = selfStatus?.photoUrl
+                                var photoLoadFailed by remember(profilePhotoUrl) { mutableStateOf(false) }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer)
+                                        .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                ) {
+                                    when {
+                                        avatarBitmap != null -> {
+                                            Image(
+                                                bitmap = avatarBitmap.asImageBitmap(),
+                                                contentDescription = "Tu foto de perfil",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                        !profilePhotoUrl.isNullOrBlank() && !photoLoadFailed -> {
+                                            AsyncImage(
+                                                model = profilePhotoUrl,
+                                                contentDescription = "Tu foto de perfil",
+                                                contentScale = ContentScale.Crop,
+                                                onError = { photoLoadFailed = true },
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                        else -> {
+                                            Icon(
+                                                imageVector = Icons.Default.Person,
+                                                contentDescription = "Avatar predeterminado",
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(30.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Tu Foto en Chat y Perfil",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                avatarPickerLauncher.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("settings_pick_avatar_button")
+                                        ) {
+                                            Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Cambiar Foto")
+                                        }
+                                        if (!selfStatus?.avatarBase64.isNullOrBlank()) {
+                                            TextButton(
+                                                onClick = { onUpdateAvatar(null, null) },
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("settings_restore_avatar_button")
+                                            ) {
+                                                Text("Restaurar")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             OutlinedTextField(
                                 value = myName,
                                 onValueChange = { myName = it },
@@ -460,6 +595,43 @@ fun SettingsScreen(
                                     checked = !soundMuted,
                                     onCheckedChange = { enabled -> onToggleSoundMuted(!enabled) },
                                     modifier = Modifier.testTag("settings_game_sound_switch")
+                                )
+                            }
+                        }
+
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = "Animaciones de fondo",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text("Animaciones de fondo ✨", fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = if (bgAnimationsEnabled) "Efectos vivos según el tema" else "Pausadas para ahorrar batería",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = bgAnimationsEnabled,
+                                    onCheckedChange = onToggleBgAnimations,
+                                    modifier = Modifier.testTag("settings_bg_animations_switch")
                                 )
                             }
                         }
@@ -756,11 +928,21 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsIdentityCard(
-    myHandle: String,
+    rawHandle: String,
+    isAccountLoading: Boolean,
+    accountErrorMessage: String?,
     context: Context,
     onOpenFriendRequests: () -> Unit,
+    onRetryAccountSetup: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val hasHandle = rawHandle.isNotBlank()
+    val isError = !hasHandle && (!accountErrorMessage.isNullOrBlank() || !isAccountLoading)
+    val displayHandle = when {
+        hasHandle -> rawHandle
+        isAccountLoading -> "@Sincronizando..."
+        else -> "No disponible"
+    }
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
@@ -780,19 +962,39 @@ private fun SettingsIdentityCard(
                     Column {
                         Text("Tu ID de Usuario Único", style = MaterialTheme.typography.labelSmall)
                         Text(
-                            text = myHandle,
+                            text = displayHandle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                         )
+                        if (isError) {
+                            Text(
+                                text = accountErrorMessage?.ifBlank { "No se pudo cargar tu @ID. Toca reintentar." }
+                                    ?: "No se pudo cargar tu @ID. Toca reintentar.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 }
-                IconButton(onClick = {
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("AmorHandle", myHandle))
-                    Toast.makeText(context, "ID copiado: $myHandle", Toast.LENGTH_SHORT).show()
-                }) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = "Copiar ID")
+                if (isError) {
+                    IconButton(
+                        onClick = onRetryAccountSetup,
+                        modifier = Modifier.testTag("settings_retry_handle_button")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Reintentar cargar ID")
+                    }
+                } else {
+                    IconButton(
+                        enabled = hasHandle,
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("AmorHandle", rawHandle))
+                            Toast.makeText(context, "ID copiado: $rawHandle", Toast.LENGTH_SHORT).show()
+                        }
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = "Copiar ID")
+                    }
                 }
             }
             OutlinedButton(

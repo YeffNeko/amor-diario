@@ -29,6 +29,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -56,8 +57,18 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 }
 
 fun FirebaseAuth.authSessionFlow(): Flow<AuthSessionState> = callbackFlow {
-    trySend(AuthSessionState.Loading)
-    val listener = FirebaseAuth.AuthStateListener { auth ->
+    fun currentSnapshot(): AuthSessionState {
+        val u = currentUser
+        return if (u != null && u.uid.isNotBlank()) {
+            AuthSessionState.Authenticated(u)
+        } else {
+            AuthSessionState.Loading
+        }
+    }
+
+    trySend(currentSnapshot())
+
+    fun emitFromAuth(auth: FirebaseAuth) {
         val user = auth.currentUser
         if (user != null && user.uid.isNotBlank()) {
             trySend(AuthSessionState.Authenticated(user))
@@ -65,8 +76,24 @@ fun FirebaseAuth.authSessionFlow(): Flow<AuthSessionState> = callbackFlow {
             trySend(AuthSessionState.Unauthenticated)
         }
     }
-    addAuthStateListener(listener)
-    awaitClose { removeAuthStateListener(listener) }
+
+    val authListener = FirebaseAuth.AuthStateListener { auth -> emitFromAuth(auth) }
+    val tokenListener = FirebaseAuth.IdTokenListener { auth -> emitFromAuth(auth) }
+    addAuthStateListener(authListener)
+    addIdTokenListener(tokenListener)
+    awaitClose {
+        removeAuthStateListener(authListener)
+        removeIdTokenListener(tokenListener)
+    }
+}.distinctUntilChangedBy { state ->
+    when (state) {
+        AuthSessionState.Loading -> "loading"
+        AuthSessionState.Unauthenticated -> "unauthenticated"
+        is AuthSessionState.Authenticated -> {
+            val u = state.user
+            "${u.uid}|${u.displayName.orEmpty()}|${u.email.orEmpty()}|${u.photoUrl?.toString().orEmpty()}"
+        }
+    }
 }
 
 fun attemptAutoSignIn(
@@ -123,20 +150,33 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: (String) -> Unit = {}
 ) {
+    val existingUser = Firebase.auth.currentUser
+    if (existingUser != null && existingUser.uid.isNotBlank()) {
+        onAuthSuccess()
+        return
+    }
     val clientId = try {
         context.getString(R.string.default_web_client_id)
     } catch (_: Exception) {
         onAuthError("Falta configuración de Google Sign-In en el proyecto (default_web_client_id).")
         return
     }
+    if (clientId.isBlank()) {
+        onAuthError("default_web_client_id está vacío en google-services.json.")
+        return
+    }
+    val activity = context.findActivity()
+    if (activity == null) {
+        onAuthError("No se pudo abrir el selector de Google desde esta vista. Reinicia la app.")
+        return
+    }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
         .build()
-    val credContext = context.findActivity() ?: context
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(credContext, request).credential
+            val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -148,19 +188,27 @@ fun onGoogleSignInClicked(
             throw e
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled("Cancelaste el inicio de sesión. Toca \"Iniciar sesión con Google\" cuando quieras continuar.")
+            onAuthCancelled(
+                "Se canceló el inicio de sesión. Si cerraste el diálogo, inténtalo de nuevo; si se cerró solo, verifica en Firebase Console que esté registrada la huella SHA-1 del keystore que firma tu APK."
+            )
         } catch (e: NoCredentialException) {
             Log.w(TAG, "No Google credential available: ${e.message}", e)
             onAuthError("No se encontró ninguna cuenta de Google activa en este dispositivo. Añade una cuenta de Google en Ajustes e inténtalo de nuevo.")
         } catch (e: GetCredentialException) {
             val rawMsg = e.message.orEmpty()
-            if (rawMsg.contains("cancel", ignoreCase = true) || rawMsg.contains("dismiss", ignoreCase = true)) {
+            val looksLikeConfigError = rawMsg.contains("28444") ||
+                rawMsg.contains("Developer console", ignoreCase = true) ||
+                rawMsg.contains("client", ignoreCase = true) ||
+                rawMsg.contains("16:")
+            if (!looksLikeConfigError &&
+                (rawMsg.contains("cancel", ignoreCase = true) || rawMsg.contains("dismiss", ignoreCase = true))
+            ) {
                 Log.w(TAG, "Google Sign-In request cancelled by OS/user: $rawMsg", e)
                 onAuthCancelled("Se cerró o canceló la solicitud de inicio de sesión. Toca el botón de Google para intentarlo otra vez.")
             } else {
                 Log.e(TAG, "Credential Manager error (${e.type}): $rawMsg", e)
                 onAuthError(
-                    "No se pudo abrir o validar Google Sign-In. Verifica tu conexión a internet, que Google Play Services esté actualizado y que la huella SHA-1 de la app esté registrada en Firebase."
+                    "No se pudo validar Google Sign-In (${e.type.substringAfterLast('.')}). Verifica conexión, Google Play Services y que la huella SHA-1 del debug.keystore en root del proyecto coincida con google-services.json."
                 )
             }
         } catch (e: FirebaseAuthException) {
@@ -175,7 +223,7 @@ fun onGoogleSignInClicked(
             onAuthError(msg)
         } catch (e: Exception) {
             Log.e(TAG, "Google Sign-In failed", e)
-            onAuthError("Ocurrió un error al iniciar sesión con Google. Intenta nuevamente.")
+            onAuthError("Ocurrió un error al iniciar sesión con Google (${e.localizedMessage ?: "desconocido"}). Intenta nuevamente.")
         }
     }
 }

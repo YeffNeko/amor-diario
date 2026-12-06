@@ -58,7 +58,10 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import java.util.Calendar
 import kotlin.math.abs
 
@@ -100,6 +103,10 @@ class LoveViewModel(
 
     private val _isSigningOut = MutableStateFlow(false)
     private val _isAccountInitialized = MutableStateFlow(false)
+    private val _isInitializingAccount = MutableStateFlow(true)
+    val isInitializingAccount: StateFlow<Boolean> = _isInitializingAccount.asStateFlow()
+    private val _seededUserProfile = MutableStateFlow<UserProfileDoc?>(null)
+    private val initMutex = Mutex()
     private var hasAttemptedAutoRepair = false
 
     private val _heartTrigger = MutableStateFlow(0)
@@ -181,16 +188,25 @@ class LoveViewModel(
             accountReady
     }.distinctUntilChanged()
 
-    val userProfile: StateFlow<UserProfileDoc?> = canObserveFirestore
-        .flatMapLatest { ready ->
-            if (!ready) flowOf(null)
+    val userProfile: StateFlow<UserProfileDoc?> = combine(
+        canObserveFirestore.flatMapLatest { ready ->
+            if (!ready) flowOf<UserProfileDoc?>(null)
             else repository.observeUserProfile(currentUserId)
                 .catch { error ->
                     unwrapFirestoreError("No pudimos cargar tu perfil", error, "perfil (users/$currentUserId)")
                     emit(null)
                 }
+        },
+        _seededUserProfile
+    ) { observed, seeded ->
+        when {
+            observed != null && observed.handle.isNotBlank() -> observed
+            observed != null && seeded != null && seeded.handle.isNotBlank() ->
+                observed.copy(handle = seeded.handle, handleKey = seeded.handleKey)
+            observed != null -> observed
+            else -> seeded
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     val incomingRequests: StateFlow<List<FriendshipRequestDoc>> = canObserveFirestore
         .flatMapLatest { ready ->
@@ -419,7 +435,21 @@ class LoveViewModel(
     fun prepareSignOut() {
         _isSigningOut.value = true
         _isAccountInitialized.value = false
+        _isInitializingAccount.value = false
+        _seededUserProfile.value = null
         _roomErrorMessage.value = null
+    }
+
+    fun ensureInitializedIfNeeded() {
+        viewModelScope.launch {
+            if (auth.currentUser?.uid == currentUserId &&
+                !_isSigningOut.value &&
+                !_isAccountInitialized.value &&
+                !initMutex.isLocked
+            ) {
+                initializeSessionAndRoom(forceRefreshToken = false)
+            }
+        }
     }
 
     fun retryAccountAndRoomSetup() {
@@ -428,28 +458,44 @@ class LoveViewModel(
                 hasAttemptedAutoRepair = false
                 initializeSessionAndRoom(forceRefreshToken = true)
             } else {
+                _isInitializingAccount.value = false
                 _roomErrorMessage.value = "Falta iniciar sesión con Google para abrir tu sala de pareja."
             }
         }
     }
 
     private suspend fun initializeSessionAndRoom(forceRefreshToken: Boolean = false) {
-        _roomErrorMessage.value = null
-        val initResult = repository.ensureUserInitialized(forceRefreshToken = forceRefreshToken)
-        if (initResult.isSuccess) {
-            _isAccountInitialized.value = true
+        initMutex.withLock {
+            _isInitializingAccount.value = true
             _roomErrorMessage.value = null
-            syncFcmTokenSafely()
-        } else {
-            _isAccountInitialized.value = false
-            val err = initResult.exceptionOrNull()
-            val friendly = if (err != null) {
-                formatFirestoreErrorForUser(err, "No se pudo preparar tu sala de pareja en la nube.")
-            } else {
-                "No se pudo inicializar tu cuenta en la nube."
+            try {
+                val initResult = withTimeout(15_000L) {
+                    repository.ensureUserInitialized(forceRefreshToken = forceRefreshToken)
+                }
+                if (initResult.isSuccess) {
+                    _seededUserProfile.value = initResult.getOrNull()
+                    _isAccountInitialized.value = true
+                    _roomErrorMessage.value = null
+                    syncFcmTokenSafely()
+                } else {
+                    _isAccountInitialized.value = false
+                    val err = initResult.exceptionOrNull()
+                    val friendly = if (err != null) {
+                        formatFirestoreErrorForUser(err, "No se pudo preparar tu sala de pareja en la nube.")
+                    } else {
+                        "No se pudo inicializar tu cuenta en la nube."
+                    }
+                    _roomErrorMessage.value = friendly
+                    _statusBanner.value = friendly
+                }
+            } catch (_: TimeoutCancellationException) {
+                _isAccountInitialized.value = false
+                val msg = "La conexión con Firebase tardó demasiado al cargar tu perfil. Toca Reintentar."
+                _roomErrorMessage.value = msg
+                _statusBanner.value = msg
+            } finally {
+                _isInitializingAccount.value = false
             }
-            _roomErrorMessage.value = friendly
-            _statusBanner.value = friendly
         }
     }
 
@@ -1197,8 +1243,13 @@ class LoveViewModel(
         val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
             ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
             ?: return
+        val resolvedPhotoUrl = if (avatarBase64 == null && photoUrl.isNullOrBlank()) {
+            auth.currentUser?.photoUrl?.toString()?.take(500)?.ifBlank { null }
+        } else {
+            photoUrl?.take(500)?.ifBlank { null }
+        }
         viewModelScope.launch {
-            val result = repository.updateMyAvatar(coupleId, avatarBase64, photoUrl)
+            val result = repository.updateMyAvatar(coupleId, avatarBase64, resolvedPhotoUrl)
             if (result.isSuccess) {
                 triggerHearts()
                 _statusBanner.value = if (avatarBase64 != null) {

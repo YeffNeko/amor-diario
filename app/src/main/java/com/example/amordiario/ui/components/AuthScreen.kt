@@ -46,11 +46,13 @@ import androidx.credentials.CredentialManager
 import com.example.amordiario.R
 import com.example.amordiario.auth.attemptAutoSignIn
 import com.example.amordiario.auth.onGoogleSignInClicked
+import com.example.amordiario.data.AmorThemePreset
 import kotlinx.coroutines.Job
 
 @Composable
 fun AuthScreen(
-    isDark: Boolean,
+    themePreset: AmorThemePreset = AmorThemePreset.ROSE_CLASSIC,
+    isDark: Boolean = themePreset.isDark,
     onAuthSuccess: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -81,7 +83,7 @@ fun AuthScreen(
         }
     }
 
-    RomanticBackground(isDark = isDark, modifier = modifier) {
+    RomanticBackground(themePreset = themePreset, isDark = isDark, modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxSize()

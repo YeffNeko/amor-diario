@@ -11,20 +11,7 @@ class WearSyncListenerService : WearableListenerService() {
         dataEvents.forEach { event ->
             if (event.type == DataEvent.TYPE_CHANGED && event.dataItem.uri.path == "/amor_summary") {
                 val map = DataMapItem.fromDataItem(event.dataItem).dataMap
-                WearStateStore.save(
-                    context = applicationContext,
-                    snapshot = WearCoupleSnapshot(
-                        coupleTitle = map.getString("coupleTitle", "Amor Diario"),
-                        daysTogether = map.getLong("daysTogether", 1L),
-                        daysToReunion = map.getLong("daysToReunion", 0L),
-                        partnerMood = map.getString("partnerMood", "💌 Conectados"),
-                        myMood = map.getString("myMood", "🥰 Feliz"),
-                        quickNote = map.getString("quickNote", "Pensando en ti 💖"),
-                        petSummary = map.getString("petSummary", "🐾 Mascota"),
-                        themeKey = map.getString("themeKey", "rose_classic"),
-                        updatedAtMillis = map.getLong("updatedAt", System.currentTimeMillis())
-                    )
-                )
+                WearStateStore.applyDataMap(applicationContext, map)
             }
         }
     }

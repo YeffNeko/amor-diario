@@ -47,7 +47,8 @@ enum class AmorThemePreset(
     BEACH_SUNSET("beach_sunset", "Playa Tropical", "🏖️", "Arena cálida y mar turquesa", false, ThemeCategory.SCENIC),
     AURORA_BOREALIS("aurora_borealis", "Aurora Boreal", "🏔️", "Noche ártica con luces esmeralda", true, ThemeCategory.SCENIC),
     CHERRY_GARDEN("cherry_garden", "Jardín Sakura", "🌸", "Pétalos de cerezo y cielo claro", false, ThemeCategory.SCENIC),
-    MOUNTAIN_CABIN("mountain_cabin", "Cabaña Nocturna", "🪵", "Bosque nocturno y luz de fogata", true, ThemeCategory.SCENIC);
+    MOUNTAIN_CABIN("mountain_cabin", "Cabaña Nocturna", "🪵", "Bosque nocturno y luz de fogata", true, ThemeCategory.SCENIC),
+    LIQUID_GLASS("liquid_glass", "Liquid Glass", "💧", "Cristal líquido translúcido y reflejos iris", false, ThemeCategory.SCENIC);
 
     companion object {
         fun fromKey(raw: String?): AmorThemePreset? =

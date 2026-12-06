@@ -151,8 +151,8 @@ fun PrivacyAndTermsDialog(
                         2. Cuenta y Responsabilidad
                         El acceso requiere iniciar sesión con una cuenta válida de Google. Cada usuario es responsable del código de pareja que comparte y del contenido que publica en su sala privada.
 
-                        3. Funciones de Inteligencia Artificial (Cupido AI)
-                        Las sugerencias románticas generadas por Cupido AI son de carácter recreativo y creativo mediante Firebase AI Logic.
+                        3. Funciones de Inteligencia Artificial (Varka)
+                        Las sugerencias románticas generadas por Varka son de carácter recreativo y creativo mediante Firebase AI Logic.
 
                         4. Contacto
                         Para dudas o soporte directo, contacta al creador en Discord: $CREATOR_DISCORD_HANDLE.

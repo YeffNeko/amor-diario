@@ -2,6 +2,8 @@ package com.example.amordiario.wear
 
 import android.content.Context
 import android.util.Log
+import com.google.android.gms.wearable.DataMap
+import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,7 +18,10 @@ data class WearCoupleSnapshot(
     val quickNote: String = "Abre Amor Diario en tu teléfono para sincronizar",
     val petSummary: String = "🐾 Mascota de pareja",
     val themeKey: String = "rose_classic",
-    val updatedAtMillis: Long = 0L
+    val updatedAtMillis: Long = 0L,
+    val whisperTitle: String = "",
+    val whisperAudioBase64: String = "",
+    val whisperDurationSec: Long = 0L
 )
 
 object WearStateStore {
@@ -30,6 +35,9 @@ object WearStateStore {
     private const val KEY_PET_SUMMARY = "pet_summary"
     private const val KEY_THEME_KEY = "theme_key"
     private const val KEY_UPDATED_AT = "updated_at"
+    private const val KEY_WHISPER_TITLE = "whisper_title"
+    private const val KEY_WHISPER_AUDIO = "whisper_audio"
+    private const val KEY_WHISPER_DUR = "whisper_dur"
 
     private val _snapshot = MutableStateFlow(WearCoupleSnapshot())
     val snapshot = _snapshot.asStateFlow()
@@ -45,7 +53,10 @@ object WearStateStore {
             quickNote = prefs.getString(KEY_QUICK_NOTE, "Sincroniza desde tu teléfono 📱") ?: "Sincroniza desde tu teléfono 📱",
             petSummary = prefs.getString(KEY_PET_SUMMARY, "🐾 Mascota de pareja") ?: "🐾 Mascota de pareja",
             themeKey = prefs.getString(KEY_THEME_KEY, "rose_classic") ?: "rose_classic",
-            updatedAtMillis = prefs.getLong(KEY_UPDATED_AT, 0L)
+            updatedAtMillis = prefs.getLong(KEY_UPDATED_AT, 0L),
+            whisperTitle = prefs.getString(KEY_WHISPER_TITLE, "") ?: "",
+            whisperAudioBase64 = prefs.getString(KEY_WHISPER_AUDIO, "") ?: "",
+            whisperDurationSec = prefs.getLong(KEY_WHISPER_DUR, 0L)
         )
     }
 
@@ -61,8 +72,55 @@ object WearStateStore {
             .putString(KEY_PET_SUMMARY, snapshot.petSummary)
             .putString(KEY_THEME_KEY, snapshot.themeKey)
             .putLong(KEY_UPDATED_AT, snapshot.updatedAtMillis)
+            .putString(KEY_WHISPER_TITLE, snapshot.whisperTitle)
+            .putString(KEY_WHISPER_AUDIO, snapshot.whisperAudioBase64)
+            .putLong(KEY_WHISPER_DUR, snapshot.whisperDurationSec)
             .apply()
         _snapshot.value = snapshot
+    }
+
+    fun applyDataMap(context: Context, map: DataMap) {
+        save(
+            context = context.applicationContext,
+            snapshot = WearCoupleSnapshot(
+                coupleTitle = map.getString("coupleTitle", "Amor Diario"),
+                daysTogether = map.getLong("daysTogether", 1L),
+                daysToReunion = map.getLong("daysToReunion", 0L),
+                partnerMood = map.getString("partnerMood", "💌 Conectados"),
+                myMood = map.getString("myMood", "🥰 Feliz"),
+                quickNote = map.getString("quickNote", "Pensando en ti 💖"),
+                petSummary = map.getString("petSummary", "🐾 Mascota"),
+                themeKey = map.getString("themeKey", "rose_classic"),
+                updatedAtMillis = map.getLong("updatedAt", System.currentTimeMillis()),
+                whisperTitle = map.getString("whisperTitle", ""),
+                whisperAudioBase64 = map.getString("whisperAudioBase64", ""),
+                whisperDurationSec = map.getLong("whisperDurationSec", 0L)
+            )
+        )
+    }
+
+    fun syncFromDataLayer(context: Context) {
+        try {
+            val appCtx = context.applicationContext
+            Wearable.getDataClient(appCtx).dataItems
+                .addOnSuccessListener { buffer ->
+                    try {
+                        for (item in buffer) {
+                            if (item.uri.path == "/amor_summary") {
+                                val dataMap = DataMapItem.fromDataItem(item).dataMap
+                                applyDataMap(appCtx, dataMap)
+                            }
+                        }
+                    } finally {
+                        buffer.release()
+                    }
+                }
+                .addOnFailureListener { err ->
+                    Log.d("WearStateStore", "syncFromDataLayer failed: ${err.message}")
+                }
+        } catch (e: Throwable) {
+            Log.d("WearStateStore", "Wearable DataClient unavailable: ${e.message}")
+        }
     }
 
     fun updateLocalMyMood(context: Context, moodText: String) {

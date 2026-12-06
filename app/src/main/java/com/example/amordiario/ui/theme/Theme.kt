@@ -414,6 +414,29 @@ private val MountainCabinColorScheme = darkColorScheme(
     outline = Color(0xFF8F7D6E)
 )
 
+// Liquid Glass (Translucent Crystal Aqua & Iridescent Prism)
+private val LiquidGlassColorScheme = lightColorScheme(
+    primary = Color(0xFF0277BD),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFCDEEFF),
+    onPrimaryContainer = Color(0xFF002742),
+    secondary = Color(0xFF5667E6),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFE1E5FF),
+    onSecondaryContainer = Color(0xFF101B63),
+    tertiary = Color(0xFF9C4DCC),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFF3DBFF),
+    onTertiaryContainer = Color(0xFF340054),
+    background = Color(0xFFEDF6FD),
+    onBackground = Color(0xFF0B1E30),
+    surface = Color(0xFFF3FAFF),
+    onSurface = Color(0xFF0B1E30),
+    surfaceVariant = Color(0xFFD8ECFA),
+    onSurfaceVariant = Color(0xFF324C63),
+    outline = Color(0xFF6B8DAA)
+)
+
 fun colorSchemeForPreset(preset: AmorThemePreset): ColorScheme = when (preset) {
     AmorThemePreset.ROSE_CLASSIC -> RoseLightColorScheme
     AmorThemePreset.STARRY_NIGHT -> StarryDarkColorScheme
@@ -433,6 +456,7 @@ fun colorSchemeForPreset(preset: AmorThemePreset): ColorScheme = when (preset) {
     AmorThemePreset.AURORA_BOREALIS -> AuroraBorealisColorScheme
     AmorThemePreset.CHERRY_GARDEN -> CherryGardenColorScheme
     AmorThemePreset.MOUNTAIN_CABIN -> MountainCabinColorScheme
+    AmorThemePreset.LIQUID_GLASS -> LiquidGlassColorScheme
 }
 
 val AmorDiarioShapes = Shapes(

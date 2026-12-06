@@ -18,7 +18,10 @@ data class WearSummaryPayload(
     val myMood: String,
     val quickNote: String,
     val petSummary: String,
-    val themeKey: String
+    val themeKey: String,
+    val whisperTitle: String = "",
+    val whisperAudioBase64: String = "",
+    val whisperDurationSec: Long = 0L
 )
 
 data class WearIncomingAction(
@@ -30,6 +33,8 @@ data class WearIncomingAction(
 object WearActionBus {
     private val _actions = MutableSharedFlow<WearIncomingAction>(extraBufferCapacity = 16)
     val actions = _actions.asSharedFlow()
+
+    fun hasSubscribers(): Boolean = _actions.subscriptionCount.value > 0
 
     fun emit(action: WearIncomingAction) {
         _actions.tryEmit(action)
@@ -52,6 +57,9 @@ object PhoneWearSyncManager {
                 dataMap.putString("quickNote", payload.quickNote)
                 dataMap.putString("petSummary", payload.petSummary)
                 dataMap.putString("themeKey", payload.themeKey)
+                dataMap.putString("whisperTitle", payload.whisperTitle)
+                dataMap.putString("whisperAudioBase64", payload.whisperAudioBase64)
+                dataMap.putLong("whisperDurationSec", payload.whisperDurationSec)
                 dataMap.putLong("updatedAt", System.currentTimeMillis())
             }.asPutDataRequest().setUrgent()
 

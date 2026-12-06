@@ -549,4 +549,18 @@ test("Pet clothing store, voice whispers, capsules, home_date, and blindQuestion
       updatedAt: new Date(Date.now() - 10),
     })
   );
+
+  // Reading a non-existent member doc by an outsider fails cleanly without rule evaluation errors
+  await assertFails(
+    eveDb.collection("couples").doc(coupleId).collection("members").doc("missing_member_uid").get()
+  );
+
+  // Updating own blindQuestion without mutating memberUids succeeds
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).collection("blindQuestions").doc(qAliceId).update({
+      answerText: "Nuestro café de lluvia y un abrazo",
+      authorName: "Alice",
+      updatedAt: new Date(Date.now() - 5),
+    })
+  );
 });

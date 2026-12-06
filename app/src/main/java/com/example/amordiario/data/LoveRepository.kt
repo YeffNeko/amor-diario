@@ -11,6 +11,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 class LoveRepository(
@@ -73,18 +75,28 @@ class LoveRepository(
             require(uid.isNotBlank()) { "Sesión inválida. Inicia sesión con Google nuevamente." }
 
             try {
-                user.getIdToken(forceRefreshToken).await()
+                withTimeoutOrNull(4_000L) {
+                    if (forceRefreshToken || user.displayName.isNullOrBlank()) {
+                        user.reload().await()
+                    }
+                    user.getIdToken(forceRefreshToken).await()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "getIdToken($forceRefreshToken) warning: ${e.message}")
+                Log.w(TAG, "Auth metadata/token sync warning: ${e.message}")
             }
 
+            val refreshedUser = auth.currentUser ?: user
             val userRef = db.collection("users").document(uid)
             path = userRef.path
             currentOp = OperationType.GET
             val snap = userRef.get().await()
-            val displayName = user.displayName?.trim()?.take(40)?.ifBlank { "Tú" } ?: "Tú"
+            val emailPrefix = refreshedUser.email?.substringBefore('@')?.trim()?.take(40)
+            val displayName = refreshedUser.displayName?.trim()?.take(40)
+                ?.ifBlank { emailPrefix ?: "Tú" }
+                ?: emailPrefix?.ifBlank { "Tú" }
+                ?: "Tú"
 
             if (snap.exists()) {
                 val existing = try {
@@ -100,24 +112,40 @@ class LoveRepository(
                 val (handleDisplay, handleKey) = ensureUserHandleRegistered(
                     uid = uid,
                     preferredHandle = existing?.handle,
-                    displayName = existing?.boyfriendName?.ifBlank { displayName } ?: displayName
+                    displayName = existing?.boyfriendName?.takeIf { it.isNotBlank() && it != "Tú" } ?: displayName
                 )
 
                 var activeProfile = existing
-                if (activeProfile != null && (activeProfile.handle != handleDisplay || activeProfile.handleKey != handleKey)) {
+                val needsNameSync = activeProfile != null &&
+                    (activeProfile.boyfriendName.isBlank() || activeProfile.boyfriendName == "Tú") &&
+                    displayName != "Tú"
+                if (activeProfile != null && (activeProfile.handle != handleDisplay || activeProfile.handleKey != handleKey || needsNameSync)) {
+                    val resolvedBoyfriendName = if (needsNameSync) displayName else activeProfile.boyfriendName
+                    val handleUpdates = mapOf(
+                        "handle" to handleDisplay,
+                        "handleKey" to handleKey,
+                        "boyfriendName" to resolvedBoyfriendName,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                     try {
-                        userRef.update(
-                            mapOf(
-                                "handle" to handleDisplay,
-                                "handleKey" to handleKey,
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                        ).await()
-                        activeProfile = activeProfile.copy(handle = handleDisplay, handleKey = handleKey)
+                        userRef.update(handleUpdates).await()
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        Log.w(TAG, "userRef.update(handle) failed, trying merge: ${e.message}")
+                        try {
+                            userRef.set(handleUpdates, SetOptions.merge()).await()
+                        } catch (e2: CancellationException) {
+                            throw e2
+                        } catch (e2: Exception) {
+                            Log.w(TAG, "userRef.set(merge, handle) failed: ${e2.message}")
+                        }
                     }
+                    activeProfile = activeProfile.copy(
+                        handle = handleDisplay,
+                        handleKey = handleKey,
+                        boyfriendName = resolvedBoyfriendName
+                    )
                 }
 
                 // Check if any outgoing request was accepted while offline
@@ -129,7 +157,12 @@ class LoveRepository(
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     )
                     if (refreshedSnap != null) {
-                        return Result.success(refreshedSnap)
+                        return Result.success(
+                            refreshedSnap.copy(
+                                handle = refreshedSnap.handle.ifBlank { handleDisplay },
+                                handleKey = refreshedSnap.handleKey.ifBlank { handleKey }
+                            )
+                        )
                     }
                 }
 
@@ -140,7 +173,12 @@ class LoveRepository(
                         displayName = activeProfile.boyfriendName.ifBlank { displayName }
                     )
                     if (roomAccessible) {
-                        return Result.success(activeProfile)
+                        return Result.success(
+                            activeProfile.copy(
+                                handle = activeProfile.handle.ifBlank { handleDisplay },
+                                handleKey = activeProfile.handleKey.ifBlank { handleKey }
+                            )
+                        )
                     }
                     Log.w(TAG, "coupleId=${activeProfile.coupleId} inaccessible for uid=$uid; repairing with fresh personal room.")
                 }
@@ -186,7 +224,12 @@ class LoveRepository(
                 val refreshed = userRef.get().await().toObject(
                     UserProfileDoc::class.java,
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                ) ?: UserProfileDoc(
+                )?.let {
+                    it.copy(
+                        handle = it.handle.ifBlank { handleDisplay },
+                        handleKey = it.handleKey.ifBlank { handleKey }
+                    )
+                } ?: UserProfileDoc(
                     id = uid,
                     userId = uid,
                     myLoveId = validRoomId,
@@ -220,7 +263,12 @@ class LoveRepository(
             val fresh = userRef.get().await().toObject(
                 UserProfileDoc::class.java,
                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-            ) ?: UserProfileDoc(
+            )?.let {
+                it.copy(
+                    handle = it.handle.ifBlank { handleDisplay },
+                    handleKey = it.handleKey.ifBlank { handleKey }
+                )
+            } ?: UserProfileDoc(
                 id = uid,
                 userId = uid,
                 myLoveId = validRoomId,
@@ -266,8 +314,10 @@ class LoveRepository(
         preferredHandle: String?,
         displayName: String
     ): Pair<String, String> {
+        val formattedPreferred = preferredHandle?.takeIf { it.isNotBlank() }?.let { HandleHelper.formatHandleDisplay(it) }
+        val preferredKey = formattedPreferred?.let { HandleHelper.normalizeHandleKey(it) }?.takeIf { it.length >= 3 }
         val candidates = buildList {
-            if (!preferredHandle.isNullOrBlank()) add(HandleHelper.formatHandleDisplay(preferredHandle))
+            if (formattedPreferred != null) add(formattedPreferred)
             add(HandleHelper.buildDefaultHandleCandidate(displayName, uid, 0))
             add(HandleHelper.buildDefaultHandleCandidate(displayName, uid, 1))
             add(HandleHelper.buildDefaultHandleCandidate(displayName, uid, 2))
@@ -284,6 +334,9 @@ class LoveRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                if (formattedPreferred != null && preferredKey != null && key == preferredKey) {
+                    return formattedPreferred to preferredKey
+                }
                 continue
             }
             if (snap.exists()) {
@@ -313,9 +366,11 @@ class LoveRepository(
                 }
             }
         }
-        val emergencyKey = "u_${uid.lowercase().filter { it.isLetterOrDigit() }.take(10)}"
-        val emergencyDisplay = "@${emergencyKey}"
-        return emergencyDisplay to emergencyKey
+        if (formattedPreferred != null && preferredKey != null) {
+            return formattedPreferred to preferredKey
+        }
+        val fallbackHandle = HandleHelper.buildDefaultHandleCandidate(displayName, uid, 0)
+        return fallbackHandle to HandleHelper.normalizeHandleKey(fallbackHandle)
     }
 
     private suspend fun findFirstAcceptedOutgoingRequest(uid: String): FriendshipRequestDoc? {
@@ -1569,7 +1624,7 @@ class LoveRepository(
         val docId = "${cleanDay}_${cleanQId}_$uid"
         val path = "couples/$coupleId/blindQuestions/$docId"
         return try {
-            val cleanAnswer = answerText.trim().take(1200)
+            val cleanAnswer = answerText.trim().take(1000)
             require(cleanAnswer.isNotBlank()) { "Escribe tu respuesta antes de guardarla." }
             val ref = db.collection("couples").document(coupleId)
                 .collection("blindQuestions").document(docId)
@@ -1579,7 +1634,6 @@ class LoveRepository(
                     mapOf(
                         "answerText" to cleanAnswer,
                         "authorName" to authorName.trim().take(60).ifBlank { "Tú" },
-                        "memberUids" to memberUids.ifEmpty { listOf(uid) }.take(2),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -1592,7 +1646,7 @@ class LoveRepository(
                         "memberUids" to memberUids.ifEmpty { listOf(uid) }.take(2),
                         "dayKey" to cleanDay,
                         "questionId" to cleanQId,
-                        "questionText" to questionText.trim().take(400),
+                        "questionText" to questionText.trim().take(300),
                         "answerText" to cleanAnswer,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -1771,6 +1825,81 @@ class LoveRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(FirestoreOperationException(OperationType.DELETE, path, e))
+        }
+    }
+
+    suspend fun handleWearQuickActionInBackground(
+        type: String,
+        emojiOrValue: String,
+        label: String
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("Sin sesión"))
+        return try {
+            val userSnap = db.collection("users").document(uid).get().await()
+            val coupleId = userSnap.getString("coupleId").orEmpty().trim()
+            if (coupleId.isBlank()) {
+                return Result.failure(IllegalStateException("Sin sala vinculada"))
+            }
+            val roomSnap = db.collection("couples").document(coupleId).get().await()
+            if (!roomSnap.exists()) {
+                return Result.failure(IllegalStateException("Sala no encontrada"))
+            }
+            val memberUids = (roomSnap.get("memberUids") as? List<*>)
+                ?.mapNotNull { it as? String }
+                ?.take(2)
+                .orEmpty()
+                .ifEmpty { listOf(uid) }
+            val displayName = userSnap.getString("boyfriendName")
+                ?.trim()?.take(60)?.ifBlank { null }
+                ?: auth.currentUser?.displayName?.trim()?.take(60)?.ifBlank { null }
+                ?: "Tú"
+
+            when (type) {
+                "mood" -> {
+                    val memberRef = db.collection("couples").document(coupleId)
+                        .collection("members").document(uid)
+                    if (memberRef.get().await().exists()) {
+                        memberRef.update(
+                            mapOf(
+                                "moodEmoji" to emojiOrValue.take(16),
+                                "moodLabel" to label.take(40),
+                                "moodNote" to "Enviado desde mi reloj ⌚",
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                    }
+                    Result.success(Unit)
+                }
+                "hug" -> {
+                    val targetUid = memberUids.firstOrNull { it != uid } ?: uid
+                    sendVirtualHug(coupleId, targetUid)
+                    sendChatMessage(
+                        coupleId = coupleId,
+                        memberUids = memberUids,
+                        senderName = displayName,
+                        messageText = "¡Te mandé un abrazo gigante desde mi reloj! 🫂💞",
+                        stickerEmoji = "🫂",
+                        msgType = "hug"
+                    )
+                }
+                "note" -> {
+                    sendChatMessage(
+                        coupleId = coupleId,
+                        memberUids = memberUids,
+                        senderName = displayName,
+                        messageText = "⌚ Notita desde el reloj: $label",
+                        stickerEmoji = emojiOrValue.take(32),
+                        msgType = "text"
+                    )
+                }
+                else -> Result.success(Unit)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Wear background sync failed: ${e.message}")
+            Result.failure(e)
         }
     }
 }

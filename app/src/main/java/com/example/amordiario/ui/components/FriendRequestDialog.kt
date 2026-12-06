@@ -70,7 +70,10 @@ fun FriendRequestDialog(
     onSendRequest: (UserHandleDoc, relationshipMode: String) -> Unit,
     onRespondRequest: (FriendshipRequestDoc, accept: Boolean, mode: String) -> Unit,
     onCancelOutgoingRequest: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    isAccountLoading: Boolean = false,
+    accountErrorMessage: String? = null,
+    onRetryAccountSetup: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var query by remember(initialSearchHandle) { mutableStateOf(initialSearchHandle) }
@@ -151,20 +154,44 @@ fun FriendRequestDialog(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            val needsRetry = myHandle.isBlank() && (!accountErrorMessage.isNullOrBlank() || !isAccountLoading)
+                            val handleLabel = when {
+                                myHandle.isNotBlank() -> myHandle
+                                isAccountLoading -> "@Sincronizando..."
+                                else -> "No disponible (reintentar)"
+                            }
                             Text(
-                                text = myHandle.ifBlank { "@Generando..." },
+                                text = handleLabel,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.primary
+                                color = if (needsRetry) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
                             )
                             Text(
-                                text = if (memberCount >= 2) "Vinculado con $partnerDisplayName 💞" else "Compártelo para recibir una solicitud",
+                                text = when {
+                                    needsRetry -> accountErrorMessage?.ifBlank { "No se pudo cargar tu @ID." }
+                                        ?: "No se pudo cargar tu @ID."
+                                    memberCount >= 2 -> "Vinculado con $partnerDisplayName 💞"
+                                    else -> "Compártelo para recibir una solicitud"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (needsRetry) {
+                                TextButton(
+                                    onClick = onRetryAccountSetup,
+                                    modifier = Modifier.testTag("dialog_retry_handle_button")
+                                ) {
+                                    Text("Reintentar carga de @ID")
+                                }
+                            }
                         }
                         Row {
                             IconButton(
+                                enabled = myHandle.isNotBlank(),
                                 onClick = {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     cm.setPrimaryClip(ClipData.newPlainText("AmorHandle", myHandle))
@@ -175,6 +202,7 @@ fun FriendRequestDialog(
                                 Icon(Icons.Default.ContentCopy, contentDescription = "Copiar mi ID")
                             }
                             IconButton(
+                                enabled = myHandle.isNotBlank(),
                                 onClick = { shareInviteLink() },
                                 modifier = Modifier.testTag("share_invite_link_button")
                             ) {

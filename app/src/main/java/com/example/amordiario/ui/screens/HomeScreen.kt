@@ -111,6 +111,8 @@ fun HomeScreen(
     latestNoteIt: CoupleMemoryDoc?,
     themePreset: AmorThemePreset,
     isWideLayout: Boolean = false,
+    isAccountLoading: Boolean = false,
+    accountErrorMessage: String? = null,
     onOpenFriendRequests: () -> Unit,
     onToggleRelationshipMode: (String) -> Unit,
     onOpenCupidoAi: () -> Unit,
@@ -137,7 +139,12 @@ fun HomeScreen(
     val myName = profile?.boyfriendName ?: "Tú"
     val partnerName = profile?.girlfriendNickname?.ifBlank { profile.girlfriendName } ?: "Mi Amor"
     val partnerDisplay = profile?.girlfriendName ?: "Mi Amor"
-    val myHandle = profile?.handle?.ifBlank { "@Amor26" } ?: "@Amor26"
+    val myHandle = when {
+        !profile?.handle.isNullOrBlank() -> profile!!.handle
+        !accountErrorMessage.isNullOrBlank() -> "@Reintentar"
+        isAccountLoading -> "@Sincronizando..."
+        else -> "@SinID"
+    }
 
     val memberCount = coupleRoom?.memberUids?.size ?: 1
     val isNearbyMode = coupleRoom?.relationshipMode == "nearby"

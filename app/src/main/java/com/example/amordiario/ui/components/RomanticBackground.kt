@@ -18,7 +18,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.amordiario.data.AmorThemePreset
+import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
@@ -54,6 +56,7 @@ fun RomanticBackground(
         AmorThemePreset.AURORA_BOREALIS -> Triple(Color(0xFF05131F), Color(0xFF0B2536), Color(0xFF081421))
         AmorThemePreset.CHERRY_GARDEN -> Triple(Color(0xFFFFEDF4), Color(0xFFFCE5EE), Color(0xFFFFF9FB))
         AmorThemePreset.MOUNTAIN_CABIN -> Triple(Color(0xFF120F0D), Color(0xFF241B15), Color(0xFF14110F))
+        AmorThemePreset.LIQUID_GLASS -> Triple(Color(0xFFD9F1FF), Color(0xFFECF4FF), Color(0xFFF6FBFF))
     }
 
     val topColor by animateColorAsState(targetValue = targetTop, animationSpec = tween(700), label = "bg_top")
@@ -79,6 +82,7 @@ fun RomanticBackground(
         AmorThemePreset.AURORA_BOREALIS -> Color(0xFF2EE59D).copy(alpha = 0.18f)
         AmorThemePreset.CHERRY_GARDEN -> Color(0xFFFF80AB).copy(alpha = 0.16f)
         AmorThemePreset.MOUNTAIN_CABIN -> Color(0xFFFF8F3F).copy(alpha = 0.15f)
+        AmorThemePreset.LIQUID_GLASS -> Color(0xFF38BDF8).copy(alpha = 0.22f)
     }
 
     val orbColorSecondary = when (resolvedPreset) {
@@ -100,6 +104,7 @@ fun RomanticBackground(
         AmorThemePreset.AURORA_BOREALIS -> Color(0xFF9C7CFF).copy(alpha = 0.16f)
         AmorThemePreset.CHERRY_GARDEN -> Color(0xFF81C784).copy(alpha = 0.14f)
         AmorThemePreset.MOUNTAIN_CABIN -> Color(0xFF66BB8A).copy(alpha = 0.12f)
+        AmorThemePreset.LIQUID_GLASS -> Color(0xFFA78BFA).copy(alpha = 0.18f)
     }
 
     val drift: Float = if (animationsEnabled) {
@@ -174,6 +179,44 @@ fun RomanticBackground(
                             color = Color(0xFFFF85B3).copy(alpha = 0.25f),
                             topLeft = Offset(px, py),
                             size = Size(12f, 7f)
+                        )
+                    }
+                }
+                AmorThemePreset.LIQUID_GLASS -> {
+                    // Soft diagonal refraction sheen bands
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.36f),
+                        start = Offset(w * 0.1f + sin(drift) * 18f, -40f),
+                        end = Offset(w * 0.72f + sin(drift) * 18f, h * 0.55f),
+                        strokeWidth = w * 0.12f
+                    )
+                    drawLine(
+                        color = Color(0xFFE0F2FE).copy(alpha = 0.28f),
+                        start = Offset(w * 0.35f - cos(drift) * 16f, h * 0.42f),
+                        end = Offset(w * 1.05f - cos(drift) * 16f, h + 40f),
+                        strokeWidth = w * 0.10f
+                    )
+                    // Frosted translucent liquid glass droplets with specular rim
+                    for (i in 0..8) {
+                        val gx = ((i * 67 + 15) % 90 + 5) / 100f * w + sin(drift + i * 0.9f) * 16f
+                        val gy = ((i * 59 + 12) % 88 + 6) / 100f * h + cos(drift + i * 0.7f) * 14f
+                        val radius = 26f + (i % 4) * 16f
+                        val tint = when (i % 3) {
+                            0 -> Color(0xFF7DD3FC).copy(alpha = 0.18f)
+                            1 -> Color(0xFFC4B5FD).copy(alpha = 0.16f)
+                            else -> Color.White.copy(alpha = 0.30f)
+                        }
+                        drawCircle(color = tint, radius = radius, center = Offset(gx, gy))
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.58f),
+                            radius = radius,
+                            center = Offset(gx, gy),
+                            style = Stroke(width = 2.2f)
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.72f),
+                            radius = radius * 0.22f,
+                            center = Offset(gx - radius * 0.34f, gy - radius * 0.34f)
                         )
                     }
                 }

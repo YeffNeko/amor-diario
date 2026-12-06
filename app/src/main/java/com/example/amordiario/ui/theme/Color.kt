@@ -117,4 +117,5 @@ fun themePreviewSwatchColor(preset: AmorThemePreset): Color = when (preset) {
     AmorThemePreset.AURORA_BOREALIS -> Color(0xFF2EE59D)
     AmorThemePreset.CHERRY_GARDEN -> Color(0xFFEC407A)
     AmorThemePreset.MOUNTAIN_CABIN -> Color(0xFFE07A38)
+    AmorThemePreset.LIQUID_GLASS -> Color(0xFF38BDF8)
 }

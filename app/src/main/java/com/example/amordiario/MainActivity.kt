@@ -67,6 +67,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -116,6 +119,8 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
@@ -124,7 +129,7 @@ private enum class NavDestination(val label: String, val icon: ImageVector) {
     DISTANCE("Mapa", Icons.Default.Explore),
     CHAT("Chat", Icons.Default.ChatBubble),
     GAMES("Juegos", Icons.Default.SportsEsports),
-    OUR_LOVE("Nosotros", Icons.Default.Favorite),
+    OUR_LOVE("Pareja", Icons.Default.Favorite),
     SETTINGS("Ajustes", Icons.Default.Settings)
 }
 
@@ -148,8 +153,17 @@ class MainActivity : ComponentActivity() {
             val themePreset by preferences.themePresetFlow.collectAsStateWithLifecycle(
                 initialValue = AmorThemePreset.ROSE_CLASSIC
             )
-            val authSession by Firebase.auth.authSessionFlow()
-                .collectAsStateWithLifecycle(initialValue = AuthSessionState.Loading)
+            val authSessionFlow = remember { Firebase.auth.authSessionFlow() }
+            val initialAuthSession = remember {
+                val cachedUser = Firebase.auth.currentUser
+                if (cachedUser != null && cachedUser.uid.isNotBlank()) {
+                    AuthSessionState.Authenticated(cachedUser)
+                } else {
+                    AuthSessionState.Loading
+                }
+            }
+            val authSession by authSessionFlow
+                .collectAsStateWithLifecycle(initialValue = initialAuthSession)
 
             val pendingInvite by inviteHandleState
             val openRequests by openRequestsTrigger
@@ -177,6 +191,7 @@ class MainActivity : ComponentActivity() {
 
                     AuthSessionState.Unauthenticated -> {
                         AuthScreen(
+                            themePreset = themePreset,
                             isDark = themePreset.isDark,
                             onAuthSuccess = { /* AuthStateListener emits Authenticated automatically */ }
                         )
@@ -275,9 +290,18 @@ private fun AuthenticatedAmorApp(
     val myWeather by viewModel.myWeather.collectAsStateWithLifecycle()
     val partnerWeather by viewModel.partnerWeather.collectAsStateWithLifecycle()
     val weatherLoading by viewModel.weatherLoading.collectAsStateWithLifecycle()
+    val bgAnimationsEnabled by viewModel.bgAnimationsEnabled.collectAsStateWithLifecycle()
+    val isInitializingAccount by viewModel.isInitializingAccount.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val roomErrorMessage by viewModel.roomErrorMessage.collectAsStateWithLifecycle()
     val heartTrigger by viewModel.heartTrigger.collectAsStateWithLifecycle()
+
+    val selfStatus = remember(coupleMembers, user.uid) {
+        coupleMembers.firstOrNull { it.userId == user.uid }
+    }
+    val partnerStatus = remember(coupleMembers, user.uid) {
+        coupleMembers.firstOrNull { it.userId != user.uid }
+    }
 
     var currentTab by remember { mutableStateOf(NavDestination.HOME) }
     var hubInitialTab by remember { mutableIntStateOf(0) }
@@ -298,6 +322,31 @@ private fun AuthenticatedAmorApp(
     }
     DisposableEffect(Unit) {
         onDispose { soundManager.release() }
+    }
+
+    // Retrieve latest Firebase Auth user metadata without blocking offline startup
+    LaunchedEffect(user.uid) {
+        withTimeoutOrNull(4_000L) {
+            try {
+                user.reload().await()
+            } catch (_: Exception) {
+                // Non-fatal when offline or cached metadata is already sufficient
+            }
+        }
+        viewModel.ensureInitializedIfNeeded()
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, user.uid) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.ensureInitializedIfNeeded()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     // Real-time Battery Observer synced to Firestore
@@ -330,6 +379,9 @@ private fun AuthenticatedAmorApp(
         memories.firstOrNull { it.memoryType == "noteit" && !it.imageBase64.isNullOrBlank() }?.imageBase64
             ?: chatMessages.lastOrNull { !it.imageBase64.isNullOrBlank() }?.imageBase64
     }
+    val latestWhisper = remember(memories) {
+        memories.firstOrNull { it.memoryType == "whisper" && !it.audioBase64.isNullOrBlank() }
+    }
 
     val incomingCallMsg = remember(chatMessages, user.uid, dismissedIncomingCallMsgId) {
         val nowMs = System.currentTimeMillis()
@@ -350,8 +402,6 @@ private fun AuthenticatedAmorApp(
         val reunionTarget = coupleRoom?.reunionMillis ?: prof?.reunionMillis ?: System.currentTimeMillis()
         val daysToReunion = max(0L, TimeUnit.MILLISECONDS.toDays(reunionTarget - System.currentTimeMillis()))
 
-        val selfStatus = coupleMembers.firstOrNull { it.userId == user.uid }
-        val partnerStatus = coupleMembers.firstOrNull { it.userId != user.uid }
         val moodStr = partnerStatus?.let { "${it.moodEmoji} ${it.displayName}: ${it.moodLabel}" }
             ?: "💞 Conectados con amor"
         val bothMoods = "${selfStatus?.moodEmoji ?: "🥰"} $myName: ${selfStatus?.moodLabel ?: "Feliz"} · ${partnerStatus?.moodEmoji ?: "💌"} $partnerName: ${partnerStatus?.moodLabel ?: "Pensando en ti"}"
@@ -400,8 +450,6 @@ private fun AuthenticatedAmorApp(
         )
         val reunionTarget = coupleRoom?.reunionMillis ?: prof?.reunionMillis ?: System.currentTimeMillis()
         val daysToReunion = max(0L, TimeUnit.MILLISECONDS.toDays(reunionTarget - System.currentTimeMillis()))
-        val selfStatus = coupleMembers.firstOrNull { it.userId == user.uid }
-        val partnerStatus = coupleMembers.firstOrNull { it.userId != user.uid }
         val partnerMood = partnerStatus?.let { "${it.moodEmoji} ${it.moodLabel}" } ?: "💌 Conectados"
         val myMood = selfStatus?.let { "${it.moodEmoji} ${it.moodLabel}" } ?: "🥰 Feliz"
         val quickNote = partnerStatus?.moodNote?.takeIf { it.isNotBlank() }
@@ -417,11 +465,14 @@ private fun AuthenticatedAmorApp(
             myMood = myMood,
             quickNote = quickNote,
             petSummary = petSummary,
-            themeKey = themePreset.key
+            themeKey = themePreset.key,
+            whisperTitle = latestWhisper?.title.orEmpty(),
+            whisperAudioBase64 = latestWhisper?.audioBase64?.takeIf { it.length <= 85_000 }.orEmpty(),
+            whisperDurationSec = latestWhisper?.audioDurationSec ?: 0L
         )
     }
 
-    LaunchedEffect(profile, coupleRoom, coupleMembers, myWeather, partnerWeather, latestNoteItImageBase64, latestNoteIt?.title, themePreset) {
+    LaunchedEffect(profile, coupleRoom, coupleMembers, myWeather, partnerWeather, latestNoteItImageBase64, latestNoteIt?.title, latestWhisper?.id, themePreset) {
         syncWidgets()
         PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
     }
@@ -499,7 +550,7 @@ private fun AuthenticatedAmorApp(
         )
     }
 
-    RomanticBackground(themePreset = themePreset) {
+    RomanticBackground(themePreset = themePreset, animationsEnabled = bgAnimationsEnabled) {
         Box(modifier = Modifier.fillMaxSize()) {
             val useRail = isWideLayout
 
@@ -698,6 +749,8 @@ private fun AuthenticatedAmorApp(
                                     latestNoteIt = latestNoteIt,
                                     themePreset = themePreset,
                                     isWideLayout = isWideLayout,
+                                    isAccountLoading = isInitializingAccount,
+                                    accountErrorMessage = roomErrorMessage,
                                     onOpenFriendRequests = { showFriendRequests = true },
                                     onToggleRelationshipMode = { nextMode -> viewModel.updateRelationshipMode(nextMode) },
                                     onOpenCupidoAi = { cupidoAiMode = CupidoAiMode.LOVE_LETTER },
@@ -811,6 +864,7 @@ private fun AuthenticatedAmorApp(
                                     currentUserId = user.uid,
                                     profile = profile,
                                     messages = chatMessages,
+                                    partnerStatus = partnerStatus,
                                     onSendMessage = { text, sticker, type, audioB64, audioSec, imageB64, mediaUrl ->
                                         viewModel.sendChatMessage(
                                             text = text,
@@ -823,6 +877,7 @@ private fun AuthenticatedAmorApp(
                                         )
                                     },
                                     onToggleHeart = { msg -> viewModel.toggleMessageHeart(msg) },
+                                    onReactMessage = { msg, emoji -> viewModel.reactToChatMessage(msg, emoji) },
                                     onSaveLetterToJar = { title, body ->
                                         viewModel.saveMemory("note", title, body, emoji = "💌")
                                     },
@@ -1002,18 +1057,25 @@ private fun AuthenticatedAmorApp(
 
                                 NavDestination.SETTINGS -> SettingsScreen(
                                     profile = profile,
+                                    selfStatus = selfStatus,
                                     themePreset = themePreset,
                                     relationshipMode = coupleRoom?.relationshipMode ?: "distance",
                                     soundMuted = soundMuted,
+                                    bgAnimationsEnabled = bgAnimationsEnabled,
                                     notificationsEnabled = notificationsEnabled,
                                     notifHour = notifHour,
                                     notifMinute = notifMinute,
                                     userEmail = user.email,
                                     isWideLayout = isWideLayout,
+                                    isAccountLoading = isInitializingAccount,
+                                    accountErrorMessage = roomErrorMessage,
                                     onOpenFriendRequests = { showFriendRequests = true },
                                     onSelectThemePreset = { viewModel.setThemePreset(it) },
                                     onChangeRelationshipMode = { viewModel.updateRelationshipMode(it) },
                                     onToggleSoundMuted = { viewModel.setSoundMuted(it) },
+                                    onToggleBgAnimations = { viewModel.setBgAnimationsEnabled(it) },
+                                    onUpdateAvatar = { b64, url -> viewModel.updateMyAvatar(b64, url) },
+                                    onRetryAccountSetup = { viewModel.retryAccountAndRoomSetup() },
                                     onSaveProfile = { myNameP, partnerNameP, nickP, annivP, reunionP ->
                                         viewModel.updateProfile(myNameP, partnerNameP, nickP, annivP, reunionP)
                                     },
@@ -1067,7 +1129,10 @@ private fun AuthenticatedAmorApp(
             onDismiss = {
                 showFriendRequests = false
                 viewModel.clearHandleSearch()
-            }
+            },
+            isAccountLoading = isInitializingAccount,
+            accountErrorMessage = roomErrorMessage,
+            onRetryAccountSetup = { viewModel.retryAccountAndRoomSetup() }
         )
     }
 
@@ -1157,11 +1222,11 @@ private fun AuthenticatedAmorApp(
             },
             onSendToChat = { text ->
                 val (msgType, emoji, formatted) = when (activeMode) {
-                    CupidoAiMode.KARAOKE_DUET -> Triple("karaoke", "🎤", "🎤 Dueto Cupido AI:\n\n$text")
-                    CupidoAiMode.TASTE_PLANNER -> Triple("plan", "🗓️", "🗓️ Plan de Cita Cupido AI:\n\n$text")
+                    CupidoAiMode.KARAOKE_DUET -> Triple("karaoke", "🎤", "🎤 Dueto Varka:\n\n$text")
+                    CupidoAiMode.TASTE_PLANNER -> Triple("plan", "🗓️", "🗓️ Plan de Cita Varka:\n\n$text")
                     CupidoAiMode.MOVIES_SERIES -> Triple("plan", "🎬", "🎬 Pelis & Series Recomendadas:\n\n$text")
-                    CupidoAiMode.SMART_COACH -> Triple("letter", "🧠", "[CARTA_ROMANTICA]: 🧠 Consejo Cupido Pro\n\n$text")
-                    else -> Triple("letter", "✨", "[CARTA_ROMANTICA]: ✨ Cupido AI\n\n$text")
+                    CupidoAiMode.SMART_COACH -> Triple("letter", "🧠", "[CARTA_ROMANTICA]: 🧠 Consejo Varka Pro\n\n$text")
+                    else -> Triple("letter", "✨", "[CARTA_ROMANTICA]: ✨ Varka\n\n$text")
                 }
                 viewModel.sendChatMessage(
                     text = formatted,
