@@ -1,0 +1,60 @@
+package com.example.amordiario.widget
+
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.widget.RemoteViews
+import com.example.amordiario.R
+import com.example.amordiario.util.ImageAndDrawingCodec
+
+class NoteItPhotoWidgetProvider : AppWidgetProvider() {
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        for (widgetId in appWidgetIds) {
+            updateSingleWidget(context, appWidgetManager, widgetId)
+        }
+    }
+
+    companion object {
+        fun refreshAll(context: Context, manager: AppWidgetManager = AppWidgetManager.getInstance(context)) {
+            val ids = manager.getAppWidgetIds(ComponentName(context, NoteItPhotoWidgetProvider::class.java))
+            for (id in ids) {
+                updateSingleWidget(context, manager, id)
+            }
+        }
+
+        private fun updateSingleWidget(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int
+        ) {
+            val prefs = context.getSharedPreferences(AmorWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
+            val title = prefs.getString(AmorWidgetProvider.KEY_COUPLE_TITLE, "🎨 NoteIt de Amor") ?: "🎨 NoteIt de Amor"
+            val caption = prefs.getString(AmorWidgetProvider.KEY_NOTEIT_CAPTION, "💖 Toca para dibujar o enviar foto")
+                ?: "💖 Toca para dibujar o enviar foto"
+
+            val views = RemoteViews(context.packageName, R.layout.widget_noteit_photo)
+            views.setTextViewText(R.id.widget_noteit_header, title)
+            views.setTextViewText(R.id.widget_noteit_caption, caption)
+
+            val bitmap = ImageAndDrawingCodec.loadWidgetSnapshotBitmap(context)
+            if (bitmap != null) {
+                val rounded = ImageAndDrawingCodec.clipToRoundedBitmap(bitmap, cornerRadiusPx = 36f, targetSizePx = 480)
+                views.setImageViewBitmap(R.id.widget_noteit_full_image, rounded)
+            } else {
+                views.setImageViewResource(R.id.widget_noteit_full_image, R.drawable.ic_launcher_foreground)
+            }
+
+            views.setOnClickPendingIntent(
+                R.id.widget_noteit_root,
+                AmorWidgetProvider.createLaunchPendingIntent(context, 4000 + appWidgetId)
+            )
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+        }
+    }
+}

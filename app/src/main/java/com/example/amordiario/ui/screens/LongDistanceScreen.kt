@@ -1,0 +1,934 @@
+package com.example.amordiario.ui.screens
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Flight
+import androidx.compose.material.icons.filled.FlightTakeoff
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.example.amordiario.data.CoupleContentRepository
+import com.example.amordiario.data.CoupleMemberStatusDoc
+import com.example.amordiario.data.CoupleMemoryDoc
+import com.example.amordiario.data.CoupleRoomDoc
+import com.example.amordiario.data.RomanticSpotCategory
+import com.example.amordiario.data.UserProfileDoc
+import com.example.amordiario.ui.MapsDiscoveryState
+import com.example.amordiario.ui.components.CoupleRealWeatherCard
+import com.example.amordiario.ui.components.DailyMoodTimelineCard
+import com.example.amordiario.ui.components.currentDaySlotLabel
+import com.example.amordiario.util.DistanceHelper
+import com.example.amordiario.util.RealWeatherData
+import kotlinx.coroutines.launch
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LongDistanceScreen(
+    currentUserId: String,
+    profile: UserProfileDoc?,
+    coupleRoom: CoupleRoomDoc?,
+    coupleMembers: List<CoupleMemberStatusDoc>,
+    memories: List<CoupleMemoryDoc>,
+    distanceKm: Double?,
+    myWeather: RealWeatherData?,
+    partnerWeather: RealWeatherData?,
+    weatherLoading: Boolean,
+    mapsDiscoveryState: MapsDiscoveryState,
+    onUpdateGpsLocation: (Double, Double, String) -> Unit,
+    onRefreshWeather: () -> Unit,
+    onSearchCityWeather: (String) -> Unit,
+    onUpdateMyMood: (String, String, String?, String?) -> Unit,
+    onSendVirtualHug: () -> Unit,
+    onDiscoverPlaces: (RomanticSpotCategory) -> Unit,
+    onSavePlanToMemory: (title: String, body: String) -> Unit,
+    onOpenDistanceDateAi: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val selfStatus = coupleMembers.firstOrNull { it.userId == currentUserId }
+    val partnerStatus = coupleMembers.firstOrNull { it.userId != currentUserId }
+
+    var selectedEmoji by remember(selfStatus?.moodEmoji) {
+        mutableStateOf(selfStatus?.moodEmoji ?: "🥰")
+    }
+    var selectedLabel by remember(selfStatus?.moodLabel) {
+        mutableStateOf(selfStatus?.moodLabel ?: "Feliz contigo")
+    }
+    var moodNote by remember(selfStatus?.moodNote) {
+        mutableStateOf(selfStatus?.moodNote.orEmpty())
+    }
+    var gpsLoading by remember { mutableStateOf(false) }
+    var gpsError by remember { mutableStateOf<String?>(null) }
+
+    var simulatedKmSlider by remember { mutableFloatStateOf(450f) }
+    var selectedSpotCategory by remember {
+        mutableStateOf(CoupleContentRepository.romanticSpotCategories.first())
+    }
+
+    val daysToReunion = remember(coupleRoom?.reunionMillis, profile?.reunionMillis) {
+        val target = coupleRoom?.reunionMillis ?: profile?.reunionMillis ?: System.currentTimeMillis()
+        max(0L, TimeUnit.MILLISECONDS.toDays(target - System.currentTimeMillis()))
+    }
+
+    fun triggerGpsRead() {
+        scope.launch {
+            gpsLoading = true
+            gpsError = null
+            val location = DistanceHelper.fetchCurrentLocation(context)
+            if (location != null) {
+                val city = DistanceHelper.resolveCityName(context, location.latitude, location.longitude)
+                onUpdateGpsLocation(location.latitude, location.longitude, city)
+            } else {
+                gpsError = "No pudimos leer tu ubicación. Verifica que el GPS del teléfono esté encendido."
+            }
+            gpsLoading = false
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            triggerGpsRead()
+        } else {
+            gpsError = "Necesitamos permiso de ubicación para calcular los kilómetros y buscar lugares en Google Maps."
+        }
+    }
+
+    fun openExternalUrl(url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        context.startActivity(intent)
+    }
+
+    fun openGoogleMapsSearch(query: String) {
+        val lat = selfStatus?.latitude
+        val lon = selfStatus?.longitude
+        val encoded = Uri.encode(query)
+        val uri = if (lat != null && lon != null) {
+            Uri.parse("geo:$lat,$lon?q=$encoded")
+        } else {
+            Uri.parse("https://www.google.com/maps/search/?api=1&query=$encoded")
+        }
+        val mapIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage("com.google.android.apps.maps")
+        }
+        if (mapIntent.resolveActivity(context.packageManager) != null) {
+            context.startActivity(mapIntent)
+        } else {
+            openExternalUrl("https://www.google.com/maps/search/?api=1&query=$encoded")
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                Column {
+                    Text(
+                        text = "Distancia, Viajes y Mapa 🌍",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "GPS real, estimación de boletos de avión/bus y lugares románticos con Google Maps",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // GPS Distance Radar Card
+            item {
+                Card(
+                    shape = RoundedCornerShape(26.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = "Distancia GPS",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(34.dp)
+                        )
+
+                        Text(
+                            text = when {
+                                distanceKm != null -> {
+                                    if (distanceKm < 1.0) "¡Están a menos de 1 km! 💖"
+                                    else "${String.format(Locale.US, "%.1f", distanceKm)} km de distancia"
+                                }
+                                selfStatus?.locationShared == true && partnerStatus?.locationShared != true ->
+                                    "Esperando que tu pareja active su GPS 📍"
+                                else -> "Activen el GPS para medir su distancia"
+                            },
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CityPillCard(
+                                title = "Tu ubicación",
+                                city = selfStatus?.cityLabel ?: "Sin activar",
+                                batteryPercent = selfStatus?.batteryPercent,
+                                isCharging = selfStatus?.charging == true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            CityPillCard(
+                                title = partnerStatus?.displayName ?: (profile?.girlfriendName ?: "Tu Pareja"),
+                                city = partnerStatus?.cityLabel ?: "Sin compartir",
+                                batteryPercent = partnerStatus?.batteryPercent,
+                                isCharging = partnerStatus?.charging == true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        AnimatedVisibility(visible = gpsError != null) {
+                            Text(
+                                text = gpsError.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                val hasFine = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.ACCESS_FINE_LOCATION
+                                ) == PackageManager.PERMISSION_GRANTED
+                                val hasCoarse = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (hasFine || hasCoarse) {
+                                    triggerGpsRead()
+                                } else {
+                                    locationPermissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        )
+                                    )
+                                }
+                            },
+                            enabled = !gpsLoading,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("distance_activate_gps_button")
+                        ) {
+                            if (gpsLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Ubicando por GPS...")
+                            } else {
+                                Icon(Icons.Default.MyLocation, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    if (selfStatus?.locationShared == true) "Actualizar Mi GPS 📍" else "Activar GPS y Medir Distancia 📍",
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Real Weather Card with manual city search
+            item {
+                CoupleRealWeatherCard(
+                    myName = selfStatus?.displayName ?: (profile?.boyfriendName ?: "Tú"),
+                    partnerName = partnerStatus?.displayName ?: (profile?.girlfriendNickname?.ifBlank { profile.girlfriendName } ?: "Tu Pareja"),
+                    myWeather = myWeather,
+                    partnerWeather = partnerWeather,
+                    isLoading = weatherLoading,
+                    showCitySearch = true,
+                    onRefreshWeather = onRefreshWeather,
+                    onSearchMyCity = onSearchCityWeather
+                )
+            }
+
+            // Travel Ticket Estimator (Plane & Bus based on couple cities / GPS distance)
+            item {
+                val effectiveKm = distanceKm ?: simulatedKmSlider.toDouble()
+                val busHours = (effectiveKm / 72.0).coerceAtLeast(0.4)
+                val flightHours = (effectiveKm / 780.0 + 1.5)
+                val busLowUsd = max(6, (effectiveKm * 0.045).roundToInt())
+                val busHighUsd = max(12, (effectiveKm * 0.085).roundToInt())
+                val flightLowUsd = max(45, (45 + effectiveKm * 0.095).roundToInt())
+                val flightHighUsd = max(90, (95 + effectiveKm * 0.175).roundToInt())
+
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.52f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Estimación de Viaje y Boletos ✈️🚌",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (distanceKm != null) {
+                                "Calculado entre ${selfStatus?.cityLabel ?: "tu ciudad"} y ${partnerStatus?.cityLabel ?: "su ciudad"} (${effectiveKm.roundToInt()} km reales por GPS)."
+                            } else {
+                                "Sin GPS de ambos aún — estimación rápida para ${effectiveKm.roundToInt()} km (mueve el control o activen GPS):"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        if (distanceKm == null) {
+                            Slider(
+                                value = simulatedKmSlider,
+                                onValueChange = { simulatedKmSlider = it },
+                                valueRange = 50f..5000f
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.DirectionsBus, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Autobús", fontWeight = FontWeight.Bold)
+                                    }
+                                    Text(
+                                        text = if (effectiveKm > 2800.0) {
+                                            "Distancia larga (>2,800 km)"
+                                        } else {
+                                            "~${String.format(Locale.US, "%.1f", busHours)} h viaje"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        text = "$$busLowUsd – $$busHighUsd USD",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Flight, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Avión", fontWeight = FontWeight.Bold)
+                                    }
+                                    Text(
+                                        text = "~${String.format(Locale.US, "%.1f", flightHours)} h con traslado",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        text = "$$flightLowUsd – $$flightHighUsd USD",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val origin = selfStatus?.cityLabel ?: "my location"
+                                    val dest = partnerStatus?.cityLabel ?: "airport"
+                                    openExternalUrl(
+                                        "https://www.google.com/maps/dir/?api=1&origin=${Uri.encode(origin)}&destination=${Uri.encode(dest)}&travelmode=transit"
+                                    )
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("open_transit_route_button")
+                            ) {
+                                Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Ruta en Maps")
+                            }
+                            Button(
+                                onClick = {
+                                    val origin = selfStatus?.cityLabel ?: "Tu ciudad"
+                                    val dest = partnerStatus?.cityLabel ?: "Ciudad de tu pareja"
+                                    onSavePlanToMemory(
+                                        "Viaje de Reencuentro ($origin → $dest)",
+                                        "Distancia: ${effectiveKm.roundToInt()} km | Bus est.: $$busLowUsd-$$busHighUsd USD | Vuelo est.: $$flightLowUsd-$$flightHighUsd USD"
+                                    )
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("save_travel_budget_button")
+                            ) {
+                                Text("Guardar Meta ✈️")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Google Maps Romantic Places & Scenic Views Explorer
+            item {
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Place, contentDescription = "Google Maps Lugares", tint = MaterialTheme.colorScheme.tertiary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Google Maps: Lugares y Paisajes 🌄",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Descubre sitios bonitos para parejas cerca de ${selfStatus?.cityLabel ?: "tu ubicación"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            CoupleContentRepository.romanticSpotCategories.forEach { cat ->
+                                FilterChip(
+                                    selected = selectedSpotCategory == cat,
+                                    onClick = { selectedSpotCategory = cat },
+                                    label = { Text("${cat.emoji} ${cat.title}") },
+                                    modifier = Modifier.testTag("maps_cat_${cat.id}")
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = selectedSpotCategory.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { onDiscoverPlaces(selectedSpotCategory) },
+                                enabled = mapsDiscoveryState !is MapsDiscoveryState.Loading,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("discover_google_maps_button")
+                            ) {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Buscar con Maps")
+                            }
+                            OutlinedButton(
+                                onClick = { openGoogleMapsSearch(selectedSpotCategory.mapsQuery) },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("launch_google_maps_app_button")
+                            ) {
+                                Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Abrir Mapa 📍")
+                            }
+                        }
+
+                        when (val state = mapsDiscoveryState) {
+                            MapsDiscoveryState.Idle -> Unit
+                            MapsDiscoveryState.Loading -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                    Text("Consultando lugares reales en Google Maps...", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            is MapsDiscoveryState.Error -> {
+                                Text(
+                                    text = state.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            is MapsDiscoveryState.Success -> {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "📍 ${state.categoryTitle} (Google Maps)",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = state.result.summaryText,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        if (state.result.places.isNotEmpty()) {
+                                            Text(
+                                                text = "Fuentes de Google Maps:",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            state.result.places.forEach { place ->
+                                                Surface(
+                                                    onClick = { openExternalUrl(place.uri) },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            text = "📌 ${place.title}",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        Icon(
+                                                            Icons.Default.OpenInNew,
+                                                            contentDescription = "Abrir en Google Maps",
+                                                            modifier = Modifier.size(16.dp),
+                                                            tint = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Virtual Hug + Reunion Countdown
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.FlightTakeoff, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                            Text(
+                                text = "$daysToReunion días",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "Para volver a vernos",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("🫂", fontSize = 24.sp)
+                            Text(
+                                text = "Abrazo Virtual",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Button(
+                                onClick = onSendVirtualHug,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("send_virtual_hug_button")
+                            ) {
+                                Text("Enviar 🫂")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Partner live mood reaction card
+            item {
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(partnerStatus?.moodEmoji ?: "💌", fontSize = 42.sp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Cómo se siente ${partnerStatus?.displayName ?: (profile?.girlfriendName ?: "tu pareja")}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (partnerStatus?.batteryPercent != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (partnerStatus.charging == true) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
+                                                contentDescription = "Batería de pareja",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = "${partnerStatus.batteryPercent}%",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                text = partnerStatus?.moodLabel ?: "Aún sin conectar o sin actualizar estado",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (!partnerStatus?.moodNote.isNullOrBlank()) {
+                                Text(
+                                    text = "\"${partnerStatus?.moodNote}\"",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // My Mood & Feelings Reaction Picker
+            item {
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "¿Cómo te sientes hoy hacia tu pareja? 💞",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            CoupleContentRepository.moodOptions.forEach { option ->
+                                FilterChip(
+                                    selected = selectedLabel == option.label,
+                                    onClick = {
+                                        selectedEmoji = option.emoji
+                                        selectedLabel = option.label
+                                    },
+                                    label = { Text("${option.emoji} ${option.label}") },
+                                    modifier = Modifier.testTag("mood_chip_${option.label}")
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = moodNote,
+                            onValueChange = { moodNote = it },
+                            label = { Text("Nota rápida para tu pareja (opcional)") },
+                            placeholder = { Text("Ej. Escuchando nuestra canción...") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("mood_note_input")
+                        )
+
+                        Button(
+                            onClick = { onUpdateMyMood(selectedEmoji, selectedLabel, moodNote, currentDaySlotLabel()) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("save_my_mood_button")
+                        ) {
+                            Icon(Icons.Default.Favorite, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Compartir Estado: $selectedEmoji $selectedLabel")
+                        }
+                    }
+                }
+            }
+
+            // Full Daily Mood Timeline for Both Partners
+            item {
+                DailyMoodTimelineCard(
+                    currentUserId = currentUserId,
+                    myName = selfStatus?.displayName ?: (profile?.boyfriendName ?: "Tú"),
+                    partnerName = partnerStatus?.displayName
+                        ?: (profile?.girlfriendNickname?.ifBlank { profile.girlfriendName } ?: "Tu Pareja"),
+                    memories = memories,
+                    compact = false,
+                    onLogMood = { emoji, label, note, slot ->
+                        onUpdateMyMood(emoji, label, note, slot)
+                    }
+                )
+            }
+
+            // Cupido AI Distance Date Ideas Shortcut
+            item {
+                OutlinedButton(
+                    onClick = onOpenDistanceDateAi,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("distance_ai_date_button")
+                ) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Pedir a Cupido AI una Cita a Distancia ✨", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CityPillCard(
+    title: String,
+    city: String,
+    batteryPercent: Long? = null,
+    isCharging: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                if (batteryPercent != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
+                            contentDescription = "Batería",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "${batteryPercent}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+            Text(
+                text = city,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2
+            )
+        }
+    }
+}

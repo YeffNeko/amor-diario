@@ -1,6 +1,6 @@
 {
   "name": "Amor Diario",
-  "description": "App romántica para parejas: vinculación con ID/código de amor, chat privado en tiempo real sincronizado en la nube, Cupido AI para cartas y citas, fondo dinámico ambiental, 6 mini juegos y mascota virtual personalizable.",
+  "description": "App romántica para parejas: vinculación por ID, chat en tiempo real con notas de voz, modo amor a distancia con GPS y estados de ánimo, Cupido AI con Gemini, fondo claro/oscuro, mini juegos y mascota virtual.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

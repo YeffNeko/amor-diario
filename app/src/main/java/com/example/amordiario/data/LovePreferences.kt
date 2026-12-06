@@ -1,0 +1,91 @@
+package com.example.amordiario.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.loveDataStore: DataStore<Preferences> by preferencesDataStore(name = "amor_diario_prefs")
+
+class LovePreferences(private val context: Context) {
+
+    private object Keys {
+        val IS_DARK_MODE = booleanPreferencesKey("is_dark_mode")
+        val THEME_PRESET = stringPreferencesKey("theme_preset")
+        val SOUND_MUTED = booleanPreferencesKey("sound_muted")
+        val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+        val NOTIF_HOUR = intPreferencesKey("notif_hour")
+        val NOTIF_MINUTE = intPreferencesKey("notif_minute")
+        val LAST_NOTIFIED_MSG_ID = stringPreferencesKey("last_notified_msg_id")
+        val LAST_NOTIFIED_REQ_ID = stringPreferencesKey("last_notified_req_id")
+    }
+
+    val themePresetFlow: Flow<AmorThemePreset> = context.loveDataStore.data.map { prefs ->
+        val raw = prefs[Keys.THEME_PRESET]
+        AmorThemePreset.fromKey(raw)
+            ?: if (prefs[Keys.IS_DARK_MODE] == true) AmorThemePreset.STARRY_NIGHT else AmorThemePreset.ROSE_CLASSIC
+    }
+
+    val isDarkModeFlow: Flow<Boolean> = themePresetFlow.map { it.isDark }
+
+    val soundMutedFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.SOUND_MUTED] ?: false
+    }
+
+    val notificationsEnabledFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.NOTIFICATIONS_ENABLED] ?: true
+    }
+
+    val notifHourFlow: Flow<Int> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.NOTIF_HOUR] ?: 9
+    }
+
+    val notifMinuteFlow: Flow<Int> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.NOTIF_MINUTE] ?: 0
+    }
+
+    val lastNotifiedMessageIdFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.LAST_NOTIFIED_MSG_ID] ?: ""
+    }
+
+    val lastNotifiedRequestIdFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.LAST_NOTIFIED_REQ_ID] ?: ""
+    }
+
+    suspend fun setThemePreset(preset: AmorThemePreset) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.THEME_PRESET] = preset.key
+            prefs[Keys.IS_DARK_MODE] = preset.isDark
+        }
+    }
+
+    suspend fun setDarkMode(enabled: Boolean) {
+        setThemePreset(if (enabled) AmorThemePreset.STARRY_NIGHT else AmorThemePreset.ROSE_CLASSIC)
+    }
+
+    suspend fun setSoundMuted(muted: Boolean) {
+        context.loveDataStore.edit { it[Keys.SOUND_MUTED] = muted }
+    }
+
+    suspend fun setNotificationSettings(enabled: Boolean, hour: Int, minute: Int) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.NOTIFICATIONS_ENABLED] = enabled
+            prefs[Keys.NOTIF_HOUR] = hour
+            prefs[Keys.NOTIF_MINUTE] = minute
+        }
+    }
+
+    suspend fun setLastNotifiedMessageId(msgId: String) {
+        context.loveDataStore.edit { it[Keys.LAST_NOTIFIED_MSG_ID] = msgId }
+    }
+
+    suspend fun setLastNotifiedRequestId(reqId: String) {
+        context.loveDataStore.edit { it[Keys.LAST_NOTIFIED_REQ_ID] = reqId }
+    }
+}

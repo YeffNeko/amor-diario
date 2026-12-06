@@ -2,111 +2,244 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "User profile data including couple preferences and Google account details",
+      "description": "Private user preferences, unique @handle, couple profile metadata, FCM token, and linked couple reference.",
       "type": "object",
       "properties": {
-        "displayName": {
-          "type": "string",
-          "description": "Display name of the user from Google account"
-        },
-        "email": {
-          "type": "string",
-          "description": "Email address of the user"
-        },
-        "photoUrl": {
-          "type": "string",
-          "description": "Profile picture URL from Google account"
-        },
-        "girlfriendName": {
-          "type": "string",
-          "description": "Name of the girlfriend"
-        },
-        "girlfriendNickname": {
-          "type": "string",
-          "description": "Romantic nickname of the girlfriend"
-        },
-        "boyfriendName": {
-          "type": "string",
-          "description": "Name of the boyfriend"
-        },
-        "anniversaryTimestamp": {
-          "type": "integer",
-          "description": "Timestamp of anniversary date in milliseconds"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Creation timestamp. Must be server timestamp FieldValue.serverTimestamp()"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Last update timestamp. Must be server timestamp FieldValue.serverTimestamp()"
-        }
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "myLoveId": { "type": "string", "description": "Legacy/internal personal room ID." },
+        "handle": { "type": "string", "description": "Display unique handle e.g. @Jefferson26." },
+        "handleKey": { "type": "string", "description": "Normalized lowercase unique handle key for lookups." },
+        "coupleId": { "type": "string", "description": "Active couple room document ID." },
+        "partnerLoveId": { "type": "string", "description": "Partner handle or ID if linked." },
+        "partnerUid": { "type": "string", "description": "Linked partner Firebase Auth UID." },
+        "partnerHandle": { "type": "string", "description": "Linked partner unique @handle." },
+        "fcmToken": { "type": "string", "description": "Device Firebase Cloud Messaging registration token." },
+        "boyfriendName": { "type": "string", "description": "User's display name." },
+        "girlfriendName": { "type": "string", "description": "Partner's name." },
+        "girlfriendNickname": { "type": "string", "description": "Partner's affectionate nickname." },
+        "anniversaryMillis": { "type": "integer", "description": "Relationship start timestamp in millis." },
+        "reunionMillis": { "type": "integer", "description": "Next reunion countdown timestamp in millis." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },
-      "required": ["email", "createdAt", "updatedAt"]
+      "required": ["userId", "myLoveId", "createdAt", "updatedAt"]
     },
-    "CustomLoveNote": {
-      "title": "CustomLoveNote",
-      "description": "Personalized love note written for or by the partner",
+    "UserHandleIndex": {
+      "title": "UserHandleIndex",
+      "description": "Public handle lookup index mapping normalized lowercase @handleKey to ownerUid and display metadata.",
       "type": "object",
       "properties": {
-        "title": {
-          "type": "string",
-          "description": "Title or short caption of the note"
-        },
-        "content": {
-          "type": "string",
-          "description": "Romantic message content"
-        },
-        "category": {
-          "type": "string",
-          "description": "Category or tag for the note"
-        },
-        "author": {
-          "type": "string",
-          "description": "Author or sender name"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Creation timestamp. Must be server timestamp FieldValue.serverTimestamp()"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Last update timestamp. Must be server timestamp FieldValue.serverTimestamp()"
-        }
+        "ownerUid": { "type": "string" },
+        "handle": { "type": "string" },
+        "handleKey": { "type": "string" },
+        "displayName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["content", "createdAt", "updatedAt"]
+      "required": ["ownerUid", "handle", "handleKey", "displayName", "createdAt", "updatedAt"]
     },
-    "CoupleMessage": {
-      "title": "CoupleMessage",
-      "description": "Real-time private couple message",
+    "FriendshipRequest": {
+      "title": "FriendshipRequest",
+      "description": "Couple linking invitation sent from one user handle to another with relationship mode.",
       "type": "object",
       "properties": {
-        "senderId": { "type": "string" },
+        "fromUid": { "type": "string" },
+        "fromHandle": { "type": "string" },
+        "fromName": { "type": "string" },
+        "toUid": { "type": "string" },
+        "toHandle": { "type": "string" },
+        "toName": { "type": "string" },
+        "relationshipMode": { "type": "string", "enum": ["distance", "nearby"] },
+        "coupleId": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "cancelled", "linked"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUid", "fromHandle", "fromName", "toUid", "toHandle", "toName", "relationshipMode", "status", "createdAt", "updatedAt"]
+    },
+    "LoveCodeIndex": {
+      "title": "LoveCodeIndex",
+      "description": "Legacy short couple ID directory kept for backward compatibility.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "coupleId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "displayName", "coupleId", "createdAt", "updatedAt"]
+    },
+    "CoupleRoom": {
+      "title": "CoupleRoom",
+      "description": "Shared couple space storing member UIDs, relationship mode (distance/nearby), shared pet state, reunion date, and tastes.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array", "description": "Bounded list of up to 2 member UIDs." },
+        "relationshipMode": { "type": "string", "enum": ["distance", "nearby"] },
+        "petSpecies": { "type": "string" },
+        "petName": { "type": "string" },
+        "petOutfit": { "type": "string" },
+        "petHappiness": { "type": "integer" },
+        "petEnergy": { "type": "integer" },
+        "petHunger": { "type": "integer" },
+        "petLastFedAtMillis": { "type": "integer" },
+        "petLastCaredAtMillis": { "type": "integer" },
+        "petStageBonusXp": { "type": "integer" },
+        "petStatus": { "type": "string", "enum": ["active", "hungry", "runaway", "deceased"] },
+        "reunionMillis": { "type": "integer" },
+        "coupleTastes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "memberUids", "createdAt", "updatedAt"]
+    },
+    "CoupleMemberStatus": {
+      "title": "CoupleMemberStatus",
+      "description": "Live mood reaction, GPS coordinates, and real-time battery level & charging state per member.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "displayName": { "type": "string" },
+        "moodEmoji": { "type": "string" },
+        "moodLabel": { "type": "string" },
+        "moodNote": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "cityLabel": { "type": "string" },
+        "locationShared": { "type": "boolean" },
+        "batteryPercent": { "type": "integer" },
+        "charging": { "type": "boolean" },
+        "lastHugAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "memberUids", "displayName", "moodEmoji", "moodLabel", "locationShared", "createdAt", "updatedAt"]
+    },
+    "CoupleChatMessage": {
+      "title": "CoupleChatMessage",
+      "description": "Private couple chat message.",
+      "type": "object",
+      "properties": {
+        "coupleId": { "type": "string" },
+        "senderUid": { "type": "string" },
         "senderName": { "type": "string" },
+        "memberUids": { "type": "array" },
         "messageText": { "type": "string" },
         "stickerEmoji": { "type": "string" },
-        "hasHeartReaction": { "type": "boolean" },
-        "timestamp": { "type": "string", "format": "date-time" }
+        "msgType": { "type": "string", "enum": ["text", "letter", "quiz", "voice", "hug", "call_invite", "sticker", "karaoke", "plan", "fitness", "noteit", "video_call", "voice_call"] },
+        "audioBase64": { "type": "string" },
+        "audioDurationSec": { "type": "integer" },
+        "imageBase64": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "heartReaction": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["senderId", "senderName", "timestamp"]
+      "required": ["coupleId", "senderUid", "senderName", "memberUids", "messageText", "msgType", "heartReaction", "createdAt", "updatedAt"]
+    },
+    "CoupleMemory": {
+      "title": "CoupleMemory",
+      "description": "Shared memory, NoteIt artwork, karaoke song, fitness record, or mood log.",
+      "type": "object",
+      "properties": {
+        "coupleId": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "memoryType": { "type": "string", "enum": ["note", "quiz", "milestone", "story", "karaoke", "fitness", "plan", "tastes", "noteit", "mood_log"] },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string" },
+        "emoji": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "eventTimestamp": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["coupleId", "authorUid", "memberUids", "memoryType", "title", "body", "createdAt", "updatedAt"]
+    },
+    "CoupleRecipe": {
+      "title": "CoupleRecipe",
+      "description": "Shared recipe journal item with todo/completed status.",
+      "type": "object",
+      "properties": {
+        "coupleId": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "title": { "type": "string" },
+        "ingredients": { "type": "string" },
+        "notes": { "type": "string" },
+        "emoji": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "completed"] },
+        "completedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["coupleId", "authorUid", "memberUids", "title", "ingredients", "status", "createdAt", "updatedAt"]
+    },
+    "CoupleWishlistItem": {
+      "title": "CoupleWishlistItem",
+      "description": "Shared couple wishlist / bucket-list goal with pending/completed status.",
+      "type": "object",
+      "properties": {
+        "coupleId": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "title": { "type": "string" },
+        "details": { "type": "string" },
+        "category": { "type": "string" },
+        "emoji": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "completed"] },
+        "completedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["coupleId", "authorUid", "memberUids", "title", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
-      "schema": "UserProfile",
-      "description": "Stores user profile and relationship info"
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user settings, @handle, FCM token, and couple profile."
     },
-    "/users/{userId}/notes/{noteId}": {
-      "schema": "CustomLoveNote",
-      "description": "Stores romantic notes authored by the couple"
+    "/userHandles/{handleKey}": {
+      "schema": { "$ref": "#/entities/UserHandleIndex" },
+      "description": "Public @handle lookup directory for searching a partner without exposing private emails."
+    },
+    "/friendshipRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendshipRequest" },
+      "description": "Couple linking invitations between users."
+    },
+    "/loveCodes/{loveCode}": {
+      "schema": { "$ref": "#/entities/LoveCodeIndex" },
+      "description": "Legacy couple ID index."
+    },
+    "/couples/{coupleId}": {
+      "schema": { "$ref": "#/entities/CoupleRoom" },
+      "description": "Shared couple room document."
+    },
+    "/couples/{coupleId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/CoupleMemberStatus" },
+      "description": "Partner mood reactions, live battery status, and GPS coordinates."
     },
     "/couples/{coupleId}/messages/{messageId}": {
-      "schema": "CoupleMessage",
-      "description": "Real-time private messages between paired partners"
+      "schema": { "$ref": "#/entities/CoupleChatMessage" },
+      "description": "Private couple chat messages."
+    },
+    "/couples/{coupleId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/CoupleMemory" },
+      "description": "Shared memories, NoteIt artwork, karaoke songs, and milestones."
+    },
+    "/couples/{coupleId}/recipes/{recipeId}": {
+      "schema": { "$ref": "#/entities/CoupleRecipe" },
+      "description": "Shared couple recipe journal."
+    },
+    "/couples/{coupleId}/wishlist/{itemId}": {
+      "schema": { "$ref": "#/entities/CoupleWishlistItem" },
+      "description": "Shared couple wishlist and goals."
     }
   }
 }

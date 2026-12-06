@@ -1,0 +1,485 @@
+package com.example.amordiario.ui.screens
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.amordiario.data.CoupleContentRepository
+import com.example.amordiario.data.CoupleMemoryDoc
+import com.example.amordiario.data.CoupleRecipeDoc
+import com.example.amordiario.data.CoupleRoomDoc
+import com.example.amordiario.data.CoupleWishlistItemDoc
+import com.example.amordiario.data.LoveCategory
+import com.example.amordiario.data.LoveMessage
+import com.example.amordiario.data.UserProfileDoc
+import com.example.amordiario.ui.components.CoupleRecipesSection
+import com.example.amordiario.ui.components.CoupleWishlistSection
+import com.example.amordiario.ui.components.DatePlannerSection
+import com.example.amordiario.ui.components.NoteItDrawingStudio
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun OurLoveHubScreen(
+    profile: UserProfileDoc?,
+    coupleRoom: CoupleRoomDoc?,
+    memories: List<CoupleMemoryDoc>,
+    recipes: List<CoupleRecipeDoc>,
+    wishlistItems: List<CoupleWishlistItemDoc>,
+    initialTab: Int = 0,
+    onSendLetterToChat: (LoveMessage) -> Unit,
+    onSaveMemory: (memoryType: String, title: String, body: String, emoji: String) -> Unit,
+    onDeleteMemory: (String) -> Unit,
+    onAddRecipe: (title: String, ingredients: String, notes: String?, emoji: String) -> Unit,
+    onToggleRecipeStatus: (recipeId: String, currentStatus: String) -> Unit,
+    onDeleteRecipe: (recipeId: String) -> Unit,
+    onAddWishlistItem: (title: String, details: String?, category: String, emoji: String) -> Unit,
+    onToggleWishlistStatus: (itemId: String, currentStatus: String) -> Unit,
+    onDeleteWishlistItem: (itemId: String) -> Unit,
+    onSaveTastes: (String) -> Unit,
+    onSharePlanToChat: (String) -> Unit,
+    onOpenAiPlanner: (tastesSummary: String) -> Unit,
+    onSendNoteItToChat: (title: String, imageBase64: String) -> Unit,
+    onSaveNoteItToGallery: (title: String, caption: String, imageBase64: String) -> Unit,
+    onPinWidgetWithImage: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 6)) }
+    LaunchedEffect(initialTab) {
+        selectedTab = initialTab.coerceIn(0, 6)
+    }
+
+    var selectedCategory by remember { mutableStateOf<LoveCategory?>(null) }
+    var showAddDialog by remember { mutableStateOf(false) }
+
+    val myName = profile?.boyfriendName ?: "Tú"
+    val partnerName = profile?.girlfriendNickname?.ifBlank { profile.girlfriendName } ?: "Mi Amor"
+    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale("es", "ES")) }
+
+    val jarNotes = remember(memories) {
+        memories.filter { it.memoryType in setOf("note", "quiz", "milestone") }
+    }
+    val storyMilestones = remember(memories) {
+        memories.filter { it.memoryType == "story" }
+    }
+    val filteredLetters = remember(selectedCategory) {
+        if (selectedCategory == null) CoupleContentRepository.allMessages
+        else CoupleContentRepository.allMessages.filter { it.category == selectedCategory }
+    }
+
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Nuestro Rincón 💕",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
+
+                val tabs = listOf(
+                    "Cartas 💌",
+                    "Recetas 🍳",
+                    "Deseos 🌟",
+                    "Dibujos 🎨",
+                    "Citas 🗓️",
+                    "Frasco 🍯",
+                    "Historia 📖"
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    tabs.forEachIndexed { index, label ->
+                        FilterChip(
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            label = { Text(label, maxLines = 1) },
+                            modifier = Modifier.testTag("hub_tab_$index")
+                        )
+                    }
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (selectedTab) {
+                    0 -> {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterChip(
+                                    selected = selectedCategory == null,
+                                    onClick = { selectedCategory = null },
+                                    label = { Text("Todas") }
+                                )
+                                LoveCategory.entries.take(3).forEach { cat ->
+                                    FilterChip(
+                                        selected = selectedCategory == cat,
+                                        onClick = {
+                                            selectedCategory = if (selectedCategory == cat) null else cat
+                                        },
+                                        label = { Text("${cat.emoji} ${cat.title.split(" ").first()}") }
+                                    )
+                                }
+                            }
+                        }
+                        items(filteredLetters, key = { it.id }) { letter ->
+                            val formattedBody = CoupleContentRepository.formatLoveText(letter.text, partnerName, myName)
+                            Card(
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(letter.emoji, fontSize = 24.sp)
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = letter.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Text(formattedBody, style = MaterialTheme.typography.bodyMedium)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row {
+                                            IconButton(onClick = {
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                cm.setPrimaryClip(ClipData.newPlainText("Carta", formattedBody))
+                                                Toast.makeText(context, "Carta copiada", Toast.LENGTH_SHORT).show()
+                                            }) {
+                                                Icon(Icons.Default.ContentCopy, contentDescription = "Copiar carta")
+                                            }
+                                            IconButton(onClick = {
+                                                val share = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "text/plain"
+                                                    putExtra(Intent.EXTRA_TEXT, "${letter.title}\n\n$formattedBody")
+                                                }
+                                                context.startActivity(Intent.createChooser(share, "Compartir carta"))
+                                            }) {
+                                                Icon(Icons.Default.Share, contentDescription = "Compartir carta")
+                                            }
+                                            IconButton(onClick = {
+                                                onSaveMemory("note", letter.title, formattedBody, letter.emoji)
+                                            }) {
+                                                Icon(Icons.Default.Favorite, contentDescription = "Guardar en el Frasco")
+                                            }
+                                        }
+                                        Button(
+                                            onClick = { onSendLetterToChat(letter) },
+                                            shape = RoundedCornerShape(14.dp)
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Al Chat")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    1 -> {
+                        item {
+                            CoupleRecipesSection(
+                                recipes = recipes,
+                                onAddRecipe = onAddRecipe,
+                                onToggleRecipeStatus = onToggleRecipeStatus,
+                                onDeleteRecipe = onDeleteRecipe
+                            )
+                        }
+                    }
+
+                    2 -> {
+                        item {
+                            CoupleWishlistSection(
+                                items = wishlistItems,
+                                onAddItem = onAddWishlistItem,
+                                onToggleStatus = onToggleWishlistStatus,
+                                onDeleteItem = onDeleteWishlistItem
+                            )
+                        }
+                    }
+
+                    3 -> {
+                        item {
+                            val noteItDrawings = remember(memories) {
+                                memories.filter { it.memoryType == "noteit" }
+                            }
+                            NoteItDrawingStudio(
+                                savedDrawings = noteItDrawings,
+                                onSendNoteItToChat = onSendNoteItToChat,
+                                onSaveNoteItToGallery = onSaveNoteItToGallery,
+                                onDeleteDrawing = onDeleteMemory,
+                                onPinWidgetWithImage = onPinWidgetWithImage,
+                                showGallery = true
+                            )
+                        }
+                    }
+
+                    4 -> {
+                        item {
+                            DatePlannerSection(
+                                coupleRoom = coupleRoom,
+                                savedMemories = memories,
+                                onSaveTastes = onSaveTastes,
+                                onSavePlan = { title, body ->
+                                    onSaveMemory("plan", title, body, "🗓️")
+                                },
+                                onDeletePlan = onDeleteMemory,
+                                onSharePlanToChat = onSharePlanToChat,
+                                onOpenAiPlanner = onOpenAiPlanner
+                            )
+                        }
+                    }
+
+                    5 -> {
+                        if (jarNotes.isEmpty()) {
+                            item {
+                                EmptyHubCard(
+                                    emoji = "🍯",
+                                    title = "Su Frasco de Amor está listo",
+                                    body = "Guarda cartas, respuestas de juegos o notas especiales pulsando +."
+                                )
+                            }
+                        }
+                        items(jarNotes, key = { it.id }) { item ->
+                            MemoryCard(
+                                memory = item,
+                                dateText = item.createdAt?.toDate()?.let { dateFormat.format(it) } ?: "Hoy",
+                                onDelete = { onDeleteMemory(item.id) }
+                            )
+                        }
+                    }
+
+                    6 -> {
+                        if (storyMilestones.isEmpty()) {
+                            item {
+                                EmptyHubCard(
+                                    emoji = "📖",
+                                    title = "Construyan Nuestra Historia",
+                                    body = "Agrega momentos inolvidables: primer beso, primer viaje, aniversario o promesa especial."
+                                )
+                            }
+                        }
+                        items(storyMilestones, key = { it.id }) { milestone ->
+                            MemoryCard(
+                                memory = milestone,
+                                dateText = milestone.eventTimestamp?.let { dateFormat.format(Date(it)) }
+                                    ?: milestone.createdAt?.toDate()?.let { dateFormat.format(it) }
+                                    ?: "Recuerdo",
+                                onDelete = { onDeleteMemory(milestone.id) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (selectedTab == 5 || selectedTab == 6) {
+            FloatingActionButton(
+                onClick = { showAddDialog = true },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(20.dp)
+                    .testTag("hub_add_memory_fab")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Agregar recuerdo")
+            }
+        }
+    }
+
+    if (showAddDialog) {
+        var title by remember { mutableStateOf("") }
+        var body by remember { mutableStateOf("") }
+        val isStory = selectedTab == 6
+
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            title = {
+                Text(
+                    text = if (isStory) "Nuevo Momento de Historia 📖" else "Nueva Nota al Frasco 🍯",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text(if (isStory) "Título del hito" else "Título de la nota") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = body,
+                        onValueChange = { body = it },
+                        label = { Text("Cuéntalo con cariño...") },
+                        minLines = 3,
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (title.isNotBlank() || body.isNotBlank()) {
+                            onSaveMemory(
+                                if (isStory) "story" else "note",
+                                title.ifBlank { if (isStory) "Momento especial" else "Nota de amor" },
+                                body.ifBlank { title },
+                                if (isStory) "✨" else "🍯"
+                            )
+                            showAddDialog = false
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Guardar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddDialog = false }) { Text("Cancelar") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun EmptyHubCard(emoji: String, title: String, body: String) {
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(emoji, fontSize = 36.sp)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun MemoryCard(
+    memory: CoupleMemoryDoc,
+    dateText: String,
+    onDelete: () -> Unit
+) {
+    Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "${memory.emoji ?: "💌"} ${memory.title}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(memory.body, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = dateText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Default.Delete, contentDescription = "Eliminar recuerdo")
+            }
+        }
+    }
+}

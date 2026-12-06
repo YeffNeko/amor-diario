@@ -1,0 +1,263 @@
+package com.example.amordiario.ai
+
+import android.util.Log
+import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.LatLng
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.Tool
+import com.google.firebase.ai.type.ToolConfig
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.retrievalConfig
+import com.google.firebase.ai.type.thinkingConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withTimeout
+
+private const val TAG = "CupidoAiService"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+)
+
+enum class CupidoAiMode(val label: String, val emoji: String, val description: String) {
+    LOVE_LETTER("Carta Romántica", "💌", "Poemas o cartas personalizadas para tu pareja"),
+    MOVIES_SERIES("Pelis y Series", "🎬", "Recomendaciones inteligentes de películas y series para ver juntos"),
+    SMART_COACH("Cupido Pro", "🧠", "Consejos inteligentes con el contexto real de su relación, clima y gustos"),
+    DISTANCE_DATE("Cita a Distancia", "🌍", "Planes creativos para hacer juntos desde lejos"),
+    MOOD_ADVICE("Consejo de Pareja", "💞", "Empatía y gestos según cómo se siente tu pareja"),
+    DAILY_QUESTION("Pregunta Profunda", "✨", "Genera una pregunta única para conocerse más"),
+    KARAOKE_DUET("Dueto Karaoke", "🎤", "Crea una letra romántica de dueto con turnos para cantar"),
+    TASTE_PLANNER("Planificador", "🗓️", "Arma un plan de cita exacto según sus gustos favoritos")
+}
+
+data class GroundedMapPlace(
+    val title: String,
+    val uri: String,
+    val placeId: String?
+)
+
+data class GoogleMapsDiscoveryResult(
+    val summaryText: String,
+    val places: List<GroundedMapPlace>
+)
+
+class CupidoAiService {
+
+    private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = modelName,
+            systemInstruction = content {
+                text(
+                    "Eres Cupido AI Pro, una inteligencia emocional y creativa experta en relaciones de pareja " +
+                        "(presenciales y a distancia). Tienes memoria del contexto que te pasan (nombres, días juntos, " +
+                        "clima real de cada ciudad, estado de ánimo, distancia y gustos compartidos). " +
+                        "Responde en español natural, cercano, práctico y específico — evitando clichés vacíos — " +
+                        "con formato claro usando viñetas o secciones cortas cuando recomiendes películas, series o planes."
+                )
+            },
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
+            }
+        )
+
+    private val primaryModel by lazy {
+        createModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
+    }
+
+    private val fallbackModel by lazy {
+        createModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary Gemini model timed out; failing over", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) throw e
+            Log.w(TAG, "Primary Gemini model hit transient error; failing over", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+    }
+
+    fun streamCupidoPrompt(
+        mode: CupidoAiMode,
+        userContext: String,
+        myName: String,
+        partnerName: String,
+        partnerMood: String? = null,
+        distanceKm: Int? = null,
+        coupleTastes: String? = null,
+        weatherSummary: String? = null,
+        daysTogether: Long? = null
+    ): Flow<String> = flow {
+        val distanceContext = if (distanceKm != null && distanceKm > 0) {
+            " Están separados por $distanceKm km."
+        } else ""
+        val moodContext = if (!partnerMood.isNullOrBlank()) {
+            " Estado de ánimo actual de $partnerName: $partnerMood."
+        } else ""
+        val tastesContext = if (!coupleTastes.isNullOrBlank()) {
+            " Gustos guardados de la pareja: $coupleTastes."
+        } else ""
+        val weatherContext = if (!weatherSummary.isNullOrBlank()) {
+            " Clima actual real: $weatherSummary."
+        } else ""
+        val daysContext = if (daysTogether != null && daysTogether > 0) {
+            " Llevan $daysTogether días juntos."
+        } else ""
+        val fullProfileCtx = "$daysContext$distanceContext$moodContext$tastesContext$weatherContext"
+
+        val prompt = when (mode) {
+            CupidoAiMode.LOVE_LETTER ->
+                "Escribe una carta de amor emotiva y muy personal de $myName para $partnerName.$fullProfileCtx " +
+                    "Contexto extra: ${userContext.ifBlank { "Quiero recordarle lo especial que es para mí." }}"
+            CupidoAiMode.MOVIES_SERIES ->
+                "Recomienda 4 películas o series reales y excelentes para que $myName y $partnerName vean juntos hoy " +
+                    "(o sincronizados por videollamada).$fullProfileCtx " +
+                    "Preferencia o género pedido: ${userContext.ifBlank { "Mix romántico, comedia ligera y alguna serie adictiva" }}. " +
+                    "Para cada recomendación indica: 🎬 Título real (y si es Película o Serie), 🎭 Género/Vibra, " +
+                    "💬 Por qué es perfecta para ellos según su ánimo/clima, y 🍿 Tip para verla juntos (ej. snack o dinámica)."
+            CupidoAiMode.SMART_COACH ->
+                "Actúa como consejero inteligente de pareja para $myName y $partnerName.$fullProfileCtx " +
+                    "Consulta o situación del usuario: ${userContext.ifBlank { "Quiero ideas concretas para sorprender hoy y fortalecer nuestra conexión." }} " +
+                    "Da 3 acciones concretas, personalizadas al clima, ánimo y gustos, listas para hacer hoy."
+            CupidoAiMode.DISTANCE_DATE ->
+                "Propón 3 ideas detalladas y fáciles de hacer hoy para una cita a distancia entre $myName y $partnerName.$fullProfileCtx " +
+                    "Preferencias: ${userContext.ifBlank { "Algo acogedor para disfrutar por videollamada, dibujo o mensaje." }}"
+            CupidoAiMode.MOOD_ADVICE ->
+                "Ayuda a $myName a sorprender o apoyar con mucho amor a $partnerName.$fullProfileCtx " +
+                    "Situación: ${userContext.ifBlank { "Quiero alegrarle el día y hacerlo sentir muy amado." }}"
+            CupidoAiMode.DAILY_QUESTION ->
+                "Crea 1 pregunta original, profunda o divertida para que $myName y $partnerName conversen hoy, " +
+                    "más una breve explicación de por qué conecta a la pareja.$fullProfileCtx " +
+                    "Tema preferido: ${userContext.ifBlank { "sueños juntos y recuerdos" }}"
+            CupidoAiMode.KARAOKE_DUET ->
+                "Escribe la letra corta de una canción romántica en formato karaoke dueto entre $myName y $partnerName.$fullProfileCtx " +
+                    "Marca cada verso con [Tú], [Tu Pareja] o [Juntos]. Estilo o canción inspirada: ${userContext.ifBlank { "balada romántica alegre para YouTube Music" }}"
+            CupidoAiMode.TASTE_PLANNER ->
+                "Diseña un plan paso a paso para una cita memorable entre $myName y $partnerName.$fullProfileCtx " +
+                    "Gustos y detalles de la pareja: ${userContext.ifBlank { "comida rica, música suave, paisaje bonito y conversación sin prisas" }}"
+        }
+
+        val fullBuffer = StringBuilder()
+        runWithFallback { model ->
+            fullBuffer.clear()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    fullBuffer.append(delta)
+                    emit(fullBuffer.toString())
+                }
+            }
+        }
+    }
+
+    suspend fun discoverNearbyCouplePlaces(
+        categoryQuery: String,
+        latitude: Double?,
+        longitude: Double?,
+        cityLabel: String?
+    ): GoogleMapsDiscoveryResult {
+        val retrieval = retrievalConfig {
+            latLng = if (latitude != null && longitude != null) LatLng(latitude, longitude) else null
+            languageCode = "es"
+        }
+        val mapsToolConfig = ToolConfig(retrievalConfig = retrieval)
+
+        val primaryMapsModel = Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            tools = listOf(Tool.googleMaps()),
+            toolConfig = mapsToolConfig
+        )
+        val fallbackMapsModel = Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            tools = listOf(Tool.googleMaps()),
+            toolConfig = mapsToolConfig
+        )
+
+        val locationHint = when {
+            !cityLabel.isNullOrBlank() -> "cerca de $cityLabel"
+            latitude != null && longitude != null -> "cerca de las coordenadas $latitude, $longitude"
+            else -> "en lugares públicos populares para parejas"
+        }
+
+        val prompt = "Recomienda 4 lugares reales y específicos $locationHint que coincidan con: $categoryQuery. " +
+            "Describe brevemente por qué son ideales para una cita en pareja o para disfrutar paisajes bonitos."
+
+        val response = try {
+            withTimeout(PRIMARY_TIMEOUT_MS) { primaryMapsModel.generateContent(prompt) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            withTimeout(FALLBACK_TIMEOUT_MS) { fallbackMapsModel.generateContent(prompt) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) throw e
+            withTimeout(FALLBACK_TIMEOUT_MS) { fallbackMapsModel.generateContent(prompt) }
+        }
+
+        val chunks = response.candidates.firstOrNull()
+            ?.groundingMetadata
+            ?.groundingChunks
+            .orEmpty()
+            .mapNotNull { chunk ->
+                val maps = chunk.maps ?: return@mapNotNull null
+                val title = maps.title?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val uri = maps.uri?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                GroundedMapPlace(title = title, uri = uri, placeId = maps.placeId)
+            }
+            .distinctBy { it.uri }
+
+        return GoogleMapsDiscoveryResult(
+            summaryText = response.text.orEmpty().ifBlank {
+                "Lugares sugeridos en Google Maps para disfrutar en pareja."
+            },
+            places = chunks
+        )
+    }
+}
