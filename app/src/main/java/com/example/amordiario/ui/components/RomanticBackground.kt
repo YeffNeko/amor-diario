@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.amordiario.data.AmorThemePreset
 import kotlin.math.cos
@@ -42,8 +45,8 @@ fun RomanticBackground(
         AmorThemePreset.LAVENDER -> Triple(Color(0xFFF6EEFF), Color(0xFFECE0FF), Color(0xFFFDF9FF))
         AmorThemePreset.SUNSET -> Triple(Color(0xFFFFEFE6), Color(0xFFFFDDD0), Color(0xFFFFF8F2))
         AmorThemePreset.MINT -> Triple(Color(0xFFE7F9F2), Color(0xFFD6F4EB), Color(0xFFF5FCFA))
-        AmorThemePreset.ROSE_CLASSIC -> Triple(Color(0xFFFFF0F5), Color(0xFFFFE5EC), Color(0xFFFFF8F8))
-        AmorThemePreset.FALLOUT_VAULT3 -> Triple(Color(0xFF050D07), Color(0xFF0C1C10), Color(0xFF071109))
+        AmorThemePreset.ROSE_CLASSIC -> Triple(Color(0xFFFAF6F8), Color(0xFFF5EEF2), Color(0xFFFAF7F9))
+        AmorThemePreset.FALLOUT_VAULT3 -> Triple(Color(0xFF020904), Color(0xFF041408), Color(0xFF020904))
         AmorThemePreset.FALLOUT_VAULT4 -> Triple(Color(0xFF0B1422), Color(0xFF14253D), Color(0xFF0D1726))
         AmorThemePreset.MINECRAFT_CRAFT -> Triple(Color(0xFFE2F5FF), Color(0xFFECFAE8), Color(0xFFF4EDE4))
         AmorThemePreset.FORTNITE_PULSE -> Triple(Color(0xFF120729), Color(0xFF230E4D), Color(0xFF101233))
@@ -56,20 +59,20 @@ fun RomanticBackground(
         AmorThemePreset.AURORA_BOREALIS -> Triple(Color(0xFF05131F), Color(0xFF0B2536), Color(0xFF081421))
         AmorThemePreset.CHERRY_GARDEN -> Triple(Color(0xFFFFEDF4), Color(0xFFFCE5EE), Color(0xFFFFF9FB))
         AmorThemePreset.MOUNTAIN_CABIN -> Triple(Color(0xFF120F0D), Color(0xFF241B15), Color(0xFF14110F))
-        AmorThemePreset.LIQUID_GLASS -> Triple(Color(0xFFD9F1FF), Color(0xFFECF4FF), Color(0xFFF6FBFF))
+        AmorThemePreset.LIQUID_GLASS -> Triple(Color(0xFF1648B8), Color(0xFF0284C7), Color(0xFF5B21B6))
     }
 
-    val topColor by animateColorAsState(targetValue = targetTop, animationSpec = tween(700), label = "bg_top")
-    val midColor by animateColorAsState(targetValue = targetMid, animationSpec = tween(700), label = "bg_mid")
-    val bottomColor by animateColorAsState(targetValue = targetBottom, animationSpec = tween(700), label = "bg_bottom")
+    val topColor by animateColorAsState(targetValue = targetTop, animationSpec = tween(450), label = "bg_top")
+    val midColor by animateColorAsState(targetValue = targetMid, animationSpec = tween(450), label = "bg_mid")
+    val bottomColor by animateColorAsState(targetValue = targetBottom, animationSpec = tween(450), label = "bg_bottom")
 
     val orbColorPrimary = when (resolvedPreset) {
         AmorThemePreset.STARRY_NIGHT -> Color(0xFFFF4081).copy(alpha = 0.14f)
         AmorThemePreset.LAVENDER -> Color(0xFF9C4DCC).copy(alpha = 0.15f)
         AmorThemePreset.SUNSET -> Color(0xFFFF7043).copy(alpha = 0.16f)
         AmorThemePreset.MINT -> Color(0xFF00BFA5).copy(alpha = 0.15f)
-        AmorThemePreset.ROSE_CLASSIC -> Color(0xFFFF80AB).copy(alpha = 0.16f)
-        AmorThemePreset.FALLOUT_VAULT3 -> Color(0xFF42FF7E).copy(alpha = 0.12f)
+        AmorThemePreset.ROSE_CLASSIC -> Color(0xFFE11D48).copy(alpha = 0.055f)
+        AmorThemePreset.FALLOUT_VAULT3 -> Color(0xFF39FF14).copy(alpha = 0.06f)
         AmorThemePreset.FALLOUT_VAULT4 -> Color(0xFF3A8BFF).copy(alpha = 0.16f)
         AmorThemePreset.MINECRAFT_CRAFT -> Color(0xFF56C242).copy(alpha = 0.14f)
         AmorThemePreset.FORTNITE_PULSE -> Color(0xFF00E5FF).copy(alpha = 0.16f)
@@ -82,7 +85,7 @@ fun RomanticBackground(
         AmorThemePreset.AURORA_BOREALIS -> Color(0xFF2EE59D).copy(alpha = 0.18f)
         AmorThemePreset.CHERRY_GARDEN -> Color(0xFFFF80AB).copy(alpha = 0.16f)
         AmorThemePreset.MOUNTAIN_CABIN -> Color(0xFFFF8F3F).copy(alpha = 0.15f)
-        AmorThemePreset.LIQUID_GLASS -> Color(0xFF38BDF8).copy(alpha = 0.22f)
+        AmorThemePreset.LIQUID_GLASS -> Color(0xFF38BDF8).copy(alpha = 0.48f)
     }
 
     val orbColorSecondary = when (resolvedPreset) {
@@ -90,8 +93,8 @@ fun RomanticBackground(
         AmorThemePreset.LAVENDER -> Color(0xFFF48FB1).copy(alpha = 0.14f)
         AmorThemePreset.SUNSET -> Color(0xFFFFB74D).copy(alpha = 0.16f)
         AmorThemePreset.MINT -> Color(0xFFFF80AB).copy(alpha = 0.12f)
-        AmorThemePreset.ROSE_CLASSIC -> Color(0xFFFFB74D).copy(alpha = 0.14f)
-        AmorThemePreset.FALLOUT_VAULT3 -> Color(0xFFA3FF8F).copy(alpha = 0.08f)
+        AmorThemePreset.ROSE_CLASSIC -> Color(0xFFFB7185).copy(alpha = 0.045f)
+        AmorThemePreset.FALLOUT_VAULT3 -> Color(0xFFFFB000).copy(alpha = 0.04f)
         AmorThemePreset.FALLOUT_VAULT4 -> Color(0xFFF6C945).copy(alpha = 0.12f)
         AmorThemePreset.MINECRAFT_CRAFT -> Color(0xFF3CE0D0).copy(alpha = 0.13f)
         AmorThemePreset.FORTNITE_PULSE -> Color(0xFFFF2E93).copy(alpha = 0.15f)
@@ -104,7 +107,7 @@ fun RomanticBackground(
         AmorThemePreset.AURORA_BOREALIS -> Color(0xFF9C7CFF).copy(alpha = 0.16f)
         AmorThemePreset.CHERRY_GARDEN -> Color(0xFF81C784).copy(alpha = 0.14f)
         AmorThemePreset.MOUNTAIN_CABIN -> Color(0xFF66BB8A).copy(alpha = 0.12f)
-        AmorThemePreset.LIQUID_GLASS -> Color(0xFFA78BFA).copy(alpha = 0.18f)
+        AmorThemePreset.LIQUID_GLASS -> Color(0xFFC084FC).copy(alpha = 0.42f)
     }
 
     val drift: Float = if (animationsEnabled) {
@@ -126,8 +129,41 @@ fun RomanticBackground(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(topColor, midColor, bottomColor)))
+            .drawBehind {
+                drawRect(brush = Brush.verticalGradient(listOf(topColor, midColor, bottomColor)))
+            }
     ) {
+        if (resolvedPreset == AmorThemePreset.FALLOUT_VAULT3) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val w = size.width
+                        val h = size.height
+                        val scanlinePath = Path().apply {
+                            var y = 0f
+                            while (y < h) {
+                                moveTo(0f, y)
+                                lineTo(w, y)
+                                y += 18f
+                            }
+                        }
+                        val gridPath = Path().apply {
+                            val vStep = (w / 6f).coerceAtLeast(32f)
+                            var x = vStep
+                            while (x < w) {
+                                moveTo(x, 0f)
+                                lineTo(x, h)
+                                x += vStep
+                            }
+                        }
+                        onDrawBehind {
+                            drawPath(scanlinePath, color = Color(0xFF39FF14).copy(alpha = 0.085f), style = Stroke(1f))
+                            drawPath(gridPath, color = Color(0xFF39FF14).copy(alpha = 0.05f), style = Stroke(1f))
+                        }
+                    }
+            )
+        }
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -144,27 +180,30 @@ fun RomanticBackground(
 
             when (resolvedPreset) {
                 AmorThemePreset.FALLOUT_VAULT3 -> {
-                    // Subtle retro terminal scanlines
-                    val step = 18f
-                    var y = 0f
-                    while (y < h) {
-                        drawLine(
-                            color = Color(0xFF42FF7E).copy(alpha = 0.045f),
-                            start = Offset(0f, y),
-                            end = Offset(w, y),
-                            strokeWidth = 1.2f
-                        )
-                        y += step
-                    }
+                    // Subtle HUD radar crosshairs & calibration ring (no characters)
+                    val cx = w * 0.5f
+                    val cy = h * 0.34f
+                    drawCircle(
+                        color = Color(0xFF39FF14).copy(alpha = 0.09f),
+                        radius = w * 0.36f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.4f)
+                    )
+                    drawCircle(
+                        color = Color(0xFF39FF14).copy(alpha = 0.06f),
+                        radius = w * 0.20f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.1f)
+                    )
                 }
                 AmorThemePreset.MINECRAFT_CRAFT -> {
                     // Subtle floating voxel squares
-                    for (i in 0..10) {
+                    for (i in 0..8) {
                         val bx = ((i * 89 + 19) % 100) / 100f * w
-                        val by = ((i * 53 + 11) % 100) / 100f * h + sin(drift + i) * 6f
-                        val s = 14f + (i % 3) * 8f
+                        val by = ((i * 53 + 11) % 100) / 100f * h + sin(drift + i) * 5f
+                        val s = 14f + (i % 3) * 6f
                         drawRect(
-                            color = (if (i % 3 == 0) Color(0xFF4CAF50) else Color(0xFF3CE0D0)).copy(alpha = 0.11f),
+                            color = (if (i % 3 == 0) Color(0xFF4CAF50) else Color(0xFF3CE0D0)).copy(alpha = 0.09f),
                             topLeft = Offset(bx, by),
                             size = Size(s, s)
                         )
@@ -172,51 +211,51 @@ fun RomanticBackground(
                 }
                 AmorThemePreset.CHERRY_GARDEN -> {
                     // Soft drifting sakura petals
-                    for (i in 0..12) {
-                        val px = ((i * 79 + 17) % 100) / 100f * w + sin(drift + i) * 14f
+                    for (i in 0..10) {
+                        val px = ((i * 79 + 17) % 100) / 100f * w + sin(drift + i) * 12f
                         val py = ((i * 61 + 23) % 100) / 100f * h
                         drawOval(
-                            color = Color(0xFFFF85B3).copy(alpha = 0.25f),
+                            color = Color(0xFFFF85B3).copy(alpha = 0.20f),
                             topLeft = Offset(px, py),
                             size = Size(12f, 7f)
                         )
                     }
                 }
                 AmorThemePreset.LIQUID_GLASS -> {
-                    // Soft diagonal refraction sheen bands
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.36f),
-                        start = Offset(w * 0.1f + sin(drift) * 18f, -40f),
-                        end = Offset(w * 0.72f + sin(drift) * 18f, h * 0.55f),
-                        strokeWidth = w * 0.12f
+                    // Luminous refractive aurora caustics + glass specular streaks
+                    drawCircle(
+                        color = Color(0xFFF472B6).copy(alpha = 0.34f),
+                        radius = w * 0.36f,
+                        center = Offset(w * 0.80f + cos(drift) * 18f, h * 0.28f)
+                    )
+                    drawCircle(
+                        color = Color(0xFF67E8F9).copy(alpha = 0.28f),
+                        radius = w * 0.30f,
+                        center = Offset(w * 0.24f - cos(drift) * 14f, h * 0.84f)
                     )
                     drawLine(
-                        color = Color(0xFFE0F2FE).copy(alpha = 0.28f),
-                        start = Offset(w * 0.35f - cos(drift) * 16f, h * 0.42f),
-                        end = Offset(w * 1.05f - cos(drift) * 16f, h + 40f),
+                        color = Color.White.copy(alpha = 0.22f),
+                        start = Offset(w * 0.08f + sin(drift) * 14f, -40f),
+                        end = Offset(w * 0.78f + sin(drift) * 14f, h * 0.58f),
+                        strokeWidth = w * 0.14f
+                    )
+                    drawLine(
+                        color = Color(0xFFE0F2FE).copy(alpha = 0.20f),
+                        start = Offset(w * 0.32f - cos(drift) * 12f, h * 0.38f),
+                        end = Offset(w * 1.08f - cos(drift) * 12f, h + 40f),
                         strokeWidth = w * 0.10f
                     )
-                    // Frosted translucent liquid glass droplets with specular rim
-                    for (i in 0..8) {
-                        val gx = ((i * 67 + 15) % 90 + 5) / 100f * w + sin(drift + i * 0.9f) * 16f
-                        val gy = ((i * 59 + 12) % 88 + 6) / 100f * h + cos(drift + i * 0.7f) * 14f
-                        val radius = 26f + (i % 4) * 16f
-                        val tint = when (i % 3) {
-                            0 -> Color(0xFF7DD3FC).copy(alpha = 0.18f)
-                            1 -> Color(0xFFC4B5FD).copy(alpha = 0.16f)
-                            else -> Color.White.copy(alpha = 0.30f)
-                        }
+                    for (i in 0..5) {
+                        val gx = ((i * 73 + 18) % 86 + 7) / 100f * w + sin(drift + i * 0.9f) * 12f
+                        val gy = ((i * 61 + 14) % 84 + 8) / 100f * h + cos(drift + i * 0.7f) * 10f
+                        val radius = 26f + (i % 3) * 16f
+                        val tint = if (i % 2 == 0) Color(0xFF7DD3FC).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.22f)
                         drawCircle(color = tint, radius = radius, center = Offset(gx, gy))
                         drawCircle(
-                            color = Color.White.copy(alpha = 0.58f),
+                            color = Color.White.copy(alpha = 0.72f),
                             radius = radius,
                             center = Offset(gx, gy),
-                            style = Stroke(width = 2.2f)
-                        )
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.72f),
-                            radius = radius * 0.22f,
-                            center = Offset(gx - radius * 0.34f, gy - radius * 0.34f)
+                            style = Stroke(width = 2.0f)
                         )
                     }
                 }

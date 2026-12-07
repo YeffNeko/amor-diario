@@ -22,8 +22,13 @@ data class GlanceWidgetPalette(
     val bodyColor: Color,
     val chipBg: Color,
     val chipText: Color,
-    val isGlass: Boolean
-)
+    val isGlass: Boolean,
+    val isPipBoy: Boolean = false
+) {
+    val outerRadiusDp: Int get() = if (isPipBoy) 10 else 24
+    val innerRadiusDp: Int get() = if (isPipBoy) 8 else 22
+    val cardRadiusDp: Int get() = if (isPipBoy) 8 else 16
+}
 
 data class WidgetSnapshotState(
     val isLoggedIn: Boolean,
@@ -47,7 +52,8 @@ data class WidgetSnapshotState(
     val lastMessageAtMillis: Long,
     val heartbeatFeedback: String,
     val heartbeatSentAtMillis: Long,
-    val themeKey: String
+    val themeKey: String,
+    val bondMode: String
 )
 
 object GlanceWidgetThemeHelper {
@@ -81,7 +87,7 @@ object GlanceWidgetThemeHelper {
         return WidgetSnapshotState(
             isLoggedIn = isLoggedIn,
             hasCouple = hasCouple,
-            coupleTitle = prefs.getString(AmorWidgetProvider.KEY_COUPLE_TITLE, "💖 Amor Diario") ?: "💖 Amor Diario",
+            coupleTitle = prefs.getString(AmorWidgetProvider.KEY_COUPLE_TITLE, "✨ CoreLink") ?: "✨ CoreLink",
             myInitials = prefs.getString(AmorWidgetProvider.KEY_MY_INITIALS, "TÚ") ?: "TÚ",
             partnerInitials = prefs.getString(AmorWidgetProvider.KEY_PARTNER_INITIALS, "❤️") ?: "❤️",
             partnerName = prefs.getString(AmorWidgetProvider.KEY_PARTNER_NAME, "Mi Amor") ?: "Mi Amor",
@@ -102,7 +108,8 @@ object GlanceWidgetThemeHelper {
             heartbeatFeedback = prefs.getString(AmorWidgetProvider.KEY_HEARTBEAT_FEEDBACK, "") ?: "",
             heartbeatSentAtMillis = prefs.getLong(AmorWidgetProvider.KEY_HEARTBEAT_SENT_AT, 0L),
             themeKey = prefs.getString(AmorWidgetProvider.KEY_THEME_KEY, AmorThemePreset.ROSE_CLASSIC.key)
-                ?: AmorThemePreset.ROSE_CLASSIC.key
+                ?: AmorThemePreset.ROSE_CLASSIC.key,
+            bondMode = prefs.getString(AmorWidgetProvider.KEY_BOND_MODE, "couple") ?: "couple"
         )
     }
 
@@ -142,7 +149,8 @@ object GlanceWidgetThemeHelper {
                 bodyColor = Color(0xFF8BE878),
                 chipBg = Color(0xFF193C18),
                 chipText = Color(0xFFAAFF8C),
-                isGlass = false
+                isGlass = false,
+                isPipBoy = true
             )
             AmorThemePreset.FALLOUT_VAULT4.key -> GlanceWidgetPalette(
                 outerBg = Color(0xF20D1F33),

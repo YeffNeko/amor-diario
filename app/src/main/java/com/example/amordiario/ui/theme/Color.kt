@@ -3,27 +3,27 @@ package com.example.amordiario.ui.theme
 import androidx.compose.ui.graphics.Color
 import com.example.amordiario.data.AmorThemePreset
 
-// 1. Rosa Clásico (Light)
-val RosePrimaryLight = Color(0xFFD81B60)
+// 1. Rosa Clásico / Base Pareja (Modern Clean Stone & Crimson Editorial)
+val RosePrimaryLight = Color(0xFFE11D48)
 val OnRoseLight = Color(0xFFFFFFFF)
-val RoseContainerLight = Color(0xFFFFD9E2)
-val OnRoseContainerLight = Color(0xFF3E001D)
+val RoseContainerLight = Color(0xFFFFE4EA)
+val OnRoseContainerLight = Color(0xFF4C0519)
 
-val CoralSecondaryLight = Color(0xFF9C4146)
+val CoralSecondaryLight = Color(0xFFBE4B65)
 val OnCoralLight = Color(0xFFFFFFFF)
-val CoralContainerLight = Color(0xFFFFDAD9)
-val OnCoralContainerLight = Color(0xFF40000A)
+val CoralContainerLight = Color(0xFFFCEBF0)
+val OnCoralContainerLight = Color(0xFF3E0A17)
 
-val GoldTertiaryLight = Color(0xFF8C5000)
+val GoldTertiaryLight = Color(0xFFB45309)
 val OnGoldLight = Color(0xFFFFFFFF)
-val GoldContainerLight = Color(0xFFFFDCBE)
-val OnGoldContainerLight = Color(0xFF2D1600)
+val GoldContainerLight = Color(0xFFFEF3C7)
+val OnGoldContainerLight = Color(0xFF451A03)
 
-val SurfaceLight = Color(0xFFFFF8F8)
-val OnSurfaceLight = Color(0xFF22191C)
-val SurfaceVariantLight = Color(0xFFF3DDE1)
-val OnSurfaceVariantLight = Color(0xFF514347)
-val OutlineLight = Color(0xFF837377)
+val SurfaceLight = Color(0xFFFFFFFF)
+val OnSurfaceLight = Color(0xFF171215)
+val SurfaceVariantLight = Color(0xFFF4EFF2)
+val OnSurfaceVariantLight = Color(0xFF5D5055)
+val OutlineLight = Color(0xFFDAD0D5)
 
 // 2. Noche Estrellada (Dark)
 val RosePrimaryDark = Color(0xFFFF80AB)

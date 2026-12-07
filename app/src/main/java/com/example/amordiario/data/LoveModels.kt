@@ -6,6 +6,47 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
+enum class BondMode(
+    val key: String,
+    val label: String,
+    val emoji: String,
+    val partnerNoun: String,
+    val navTabLabel: String
+) {
+    COUPLE("couple", "Pareja", "💞", "pareja", "Pareja"),
+    FRIENDS("friends", "Amigos", "🤝", "amistad", "Amigos");
+
+    companion object {
+        fun fromKey(raw: String?): BondMode =
+            entries.firstOrNull { it.key.equals(raw?.trim(), ignoreCase = true) } ?: COUPLE
+    }
+}
+
+object BondModeHelper {
+    private const val PREFIX_START = "__bond:"
+    private const val PREFIX_END = "__|"
+
+    fun extractBondMode(rawCoupleTastes: String?): BondMode? {
+        val raw = rawCoupleTastes?.trim().orEmpty()
+        if (!raw.startsWith(PREFIX_START)) return null
+        val endIdx = raw.indexOf(PREFIX_END)
+        if (endIdx <= PREFIX_START.length) return null
+        return BondMode.fromKey(raw.substring(PREFIX_START.length, endIdx))
+    }
+
+    fun cleanTastes(rawCoupleTastes: String?): String {
+        val raw = rawCoupleTastes?.trim().orEmpty()
+        if (!raw.startsWith(PREFIX_START)) return raw
+        val endIdx = raw.indexOf(PREFIX_END)
+        return if (endIdx >= 0) raw.substring(endIdx + PREFIX_END.length).trim() else raw
+    }
+
+    fun encode(mode: BondMode, rawOrCleanTastes: String): String {
+        val clean = cleanTastes(rawOrCleanTastes).trim()
+        return "${PREFIX_START}${mode.key}${PREFIX_END}$clean".take(1200)
+    }
+}
+
 enum class ThemeCategory(val title: String, val emoji: String) {
     COUPLE("Pareja", "💞"),
     SCENIC("Paisajes", "🏞️"),
@@ -64,6 +105,27 @@ enum class AmorThemePreset(
                         { it.displayName }
                     )
                 )
+    }
+}
+
+enum class AppFontPreset(
+    val key: String,
+    val displayName: String,
+    val subtitle: String,
+    val emoji: String
+) {
+    THEME_DEFAULT("theme_default", "Según el tema", "Tipografía nativa de cada estilo", "✨"),
+    LAZENBY_COMPUTER("lazenby_computer", "Lazenby Computer", "Ordenador retro estilizado", "🖥️"),
+    MILLENNIA("millennia", "Millennia", "Geométrica moderna futurista", "🛸"),
+    PIXELOID("pixeloid", "Pixeloid", "Pixel art nítido y legible", "👾"),
+    ZIG("zig", "Zig", "Arcade clásico de 8 bits", "🕹️"),
+    HANDMADE_ALPHABET("handmade_alphabet", "Handmade Alphabet", "Trazo artesanal hecho a mano", "✍️"),
+    SIMONETTA("simonetta", "Simonetta", "Editorial elegante y suave", "📖"),
+    ROMANTICA("romantica", "Romántica", "Cursiva caligráfica suave", "💌");
+
+    companion object {
+        fun fromKey(raw: String?): AppFontPreset =
+            entries.firstOrNull { it.key == raw } ?: THEME_DEFAULT
     }
 }
 

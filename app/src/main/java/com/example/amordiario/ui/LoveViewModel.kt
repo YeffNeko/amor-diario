@@ -11,7 +11,10 @@ import com.example.amordiario.ai.GroundedMapPlace
 import com.example.amordiario.auth.AuthSessionState
 import com.example.amordiario.auth.authSessionFlow
 import com.example.amordiario.data.AmorThemePreset
+import com.example.amordiario.data.AppFontPreset
 import com.example.amordiario.data.BlindQuestionAnswerDoc
+import com.example.amordiario.data.BondMode
+import com.example.amordiario.data.BondModeHelper
 import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
@@ -42,9 +45,11 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,7 +70,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Calendar
 import kotlin.math.abs
 
@@ -169,6 +176,7 @@ class LoveViewModel(
     private var seededMembersCoupleId: String? = null
     private var lastPartnerMoodKey: String? = null
     private var lastPartnerHugMillis: Long? = null
+    private var lastPartnerHugNotifiedAtMs: Long = 0L
     private var lastTypingWriteMillis: Long = 0L
     private var lastReadSentMillis: Long = 0L
 
@@ -177,6 +185,9 @@ class LoveViewModel(
 
     val themePreset: StateFlow<AmorThemePreset> = preferences.themePresetFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AmorThemePreset.ROSE_CLASSIC)
+
+    val fontPreset: StateFlow<AppFontPreset> = preferences.fontPresetFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AppFontPreset.THEME_DEFAULT)
 
     val isDarkMode: StateFlow<Boolean> = preferences.isDarkModeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
@@ -264,11 +275,18 @@ class LoveViewModel(
             if (coupleId.isBlank()) flowOf(null)
             else repository.observeCoupleRoom(coupleId, currentUserId)
                 .catch { error ->
-                    unwrapFirestoreError("No pudimos abrir tu sala de pareja", error, "sala de pareja (couples/$coupleId)", attemptAutoRepair = true)
+                    unwrapFirestoreError("No pudimos abrir tu sala", error, "sala (couples/$coupleId)", attemptAutoRepair = true)
                     emit(null)
                 }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    val bondMode: StateFlow<BondMode> = combine(
+        coupleRoom.map { BondModeHelper.extractBondMode(it?.coupleTastes) },
+        preferences.bondModeFlow
+    ) { syncedMode, localMode ->
+        syncedMode ?: localMode
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), BondMode.COUPLE)
 
     val coupleMembers: StateFlow<List<CoupleMemberStatusDoc>> = activeCoupleIdFlow
         .flatMapLatest { coupleId ->
@@ -437,11 +455,13 @@ class LoveViewModel(
                 val newPartnerMsgs = list.filter {
                     it.id.isNotBlank() &&
                         it.id !in knownMessageIds &&
+                        it.senderUid.isNotBlank() &&
                         it.senderUid != currentUserId &&
                         it.coupleId == activeCoupleId
                 }
                 knownMessageIds = knownMessageIds + ids
                 val latest = newPartnerMsgs.lastOrNull() ?: return@collect
+                if (latest.senderUid == currentUserId) return@collect
 
                 val effect = when (latest.msgType) {
                     "hug" -> GameSoundEffect.HEARTBEAT
@@ -454,18 +474,25 @@ class LoveViewModel(
                     val lastNotified = preferences.lastNotifiedMessageIdFlow.first()
                     if (latest.id != lastNotified) {
                         preferences.setLastNotifiedMessageId(latest.id)
+                        if (latest.msgType == "hug") {
+                            val now = System.currentTimeMillis()
+                            if ((now - lastPartnerHugNotifiedAtMs) <= 6_000L) {
+                                return@collect
+                            }
+                            lastPartnerHugNotifiedAtMs = now
+                        }
                         val preview = when (latest.msgType) {
                             "voice" -> "🎙️ Nota de voz (${latest.audioDurationSec ?: 0}s)"
-                            "letter" -> "💌 Te envió una carta romántica"
+                            "letter" -> "💌 Te envió una dedicatoria"
                             "quiz" -> "✨ Compartió un duelo de preguntas"
                             "hug" -> "🫂 ¡Te envió un abrazo virtual!"
-                            "call_invite", "voice_call" -> "📞 ¡Te está llamando por voz en la app!"
-                            "video_call" -> "📹 ¡Te invita a videollamada en pareja!"
+                            "call_invite", "voice_call" -> "📞 ¡Te está llamando por voz en CoreLink!"
+                            "video_call" -> "📹 ¡Te invita a videollamada en CoreLink!"
                             "noteit" -> "🎨 Te envió un dibujo/foto NoteIt"
                             "karaoke" -> "🎤 Te invitó a cantar en Karaoke"
-                            "plan" -> "🗓️ Te compartió un plan de cita"
-                            "fitness" -> "💪 ¡Completó un reto físico contigo!"
-                            else -> latest.messageText.ifBlank { latest.stickerEmoji ?: "Nuevo mensaje de amor" }
+                            "plan" -> "🗓️ Te compartió un plan"
+                            "fitness" -> "💪 ¡Completó un reto contigo!"
+                            else -> latest.messageText.ifBlank { latest.stickerEmoji ?: "Nuevo mensaje" }
                         }
                         notificationManager.showPartnerMessageNotification(
                             coupleId = latest.coupleId,
@@ -565,7 +592,9 @@ class LoveViewModel(
             coupleMembers.collect { members ->
                 val activeCoupleId = userProfile.value?.coupleId.orEmpty()
                 if (activeCoupleId.isBlank()) return@collect
-                val partner = members.firstOrNull { it.userId != currentUserId } ?: return@collect
+                val partner = members.firstOrNull {
+                    it.userId.isNotBlank() && it.userId != currentUserId
+                } ?: return@collect
                 val moodKey = "${partner.moodEmoji}|${partner.moodLabel}|${partner.moodNote.orEmpty()}"
                 val hugMillis = partner.lastHugAt?.toDate()?.time ?: 0L
 
@@ -579,15 +608,19 @@ class LoveViewModel(
                 val prevHug = lastPartnerHugMillis ?: 0L
                 if (hugMillis > prevHug && hugMillis > 0L) {
                     lastPartnerHugMillis = hugMillis
-                    emitSound(GameSoundEffect.HEARTBEAT)
-                    if (notificationsEnabled.value) {
-                        notificationManager.showActivityNotification(
-                            coupleId = activeCoupleId,
-                            targetCoupleIdFilter = activeCoupleId,
-                            tagKey = "hug_$hugMillis",
-                            title = "💓 Latido y abrazo de ${partner.displayName}",
-                            body = "Te mandó un abrazo gigante ahora mismo 🫂"
-                        )
+                    val now = System.currentTimeMillis()
+                    if ((now - lastPartnerHugNotifiedAtMs) > 6_000L) {
+                        lastPartnerHugNotifiedAtMs = now
+                        emitSound(GameSoundEffect.HEARTBEAT)
+                        if (notificationsEnabled.value) {
+                            notificationManager.showActivityNotification(
+                                coupleId = activeCoupleId,
+                                targetCoupleIdFilter = activeCoupleId,
+                                tagKey = "hug_$hugMillis",
+                                title = "💓 Latido y abrazo de ${partner.displayName}",
+                                body = "Te mandó un abrazo gigante ahora mismo 🫂"
+                            )
+                        }
                     }
                 }
 
@@ -698,16 +731,39 @@ class LoveViewModel(
     }
 
     private fun syncFcmTokenSafely() {
-        viewModelScope.launch {
-            try {
-                val token = FirebaseMessaging.getInstance().token.await()
-                if (!token.isNullOrBlank()) {
-                    repository.syncMyFcmToken(token)
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!repository.isPlayServicesAvailable()) {
+                Log.d(TAG, "FCM registration bypassed: Google Play Services not active on this device.")
+                return@launch
+            }
+            val backoffMs = longArrayOf(0L, 1_500L, 3_500L)
+            for (waitMs in backoffMs) {
+                if (waitMs > 0L) delay(waitMs)
+                if (_isSigningOut.value || auth.currentUser?.uid != currentUserId) return@launch
+                try {
+                    val token = withTimeoutOrNull(8_000L) {
+                        FirebaseMessaging.getInstance().token.await()
+                    }
+                    if (!token.isNullOrBlank()) {
+                        val writeResult = repository.syncMyFcmToken(token)
+                        if (writeResult.isSuccess) {
+                            Log.d(TAG, "FCM token synced to Firestore")
+                            return@launch
+                        } else {
+                            Log.d(TAG, "FCM token Firestore sync deferred: ${writeResult.exceptionOrNull()?.message}")
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val msg = e.message.orEmpty()
+                    if ("SERVICE_NOT_AVAILABLE" in msg || "MISSING_INSTANCEID_SERVICE" in msg) {
+                        Log.d(TAG, "FCM service unavailable on attempt ($msg)")
+                    } else {
+                        Log.w(TAG, "FCM token registration issue: $msg")
+                        return@launch
+                    }
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "FCM token sync skipped: ${e.message}")
             }
         }
     }
@@ -756,6 +812,13 @@ class LoveViewModel(
     fun setThemePreset(preset: AmorThemePreset) {
         viewModelScope.launch {
             preferences.setThemePreset(preset)
+        }
+    }
+
+    fun setFontPreset(preset: AppFontPreset) {
+        viewModelScope.launch {
+            preferences.setFontPreset(preset)
+            _statusBanner.value = "Tipografía: ${preset.emoji} ${preset.displayName}"
         }
     }
 
@@ -1114,15 +1177,29 @@ class LoveViewModel(
         }
     }
 
+    fun setBondMode(mode: BondMode) {
+        viewModelScope.launch {
+            preferences.setBondMode(mode)
+            val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+                ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            if (!coupleId.isNullOrBlank()) {
+                val encoded = BondModeHelper.encode(mode, coupleRoom.value?.coupleTastes.orEmpty())
+                repository.updateCoupleTastes(coupleId, encoded)
+            }
+            _statusBanner.value = "Modo activo: ${mode.emoji} ${mode.label}"
+        }
+    }
+
     fun updateCoupleTastes(tastesCsv: String) {
         viewModelScope.launch {
             val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
                 ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
                 ?: return@launch
-            val result = repository.updateCoupleTastes(coupleId, tastesCsv)
+            val encoded = BondModeHelper.encode(bondMode.value, tastesCsv)
+            val result = repository.updateCoupleTastes(coupleId, encoded)
             _statusBanner.value = if (result.isSuccess) {
                 triggerHearts()
-                "¡Gustos de pareja actualizados! 💕"
+                "¡Gustos guardados en la nube! ✨"
             } else {
                 val err = result.exceptionOrNull()
                 if (err != null) formatFirestoreErrorForUser(err, "Error al guardar gustos")
@@ -1434,22 +1511,30 @@ class LoveViewModel(
         val coupleId = userProfile.value?.coupleId.orEmpty()
         if (coupleId.isBlank()) return
         val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
-        val partnerUid = members.firstOrNull { it != currentUserId } ?: currentUserId
         val senderName = userProfile.value?.boyfriendName ?: "Tú"
+        val isFriends = bondMode.value == BondMode.FRIENDS
 
         viewModelScope.launch {
-            repository.sendVirtualHug(coupleId, partnerUid)
+            repository.sendVirtualHug(coupleId)
             repository.sendChatMessage(
                 coupleId = coupleId,
                 memberUids = members,
                 senderName = senderName,
-                messageText = "¡Te envié un abrazo virtual enorme a través de la distancia! 🫂💖",
+                messageText = if (isFriends) {
+                    "¡Te envié un abrazo virtual y buena vibra! 🫂🤝"
+                } else {
+                    "¡Te envié un abrazo virtual enorme a través de la distancia! 🫂💞"
+                },
                 stickerEmoji = "🫂",
                 msgType = "hug"
             )
             emitSound(GameSoundEffect.HEARTBEAT)
             triggerHearts()
-            _statusBanner.value = "¡Abrazo virtual enviado a tu pareja! 🫂"
+            _statusBanner.value = if (isFriends) {
+                "🫂 Abrazo enviado a tu amistad"
+            } else {
+                "🫂 Abrazo virtual enviado a tu pareja"
+            }
         }
     }
 
@@ -1859,9 +1944,10 @@ class LoveViewModel(
                     partnerName = partnerName,
                     partnerMood = partnerMood,
                     distanceKm = distKm,
-                    coupleTastes = coupleRoom.value?.coupleTastes,
+                    coupleTastes = BondModeHelper.cleanTastes(coupleRoom.value?.coupleTastes),
                     weatherSummary = weatherSummary,
-                    daysTogether = daysTogether
+                    daysTogether = daysTogether,
+                    bondMode = bondMode.value
                 ).collect { chunkedText ->
                     if (chunkedText.isNotBlank()) {
                         finalBuffer = chunkedText

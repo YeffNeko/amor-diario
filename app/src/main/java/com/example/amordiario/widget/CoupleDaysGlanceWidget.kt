@@ -60,6 +60,8 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
             null
         }
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            action = "com.example.amordiario.GLANCE_COUPLE_DAYS"
+            putExtra(AmorWidgetProvider.EXTRA_OPEN_TAB, "our_love")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
 
@@ -82,14 +84,15 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
         avatarBitmap: android.graphics.Bitmap?,
         openAppIntent: Intent
     ) {
+        val isFriends = snapshot.bondMode == "friends"
         val statusLabel = when {
             !snapshot.isLoggedIn -> "Inicia sesión para conectar"
-            !snapshot.hasCouple -> "Conecta tu pareja"
+            !snapshot.hasCouple -> if (isFriends) "Conecta tu amistad" else "Conecta tu pareja"
             else -> snapshot.partnerLastSeen
         }
         val moodLabel = when {
             !snapshot.isLoggedIn -> "🔒 Sesión cerrada"
-            !snapshot.hasCouple -> "💌 Esperando pareja"
+            !snapshot.hasCouple -> if (isFriends) "🤝 Esperando conexión" else "💌 Esperando pareja"
             else -> snapshot.partnerMood
         }
 
@@ -97,7 +100,7 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
             modifier = GlanceModifier
                 .fillMaxSize()
                 .background(palette.borderColor)
-                .cornerRadius(24.dp)
+                .cornerRadius(palette.outerRadiusDp.dp)
                 .padding(if (palette.isGlass) 2.dp else 1.5.dp)
                 .clickable(actionStartActivity(openAppIntent))
         ) {
@@ -105,7 +108,7 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .background(palette.outerBg)
-                    .cornerRadius(22.dp)
+                    .cornerRadius(palette.innerRadiusDp.dp)
                     .padding(12.dp),
                 verticalAlignment = Alignment.Vertical.CenterVertically
             ) {
@@ -149,7 +152,7 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
 
                     Column(modifier = GlanceModifier.defaultWeight()) {
                         Text(
-                            text = if (snapshot.isLoggedIn) snapshot.coupleTitle else "Amor Diario",
+                            text = if (snapshot.isLoggedIn) snapshot.coupleTitle else "CoreLink",
                             style = TextStyle(
                                 color = ColorProvider(palette.titleColor),
                                 fontSize = 13.sp,
@@ -174,7 +177,7 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = if (snapshot.isLoggedIn && snapshot.hasCouple) snapshot.reunionBadge else "✨ v4.5.6",
+                            text = if (snapshot.isLoggedIn && snapshot.hasCouple) snapshot.reunionBadge else "✨ v5.0.0",
                             style = TextStyle(
                                 color = ColorProvider(palette.chipText),
                                 fontSize = 10.sp,
@@ -191,16 +194,21 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
                     modifier = GlanceModifier
                         .fillMaxWidth()
                         .background(palette.cardBg)
-                        .cornerRadius(16.dp)
+                        .cornerRadius(palette.cardRadiusDp.dp)
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = GlanceModifier.defaultWeight()) {
                         Text(
                             text = if (snapshot.isLoggedIn && snapshot.hasCouple) {
-                                "${snapshot.daysCount} ${if (snapshot.daysCount == 1L) "día juntos" else "días juntos"}"
+                                val unit = if (isFriends) {
+                                    if (snapshot.daysCount == 1L) "día conectados" else "días conectados"
+                                } else {
+                                    if (snapshot.daysCount == 1L) "día juntos" else "días juntos"
+                                }
+                                "${snapshot.daysCount} $unit"
                             } else {
-                                "Conecta tu pareja"
+                                if (isFriends) "Conecta tu amistad" else "Conecta tu pareja"
                             },
                             style = TextStyle(
                                 color = ColorProvider(palette.primaryColor),

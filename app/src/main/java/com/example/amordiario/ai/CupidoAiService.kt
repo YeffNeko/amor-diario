@@ -2,6 +2,7 @@ package com.example.amordiario.ai
 
 import android.net.Uri
 import android.util.Log
+import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleContentRepository
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
@@ -72,9 +73,9 @@ class CupidoAiService {
             modelName = modelName,
             systemInstruction = content {
                 text(
-                    "Eres Varka, una inteligencia emocional y creativa experta en relaciones de pareja " +
-                        "(presenciales y a distancia). Tienes memoria del contexto que te pasan (nombres, días juntos, " +
-                        "clima real de cada ciudad, estado de ánimo, distancia y gustos compartidos). " +
+                    "Eres Varka, la inteligencia emocional y creativa de CoreLink experta en vínculos cercanos " +
+                        "(tanto parejas como mejores amigos, presenciales y a distancia). Tienes memoria del contexto que te pasan (nombres, días vinculados, " +
+                        "clima real de cada ciudad, estado de ánimo, distancia, modo Pareja o Amigos y gustos compartidos). " +
                         "Responde en español natural, cercano, práctico y específico — evitando clichés vacíos — " +
                         "con formato claro usando viñetas o secciones cortas cuando recomiendes películas, series o planes."
                 )
@@ -135,8 +136,11 @@ class CupidoAiService {
         distanceKm: Int? = null,
         coupleTastes: String? = null,
         weatherSummary: String? = null,
-        daysTogether: Long? = null
+        daysTogether: Long? = null,
+        bondMode: BondMode = BondMode.COUPLE
     ): Flow<String> = flow {
+        val isFriends = bondMode == BondMode.FRIENDS
+        val relationNoun = if (isFriends) "mejores amigos" else "pareja"
         val distanceContext = if (distanceKm != null && distanceKm > 0) {
             " Están separados por $distanceKm km."
         } else ""
@@ -144,46 +148,51 @@ class CupidoAiService {
             " Estado de ánimo actual de $partnerName: $partnerMood."
         } else ""
         val tastesContext = if (!coupleTastes.isNullOrBlank()) {
-            " Gustos guardados de la pareja: $coupleTastes."
+            " Gustos guardados en común: $coupleTastes."
         } else ""
         val weatherContext = if (!weatherSummary.isNullOrBlank()) {
             " Clima actual real: $weatherSummary."
         } else ""
         val daysContext = if (daysTogether != null && daysTogether > 0) {
-            " Llevan $daysTogether días juntos."
+            if (isFriends) " Llevan $daysTogether días compartiendo amistad." else " Llevan $daysTogether días juntos."
         } else ""
-        val fullProfileCtx = "$daysContext$distanceContext$moodContext$tastesContext$weatherContext"
+        val fullProfileCtx = " Tipo de vínculo: $relationNoun.$daysContext$distanceContext$moodContext$tastesContext$weatherContext"
 
         val prompt = when (mode) {
             CupidoAiMode.LOVE_LETTER ->
-                "Escribe una carta de amor emotiva y muy personal de $myName para $partnerName.$fullProfileCtx " +
-                    "Contexto extra: ${userContext.ifBlank { "Quiero recordarle lo especial que es para mí." }}"
+                if (isFriends) {
+                    "Escribe una nota emotiva, auténtica y de gran aprecio de $myName para su amistad $partnerName.$fullProfileCtx " +
+                        "Contexto extra: ${userContext.ifBlank { "Quiero agradecerle su amistad y lo bien que la pasamos." }}"
+                } else {
+                    "Escribe una carta de amor emotiva y muy personal de $myName para $partnerName.$fullProfileCtx " +
+                        "Contexto extra: ${userContext.ifBlank { "Quiero recordarle lo especial que es para mí." }}"
+                }
             CupidoAiMode.MOVIES_SERIES ->
                 "Recomienda 4 películas o series reales y excelentes para que $myName y $partnerName vean juntos hoy " +
-                    "(o sincronizados por videollamada).$fullProfileCtx " +
-                    "Preferencia o género pedido: ${userContext.ifBlank { "Mix romántico, comedia ligera y alguna serie adictiva" }}. " +
+                    "(en modo $relationNoun, presencial o por videollamada).$fullProfileCtx " +
+                    "Preferencia o género pedido: ${userContext.ifBlank { if (isFriends) "Comedia, aventura, suspenso y alguna serie adictiva" else "Mix romántico, comedia ligera y alguna serie adictiva" }}. " +
                     "Para cada recomendación indica: 🎬 Título real (y si es Película o Serie), 🎭 Género/Vibra, " +
                     "💬 Por qué es perfecta para ellos según su ánimo/clima, y 🍿 Tip para verla juntos (ej. snack o dinámica)."
             CupidoAiMode.SMART_COACH ->
-                "Actúa como consejero inteligente de pareja para $myName y $partnerName.$fullProfileCtx " +
+                "Actúa como consejero inteligente en CoreLink para $myName y $partnerName ($relationNoun).$fullProfileCtx " +
                     "Consulta o situación del usuario: ${userContext.ifBlank { "Quiero ideas concretas para sorprender hoy y fortalecer nuestra conexión." }} " +
                     "Da 3 acciones concretas, personalizadas al clima, ánimo y gustos, listas para hacer hoy."
             CupidoAiMode.DISTANCE_DATE ->
-                "Propón 3 ideas detalladas y fáciles de hacer hoy para una cita a distancia entre $myName y $partnerName.$fullProfileCtx " +
-                    "Preferencias: ${userContext.ifBlank { "Algo acogedor para disfrutar por videollamada, dibujo o mensaje." }}"
+                "Propón 3 ideas detalladas y fáciles de hacer hoy para un plan a distancia entre $myName y $partnerName ($relationNoun).$fullProfileCtx " +
+                    "Preferencias: ${userContext.ifBlank { "Algo entretenido para disfrutar por videollamada, dibujo o mensaje." }}"
             CupidoAiMode.MOOD_ADVICE ->
-                "Ayuda a $myName a sorprender o apoyar con mucho amor a $partnerName.$fullProfileCtx " +
-                    "Situación: ${userContext.ifBlank { "Quiero alegrarle el día y hacerlo sentir muy amado." }}"
+                "Ayuda a $myName a sorprender o apoyar con empatía a $partnerName ($relationNoun).$fullProfileCtx " +
+                    "Situación: ${userContext.ifBlank { "Quiero alegrarle el día y hacerle sentir muy valorado." }}"
             CupidoAiMode.DAILY_QUESTION ->
-                "Crea 1 pregunta original, profunda o divertida para que $myName y $partnerName conversen hoy, " +
-                    "más una breve explicación de por qué conecta a la pareja.$fullProfileCtx " +
-                    "Tema preferido: ${userContext.ifBlank { "sueños juntos y recuerdos" }}"
+                "Crea 1 pregunta original, profunda o divertida para que $myName y $partnerName ($relationNoun) conversen hoy, " +
+                    "más una breve explicación de por qué los conecta.$fullProfileCtx " +
+                    "Tema preferido: ${userContext.ifBlank { "anécdotas, sueños y recuerdos" }}"
             CupidoAiMode.KARAOKE_DUET ->
-                "Escribe la letra corta de una canción romántica en formato karaoke dueto entre $myName y $partnerName.$fullProfileCtx " +
-                    "Marca cada verso con [Tú], [Tu Pareja] o [Juntos]. Estilo o canción inspirada: ${userContext.ifBlank { "balada romántica alegre para YouTube Music" }}"
+                "Escribe la letra corta de una canción en formato karaoke dueto entre $myName y $partnerName ($relationNoun).$fullProfileCtx " +
+                    "Marca cada verso con [Tú], [$partnerName] o [Juntos]. Estilo o canción inspirada: ${userContext.ifBlank { if (isFriends) "himno alegre pop/rock para cantar a todo pulmón" else "balada romántica alegre para YouTube Music" }}"
             CupidoAiMode.TASTE_PLANNER ->
-                "Diseña un plan paso a paso para una cita memorable entre $myName y $partnerName.$fullProfileCtx " +
-                    "Gustos y detalles de la pareja: ${userContext.ifBlank { "comida rica, música suave, paisaje bonito y conversación sin prisas" }}"
+                "Diseña un plan paso a paso para una salida o plan memorable entre $myName y $partnerName ($relationNoun).$fullProfileCtx " +
+                    "Gustos y detalles compartidos: ${userContext.ifBlank { "comida rica, música genial, paisaje bonito y buena charla" }}"
         }
 
         val fullBuffer = StringBuilder()

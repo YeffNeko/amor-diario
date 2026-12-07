@@ -14,8 +14,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,10 +34,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Explore
@@ -41,8 +55,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -51,6 +63,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
@@ -67,6 +80,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -75,6 +90,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
@@ -91,6 +107,8 @@ import com.example.amordiario.auth.AuthSessionState
 import com.example.amordiario.auth.authSessionFlow
 import com.example.amordiario.auth.signOut
 import com.example.amordiario.data.AmorThemePreset
+import com.example.amordiario.data.AppFontPreset
+import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
@@ -109,7 +127,12 @@ import com.example.amordiario.ui.components.InAppCallScreen
 import com.example.amordiario.ui.components.NoteItStudioDialog
 import com.example.amordiario.ui.components.RomanticBackground
 import com.example.amordiario.ui.components.VideoCallDialog
+import com.example.amordiario.ui.components.amorCardBorder
+import com.example.amordiario.ui.components.amorControlShape
+import com.example.amordiario.ui.components.amorSubcardShape
 import com.example.amordiario.ui.components.buildCoupleVideoRoomUrl
+import com.example.amordiario.ui.components.isPipBoyTerminalTheme
+import com.example.amordiario.ui.components.liquidGlassChrome
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
 import com.example.amordiario.ui.screens.CoupleChatScreen
 import com.example.amordiario.ui.screens.CoupleGamesScreen
@@ -137,8 +160,12 @@ import com.example.amordiario.widget.WidgetCenterDialog
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -152,7 +179,10 @@ private enum class NavDestination(val label: String, val icon: ImageVector) {
     CHAT("Chat", Icons.Default.ChatBubble),
     GAMES("Juegos", Icons.Default.SportsEsports),
     OUR_LOVE("Pareja", Icons.Default.Favorite),
-    SETTINGS("Ajustes", Icons.Default.Settings)
+    SETTINGS("Ajustes", Icons.Default.Settings);
+
+    fun displayLabel(bondMode: BondMode): String =
+        if (this == OUR_LOVE) bondMode.navTabLabel else label
 }
 
 class MainActivity : ComponentActivity() {
@@ -160,12 +190,12 @@ class MainActivity : ComponentActivity() {
     private val inviteHandleState = mutableStateOf<String?>(null)
     private val openRequestsTrigger = mutableStateOf(false)
     private val openTabTrigger = mutableStateOf<NavDestination?>(null)
+    private val openHubTabTrigger = mutableStateOf<Int?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        configureAppCheck(this, intent)
-        handleIncomingIntent(intent)
         enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
 
         val preferences = LovePreferences(applicationContext)
 
@@ -173,83 +203,114 @@ class MainActivity : ComponentActivity() {
         setContent {
             val windowSizeClass = calculateWindowSizeClass(this@MainActivity)
             val isWideLayout = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
+            var startupReady by remember { mutableStateOf(false) }
+            var showEntrySplash by rememberSaveable { mutableStateOf(true) }
+
+            LaunchedEffect(Unit) {
+                withContext(Dispatchers.IO) {
+                    configureAppCheck(applicationContext, intent)
+                    runCatching { Firebase.auth.currentUser }
+                    runCatching { preferences.themePresetFlow.first() }
+                    runCatching { preferences.fontPresetFlow.first() }
+                    runCatching { preferences.bgAnimationsEnabledFlow.first() }
+                }
+                startupReady = true
+            }
+
             val themePreset by preferences.themePresetFlow.collectAsStateWithLifecycle(
                 initialValue = AmorThemePreset.ROSE_CLASSIC
+            )
+            val fontPreset by preferences.fontPresetFlow.collectAsStateWithLifecycle(
+                initialValue = AppFontPreset.THEME_DEFAULT
             )
             val splashAnimationsEnabled by preferences.bgAnimationsEnabledFlow.collectAsStateWithLifecycle(
                 initialValue = true
             )
-            var showEntrySplash by rememberSaveable { mutableStateOf(true) }
-            val authSessionFlow = remember { Firebase.auth.authSessionFlow() }
-            val initialAuthSession = remember {
-                val cachedUser = Firebase.auth.currentUser
-                if (cachedUser != null && cachedUser.uid.isNotBlank()) {
-                    AuthSessionState.Authenticated(cachedUser)
-                } else {
+
+            val authSessionFlow = remember(startupReady) {
+                if (startupReady) Firebase.auth.authSessionFlow() else null
+            }
+            val initialAuthSession = remember(startupReady) {
+                if (!startupReady) {
                     AuthSessionState.Loading
+                } else {
+                    val cachedUser = Firebase.auth.currentUser
+                    if (cachedUser != null && cachedUser.uid.isNotBlank()) {
+                        AuthSessionState.Authenticated(cachedUser)
+                    } else {
+                        AuthSessionState.Loading
+                    }
                 }
             }
-            val authSession by authSessionFlow
+            val authSession by (authSessionFlow ?: kotlinx.coroutines.flow.flowOf(AuthSessionState.Loading))
                 .collectAsStateWithLifecycle(initialValue = initialAuthSession)
 
             val pendingInvite by inviteHandleState
             val openRequests by openRequestsTrigger
             val openTab by openTabTrigger
+            val openHubTab by openHubTabTrigger
 
-            LaunchedEffect(authSession) {
-                if (authSession == AuthSessionState.Unauthenticated) {
-                    AmorWidgetProvider.clearSessionData(this@MainActivity)
+            LaunchedEffect(startupReady, authSession) {
+                if (startupReady && authSession == AuthSessionState.Unauthenticated) {
+                    withContext(Dispatchers.IO) {
+                        AmorWidgetProvider.clearSessionData(this@MainActivity)
+                    }
                 }
             }
 
-            AmorDiarioTheme(themePreset = themePreset) {
+            AmorDiarioTheme(themePreset = themePreset, fontPreset = fontPreset) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    when (val session = authSession) {
-                        AuthSessionState.Loading -> {
-                            RomanticBackground(themePreset = themePreset) {
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                        Text(
-                                            text = "Verificando tu sesión...",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onBackground
-                                        )
+                    if (startupReady) {
+                        when (val session = authSession) {
+                            AuthSessionState.Loading -> {
+                                RomanticBackground(themePreset = themePreset) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                            Spacer(modifier = Modifier.height(12.dp))
+                                            Text(
+                                                text = "Verificando tu sesión...",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onBackground
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        AuthSessionState.Unauthenticated -> {
-                            AuthScreen(
-                                themePreset = themePreset,
-                                isDark = themePreset.isDark,
-                                onAuthSuccess = { /* AuthStateListener emits Authenticated automatically */ }
-                            )
-                        }
-
-                        is AuthSessionState.Authenticated -> {
-                            key(session.user.uid) {
-                                AuthenticatedAmorApp(
-                                    user = session.user,
-                                    preferences = preferences,
+                            AuthSessionState.Unauthenticated -> {
+                                AuthScreen(
                                     themePreset = themePreset,
-                                    isWideLayout = isWideLayout,
-                                    pendingInviteHandle = pendingInvite,
-                                    openRequestsFromIntent = openRequests,
-                                    openTabFromIntent = openTab,
-                                    onConsumedInviteIntent = {
-                                        inviteHandleState.value = null
-                                        openRequestsTrigger.value = false
-                                    },
-                                    onConsumedTabIntent = {
-                                        openTabTrigger.value = null
-                                    }
+                                    isDark = themePreset.isDark,
+                                    onAuthSuccess = { /* AuthStateListener emits Authenticated automatically */ }
                                 )
+                            }
+
+                            is AuthSessionState.Authenticated -> {
+                                key(session.user.uid) {
+                                    AuthenticatedAmorApp(
+                                        user = session.user,
+                                        preferences = preferences,
+                                        themePreset = themePreset,
+                                        fontPreset = fontPreset,
+                                        isWideLayout = isWideLayout,
+                                        pendingInviteHandle = pendingInvite,
+                                        openRequestsFromIntent = openRequests,
+                                        openTabFromIntent = openTab,
+                                        openHubTabFromIntent = openHubTab,
+                                        onConsumedInviteIntent = {
+                                            inviteHandleState.value = null
+                                            openRequestsTrigger.value = false
+                                        },
+                                        onConsumedTabIntent = {
+                                            openTabTrigger.value = null
+                                            openHubTabTrigger.value = null
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -258,6 +319,7 @@ class MainActivity : ComponentActivity() {
                         AmorEntrySplashOverlay(
                             themePreset = themePreset,
                             animationsEnabled = splashAnimationsEnabled,
+                            canDismiss = startupReady,
                             onFinished = { showEntrySplash = false }
                         )
                     }
@@ -280,6 +342,10 @@ class MainActivity : ComponentActivity() {
         when (intent.getStringExtra(AmorWidgetProvider.EXTRA_OPEN_TAB)?.lowercase()) {
             "chat" -> openTabTrigger.value = NavDestination.CHAT
             "distance", "map" -> openTabTrigger.value = NavDestination.DISTANCE
+            "pet", "mascota" -> {
+                openHubTabTrigger.value = 1
+                openTabTrigger.value = NavDestination.OUR_LOVE
+            }
             "our_love", "pareja" -> openTabTrigger.value = NavDestination.OUR_LOVE
         }
         val data: Uri? = intent.data
@@ -295,10 +361,12 @@ private fun AuthenticatedAmorApp(
     user: FirebaseUser,
     preferences: LovePreferences,
     themePreset: AmorThemePreset,
+    fontPreset: AppFontPreset,
     isWideLayout: Boolean,
     pendingInviteHandle: String?,
     openRequestsFromIntent: Boolean,
     openTabFromIntent: NavDestination?,
+    openHubTabFromIntent: Int?,
     onConsumedInviteIntent: () -> Unit,
     onConsumedTabIntent: () -> Unit
 ) {
@@ -347,6 +415,7 @@ private fun AuthenticatedAmorApp(
     val weatherLoading by viewModel.weatherLoading.collectAsStateWithLifecycle()
     val bgAnimationsEnabled by viewModel.bgAnimationsEnabled.collectAsStateWithLifecycle()
     val readReceiptsEnabled by viewModel.readReceiptsEnabled.collectAsStateWithLifecycle()
+    val bondMode by viewModel.bondMode.collectAsStateWithLifecycle()
     val isInitializingAccount by viewModel.isInitializingAccount.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val roomErrorMessage by viewModel.roomErrorMessage.collectAsStateWithLifecycle()
@@ -392,9 +461,14 @@ private fun AuthenticatedAmorApp(
         onDispose { soundManager.release() }
     }
 
-    LaunchedEffect(openTabFromIntent) {
-        if (openTabFromIntent != null) {
-            currentTab = openTabFromIntent
+    LaunchedEffect(openTabFromIntent, openHubTabFromIntent) {
+        if (openTabFromIntent != null || openHubTabFromIntent != null) {
+            if (openHubTabFromIntent != null) {
+                hubInitialTab = openHubTabFromIntent
+            }
+            if (openTabFromIntent != null) {
+                currentTab = openTabFromIntent
+            }
             onConsumedTabIntent()
         }
     }
@@ -410,18 +484,21 @@ private fun AuthenticatedAmorApp(
             !requestedNotificationPerm &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
+            delay(550L)
             requestedNotificationPerm = true
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
-    // Retrieve latest Firebase Auth user metadata without blocking offline startup
+    // Retrieve latest Firebase Auth user metadata off the main thread without blocking offline startup
     LaunchedEffect(user.uid) {
-        withTimeoutOrNull(4_000L) {
-            try {
-                user.reload().await()
-            } catch (_: Exception) {
-                // Non-fatal when offline or cached metadata is already sufficient
+        withContext(Dispatchers.IO) {
+            withTimeoutOrNull(4_000L) {
+                try {
+                    user.reload().await()
+                } catch (_: Exception) {
+                    // Non-fatal when offline or cached metadata is already sufficient
+                }
             }
         }
         viewModel.ensureInitializedIfNeeded()
@@ -623,7 +700,8 @@ private fun AuthenticatedAmorApp(
             lastMessageSender = lastSender,
             lastMessagePreview = lastPreview,
             lastMessageAtMillis = lastMsgAt,
-            themeKey = themePreset.key
+            themeKey = themePreset.key,
+            bondMode = bondMode.key
         )
     }
 
@@ -695,7 +773,8 @@ private fun AuthenticatedAmorApp(
             myQuestionAnswered = myAnswered,
             partnerQuestionAnswered = partnerAnswered,
             recentMessagesCompact = compactWearMessages(chatMessages, user.uid),
-            appVersion = "4.5.6"
+            appVersion = "5.0.0",
+            bondMode = bondMode.key
         )
     }
 
@@ -710,10 +789,13 @@ private fun AuthenticatedAmorApp(
         latestNoteItImageBase64,
         latestNoteIt?.title,
         latestWhisper?.id,
-        themePreset
+        themePreset,
+        bondMode
     ) {
-        syncWidgets()
-        PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
+        withContext(Dispatchers.IO) {
+            syncWidgets()
+            PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -768,7 +850,7 @@ private fun AuthenticatedAmorApp(
         Toast.makeText(
             context,
             if (ok) "Confirma añadir el widget \"${option.title}\" en tu pantalla."
-            else "Mantén presionada tu pantalla de inicio y elige Widgets > Amor Diario.",
+            else "Mantén presionada tu pantalla de inicio y elige Widgets > CoreLink.",
             Toast.LENGTH_LONG
         ).show()
     }
@@ -781,9 +863,9 @@ private fun AuthenticatedAmorApp(
         if (sendInviteMessage) {
             viewModel.sendChatMessage(
                 text = if (audioOnly) {
-                    "📞 ¡$myName te está llamando por voz dentro de Amor Diario! Toca para contestar 💞"
+                    "📞 ¡$myName te está llamando por voz dentro de CoreLink! Toca para contestar 💞"
                 } else {
-                    "📹 ¡$myName abrió una videollamada dentro de Amor Diario! Toca para entrar 💞"
+                    "📹 ¡$myName abrió una videollamada dentro de CoreLink! Toca para entrar 💞"
                 },
                 stickerEmoji = if (audioOnly) "📞" else "📹",
                 msgType = if (audioOnly) "voice_call" else "video_call",
@@ -800,10 +882,11 @@ private fun AuthenticatedAmorApp(
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val hideNavForLandscapeChat = isLandscape && currentTab == NavDestination.CHAT
     val isGlassTheme = themePreset == AmorThemePreset.LIQUID_GLASS
-    val navChromeColor = if (isGlassTheme) {
-        Color.White.copy(alpha = 0.62f)
-    } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+    val isPipBoyTheme = themePreset == AmorThemePreset.FALLOUT_VAULT3
+    val navChromeColor = when {
+        isGlassTheme -> Color.White.copy(alpha = 0.64f)
+        isPipBoyTheme -> Color(0xFF040E06).copy(alpha = 0.98f)
+        else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.98f)
     }
 
     RomanticBackground(themePreset = themePreset, animationsEnabled = bgAnimationsEnabled) {
@@ -812,37 +895,17 @@ private fun AuthenticatedAmorApp(
 
             Scaffold(
                 containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onBackground,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
                     if (!useRail && !hideNavForLandscapeChat) {
-                        NavigationBar(
-                            containerColor = navChromeColor,
-                            modifier = if (isGlassTheme) {
-                                Modifier.border(
-                                    border = liquidGlassSpecularBorder(0.95f),
-                                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-                                )
-                            } else {
-                                Modifier
-                            }
-                        ) {
-                            NavDestination.entries.forEach { dest ->
-                                NavigationBarItem(
-                                    selected = currentTab == dest,
-                                    onClick = { currentTab = dest },
-                                    icon = { Icon(dest.icon, contentDescription = dest.label) },
-                                    label = {
-                                        Text(
-                                            text = dest.label,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    modifier = Modifier.testTag("nav_${dest.name.lowercase()}")
-                                )
-                            }
-                        }
+                        CoreLinkBottomDock(
+                            currentTab = currentTab,
+                            bondMode = bondMode,
+                            isGlassTheme = isGlassTheme,
+                            isPipBoyTheme = isPipBoyTheme,
+                            onSelectTab = { currentTab = it }
+                        )
                     }
                 }
             ) { innerPadding ->
@@ -854,21 +917,25 @@ private fun AuthenticatedAmorApp(
                     if (useRail && !hideNavForLandscapeChat) {
                         NavigationRail(
                             containerColor = navChromeColor,
-                            modifier = if (isGlassTheme) {
-                                Modifier.border(
+                            modifier = when {
+                                isGlassTheme -> Modifier.border(
                                     border = liquidGlassSpecularBorder(0.95f),
                                     shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
                                 )
-                            } else {
-                                Modifier
+                                isPipBoyTheme -> Modifier.border(
+                                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)),
+                                    shape = RoundedCornerShape(0.dp)
+                                )
+                                else -> Modifier
                             }
                         ) {
                             NavDestination.entries.forEach { dest ->
+                                val itemLabel = dest.displayLabel(bondMode)
                                 NavigationRailItem(
                                     selected = currentTab == dest,
                                     onClick = { currentTab = dest },
-                                    icon = { Icon(dest.icon, contentDescription = dest.label) },
-                                    label = { Text(dest.label, maxLines = 1) },
+                                    icon = { Icon(dest.icon, contentDescription = itemLabel) },
+                                    label = { Text(itemLabel, maxLines = 1) },
                                     modifier = Modifier.testTag("rail_${dest.name.lowercase()}")
                                 )
                             }
@@ -881,7 +948,7 @@ private fun AuthenticatedAmorApp(
                             Surface(
                                 color = MaterialTheme.colorScheme.errorContainer,
                                 tonalElevation = 4.dp,
-                                shape = RoundedCornerShape(16.dp),
+                                shape = amorSubcardShape(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -942,7 +1009,7 @@ private fun AuthenticatedAmorApp(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp, vertical = 6.dp),
-                                    shape = RoundedCornerShape(18.dp)
+                                    shape = amorSubcardShape()
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -986,7 +1053,7 @@ private fun AuthenticatedAmorApp(
                                                         sendInviteMessage = false
                                                     )
                                                 },
-                                                shape = RoundedCornerShape(12.dp)
+                                                shape = amorControlShape()
                                             ) {
                                                 Text("Contestar")
                                             }
@@ -1003,7 +1070,15 @@ private fun AuthenticatedAmorApp(
                                 ?.ifBlank { currentProfile.girlfriendName }
                                 ?: "Mi Amor"
 
-                            when (currentTab) {
+                            AnimatedContent(
+                                targetState = currentTab,
+                                transitionSpec = {
+                                    (fadeIn(tween(180)) + slideInHorizontally(tween(180)) { it / 24 })
+                                        .togetherWith(fadeOut(tween(130)) + slideOutHorizontally(tween(130)) { -it / 24 })
+                                },
+                                label = "main_tab_transition"
+                            ) { activeTab ->
+                                when (activeTab) {
                                 NavDestination.HOME -> HomeScreen(
                                     currentUserId = user.uid,
                                     profile = profile,
@@ -1021,9 +1096,11 @@ private fun AuthenticatedAmorApp(
                                     weatherLoading = weatherLoading,
                                     latestNoteIt = latestNoteIt,
                                     themePreset = themePreset,
+                                    bondMode = bondMode,
                                     isWideLayout = isWideLayout,
                                     isAccountLoading = isInitializingAccount,
                                     accountErrorMessage = roomErrorMessage,
+                                    onChangeBondMode = { viewModel.setBondMode(it) },
                                     onOpenFriendRequests = { showFriendRequests = true },
                                     onToggleRelationshipMode = { nextMode -> viewModel.updateRelationshipMode(nextMode) },
                                     onOpenCupidoAi = { cupidoAiMode = CupidoAiMode.LOVE_LETTER },
@@ -1136,6 +1213,7 @@ private fun AuthenticatedAmorApp(
                                         )
                                         currentTab = NavDestination.CHAT
                                     },
+                                    bondMode = bondMode,
                                     isWideLayout = isWideLayout
                                 )
 
@@ -1185,6 +1263,7 @@ private fun AuthenticatedAmorApp(
                                     onJoinInAppCall = { roomUrl, audioOnly ->
                                         startInAppCall(roomUrl = roomUrl, audioOnly = audioOnly, sendInviteMessage = false)
                                     },
+                                    bondMode = bondMode,
                                     isWideLayout = isWideLayout,
                                     isLandscape = isLandscape
                                 )
@@ -1253,6 +1332,7 @@ private fun AuthenticatedAmorApp(
                                         )
                                     },
                                     onTriggerHearts = { viewModel.triggerHearts() },
+                                    bondMode = bondMode,
                                     isWideLayout = isWideLayout
                                 )
 
@@ -1264,6 +1344,7 @@ private fun AuthenticatedAmorApp(
                                     recipes = recipes,
                                     wishlistItems = wishlistItems,
                                     blindAnswers = blindAnswers,
+                                    bondMode = bondMode,
                                     initialTab = hubInitialTab,
                                     isWideLayout = isWideLayout,
                                     onSendLetterToChat = { letter ->
@@ -1340,13 +1421,34 @@ private fun AuthenticatedAmorApp(
                                     },
                                     onOpenSupportCapsule = { memory ->
                                         viewModel.openSupportCapsule(memory)
+                                    },
+                                    onUpdatePet = { species, petName, outfit, hDelta, eDelta, hungerDelta, fedNow, bonusXpDelta, forcedStatus, resetLifecycle, feedback ->
+                                        viewModel.updatePet(
+                                            species = species,
+                                            petName = petName,
+                                            outfit = outfit,
+                                            happinessDelta = hDelta,
+                                            energyDelta = eDelta,
+                                            hungerDelta = hungerDelta,
+                                            fedNow = fedNow,
+                                            bonusXpDelta = bonusXpDelta,
+                                            forcedStatus = forcedStatus,
+                                            resetLifecycle = resetLifecycle,
+                                            feedbackMessage = feedback
+                                        )
+                                    },
+                                    onPurchaseOrEquipOutfit = { outfit ->
+                                        viewModel.purchaseOrEquipPetOutfit(outfit)
                                     }
                                 )
 
                                 NavDestination.SETTINGS -> SettingsScreen(
                                     profile = profile,
+                                    coupleRoom = coupleRoom,
                                     selfStatus = selfStatus,
                                     themePreset = themePreset,
+                                    fontPreset = fontPreset,
+                                    bondMode = bondMode,
                                     relationshipMode = coupleRoom?.relationshipMode ?: "distance",
                                     soundMuted = soundMuted,
                                     bgAnimationsEnabled = bgAnimationsEnabled,
@@ -1360,7 +1462,22 @@ private fun AuthenticatedAmorApp(
                                     accountErrorMessage = roomErrorMessage,
                                     onOpenFriendRequests = { showFriendRequests = true },
                                     onSelectThemePreset = { viewModel.setThemePreset(it) },
+                                    onSelectFontPreset = { viewModel.setFontPreset(it) },
+                                    onChangeBondMode = { viewModel.setBondMode(it) },
                                     onChangeRelationshipMode = { viewModel.updateRelationshipMode(it) },
+                                    onSavePetSelection = { speciesKey, petName, outfitKey ->
+                                        viewModel.updatePet(
+                                            species = speciesKey,
+                                            petName = petName,
+                                            outfit = outfitKey,
+                                            happinessDelta = 5L,
+                                            feedbackMessage = "¡Mascota guardada: $petName! 🐾"
+                                        )
+                                    },
+                                    onOpenPetHub = {
+                                        hubInitialTab = 1
+                                        currentTab = NavDestination.OUR_LOVE
+                                    },
                                     onToggleSoundMuted = { viewModel.setSoundMuted(it) },
                                     onToggleBgAnimations = { viewModel.setBgAnimationsEnabled(it) },
                                     onToggleReadReceipts = { viewModel.setReadReceiptsEnabled(it) },
@@ -1391,6 +1508,66 @@ private fun AuthenticatedAmorApp(
                                         signOut(credentialManager = credentialManager, scope = scope)
                                     }
                                 )
+                            }
+                            }
+
+                            if (currentTab in setOf(
+                                    NavDestination.HOME,
+                                    NavDestination.DISTANCE,
+                                    NavDestination.GAMES,
+                                    NavDestination.OUR_LOVE
+                                ) && activeCallSession == null
+                            ) {
+                                val isPipBoy = isPipBoyTerminalTheme()
+                                val varkaShape = if (isPipBoy) RoundedCornerShape(10.dp) else RoundedCornerShape(999.dp)
+                                val varkaBg = when {
+                                    isGlassTheme -> Color.White.copy(alpha = 0.78f)
+                                    isPipBoy -> MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                                    else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f)
+                                }
+                                val varkaContent = when {
+                                    isGlassTheme -> MaterialTheme.colorScheme.onSurface
+                                    isPipBoy -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onPrimaryContainer
+                                }
+                                Surface(
+                                    onClick = { cupidoAiMode = CupidoAiMode.SMART_COACH },
+                                    shape = varkaShape,
+                                    color = varkaBg,
+                                    contentColor = varkaContent,
+                                    shadowElevation = if (isGlassTheme) 2.dp else 4.dp,
+                                    border = amorCardBorder() ?: BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                    ),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(
+                                            end = 16.dp,
+                                            bottom = if (currentTab == NavDestination.OUR_LOVE) 86.dp else 14.dp
+                                        )
+                                        .let { mod ->
+                                            if (isGlassTheme) mod.liquidGlassChrome(varkaShape) else mod
+                                        }
+                                        .testTag("floating_varka_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AutoAwesome,
+                                            contentDescription = "Abrir asistente Varka",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = if (isPipBoy) "VARKA_AI" else "Varka",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1507,6 +1684,7 @@ private fun AuthenticatedAmorApp(
         CupidoAiDialog(
             aiState = aiState,
             initialMode = activeMode,
+            bondMode = bondMode,
             onAskAi = { mode, ctx ->
                 cupidoAiMode = mode
                 viewModel.askCupidoAi(mode, ctx)
@@ -1537,5 +1715,165 @@ private fun AuthenticatedAmorApp(
             onReset = { viewModel.resetCupidoAi() },
             onDismiss = { cupidoAiMode = null }
         )
+    }
+}
+
+@Composable
+private fun CoreLinkBottomDock(
+    currentTab: NavDestination,
+    bondMode: BondMode,
+    isGlassTheme: Boolean,
+    isPipBoyTheme: Boolean,
+    onSelectTab: (NavDestination) -> Unit
+) {
+    val dockShape = when {
+        isPipBoyTheme -> RoundedCornerShape(0.dp)
+        isGlassTheme -> RoundedCornerShape(30.dp)
+        else -> RoundedCornerShape(28.dp)
+    }
+    val outerModifier = if (isPipBoyTheme) {
+        Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    }
+
+    val dockContainerColor = when {
+        isPipBoyTheme -> Color(0xFF040D06).copy(alpha = 0.98f)
+        isGlassTheme -> Color.White.copy(alpha = 0.62f)
+        else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.98f)
+    }
+    val dockBorder = when {
+        isPipBoyTheme -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.88f))
+        isGlassTheme -> liquidGlassSpecularBorder(1f)
+        else -> BorderStroke(0.9.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+    }
+
+    Box(modifier = outerModifier) {
+        Surface(
+            shape = dockShape,
+            color = dockContainerColor,
+            border = dockBorder,
+            shadowElevation = if (isPipBoyTheme) 0.dp else if (isGlassTheme) 6.dp else 8.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box {
+                if (isGlassTheme) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .align(Alignment.TopCenter)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = 0.96f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = if (isPipBoyTheme) 4.dp else 6.dp,
+                            vertical = if (isPipBoyTheme) 4.dp else 6.dp
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NavDestination.entries.forEach { dest ->
+                        val selected = currentTab == dest
+                        val itemLabel = if (isPipBoyTheme) {
+                            when (dest) {
+                                NavDestination.HOME -> "INI"
+                                NavDestination.DISTANCE -> "MAP"
+                                NavDestination.CHAT -> "MSG"
+                                NavDestination.GAMES -> "JUE"
+                                NavDestination.OUR_LOVE -> if (bondMode == BondMode.FRIENDS) "AMI" else "VNC"
+                                NavDestination.SETTINGS -> "CFG"
+                            }
+                        } else {
+                            dest.displayLabel(bondMode)
+                        }
+
+                        val itemShape = when {
+                            isPipBoyTheme -> RoundedCornerShape(2.dp)
+                            isGlassTheme -> RoundedCornerShape(22.dp)
+                            else -> RoundedCornerShape(20.dp)
+                        }
+                        val pillBg = when {
+                            selected && isPipBoyTheme -> MaterialTheme.colorScheme.primary
+                            selected && isGlassTheme -> Color.White.copy(alpha = 0.88f)
+                            selected -> MaterialTheme.colorScheme.primaryContainer
+                            else -> Color.Transparent
+                        }
+                        val tintColor = when {
+                            selected && isPipBoyTheme -> MaterialTheme.colorScheme.onPrimary
+                            selected && isGlassTheme -> MaterialTheme.colorScheme.primary
+                            selected -> MaterialTheme.colorScheme.primary
+                            isPipBoyTheme -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                            isGlassTheme -> Color(0xFF1E3A5F)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 52.dp)
+                                .minimumInteractiveComponentSize()
+                                .clip(itemShape)
+                                .background(pillBg)
+                                .then(
+                                    if (selected && isGlassTheme) {
+                                        Modifier.border(
+                                            BorderStroke(1.dp, Color.White.copy(alpha = 0.95f)),
+                                            itemShape
+                                        )
+                                    } else if (selected && isPipBoyTheme) {
+                                        Modifier.border(
+                                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                                            itemShape
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable { onSelectTab(dest) }
+                                .padding(vertical = 5.dp, horizontal = 2.dp)
+                                .testTag("nav_${dest.name.lowercase()}")
+                        ) {
+                            Icon(
+                                imageVector = dest.icon,
+                                contentDescription = dest.displayLabel(bondMode),
+                                tint = tintColor,
+                                modifier = Modifier.size(if (isPipBoyTheme) 18.dp else 20.dp)
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = itemLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = if (isPipBoyTheme) 9.5.sp else 10.sp
+                                ),
+                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                color = tintColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -1,6 +1,6 @@
 {
-  "name": "Amor Diario",
-  "description": "App romántica para parejas: vinculación por ID, chat en tiempo real con notas de voz, modo amor a distancia con GPS y estados de ánimo, Cupido AI con Gemini, fondo claro/oscuro, mini juegos y mascota virtual.",
+  "name": "CoreLink",
+  "description": "CoreLink: espacio privado para parejas y mejores amigos con modo Pareja o Amigos, chat en tiempo real, distancia en vivo, widgets temáticos, Varka AI con Gemini y sincronización Wear OS.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

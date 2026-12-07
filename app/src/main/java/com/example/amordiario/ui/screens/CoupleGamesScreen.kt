@@ -75,13 +75,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.CoupleQuestion
 import com.example.amordiario.data.UserProfileDoc
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
+import com.example.amordiario.ui.components.amorCardShape
+import com.example.amordiario.ui.components.amorControlShape
+import com.example.amordiario.ui.components.amorSubcardShape
 import com.example.amordiario.ui.components.FitnessActivitiesSection
 import com.example.amordiario.ui.components.KaraokeSection
+import com.example.amordiario.ui.components.isLiquidGlassTheme
 import com.example.amordiario.util.GameSoundEffect
 import com.example.amordiario.util.GameSoundManager
 import kotlin.random.Random
@@ -114,6 +119,7 @@ fun CoupleGamesScreen(
     onCompleteWorkout: (title: String, summary: String, emoji: String) -> Unit,
     onCreateCustomWorkout: (title: String, durationMinutes: Int, description: String) -> Unit,
     onTriggerHearts: () -> Unit,
+    bondMode: BondMode = BondMode.COUPLE,
     isWideLayout: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -137,16 +143,18 @@ fun CoupleGamesScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val isGlass = isLiquidGlassTheme()
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Actividades en Pareja 🎉",
+                                text = if (bondMode == BondMode.FRIENDS) "Actividades Compartidas 🎉" else "Actividades en Pareja 🎉",
                                 style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.ExtraBold
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
                             )
                             Text(
                                 text = "Minijuegos con sonido, Karaoke y retos físicos",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         FilledTonalIconButton(
@@ -302,7 +310,7 @@ private fun AnimatedCoupleQuizGame(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(
-            shape = RoundedCornerShape(18.dp),
+            shape = amorSubcardShape(),
             colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)),
             border = amorCardBorder()
         ) {
@@ -326,7 +334,7 @@ private fun AnimatedCoupleQuizGame(
 
         Box(modifier = Modifier.fillMaxWidth()) {
             Card(
-                shape = RoundedCornerShape(26.dp),
+                shape = amorCardShape(),
                 colors = amorCardColors(
                     if (flipRotation <= 90f) {
                         MaterialTheme.colorScheme.primaryContainer
@@ -409,7 +417,7 @@ private fun AnimatedCoupleQuizGame(
                                 showConfetti = true
                                 onCelebrate()
                             },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = amorControlShape(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("quiz_match_button")
@@ -458,7 +466,7 @@ private fun AnimatedCoupleQuizGame(
             value = myAnswer,
             onValueChange = { myAnswer = it },
             label = { Text("Respuesta de $myName") },
-            shape = RoundedCornerShape(14.dp),
+            shape = amorControlShape(),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("quiz_my_answer_input")
@@ -467,7 +475,7 @@ private fun AnimatedCoupleQuizGame(
             value = partnerAnswer,
             onValueChange = { partnerAnswer = it },
             label = { Text("Respuesta de $partnerName") },
-            shape = RoundedCornerShape(14.dp),
+            shape = amorControlShape(),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("quiz_partner_answer_input")
@@ -482,7 +490,7 @@ private fun AnimatedCoupleQuizGame(
                     soundManager.play(GameSoundEffect.FLIP)
                     revealed = !revealed
                 },
-                shape = RoundedCornerShape(14.dp),
+                shape = amorControlShape(),
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
@@ -498,7 +506,7 @@ private fun AnimatedCoupleQuizGame(
                     showConfetti = false
                     onNextQuestion()
                 },
-                shape = RoundedCornerShape(14.dp),
+                shape = amorControlShape(),
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
@@ -519,7 +527,7 @@ private fun AnimatedCoupleQuizGame(
                     val summary = "[DUELO_PREGUNTAS]: ${question.question}\n• $myName: ${myAnswer.ifBlank { "..." }}\n• $partnerName: ${partnerAnswer.ifBlank { "..." }}"
                     onShareToChat(summary)
                 },
-                shape = RoundedCornerShape(14.dp),
+                shape = amorControlShape(),
                 modifier = Modifier
                     .weight(1f)
                     .testTag("quiz_share_chat_button")
@@ -535,7 +543,7 @@ private fun AnimatedCoupleQuizGame(
                         "$myName: ${myAnswer.ifBlank { "—" }} | $partnerName: ${partnerAnswer.ifBlank { "—" }}"
                     )
                 },
-                shape = RoundedCornerShape(14.dp),
+                shape = amorControlShape(),
                 modifier = Modifier
                     .weight(1f)
                     .testTag("quiz_save_jar_button")
@@ -566,7 +574,12 @@ private fun LoveWheelGame(soundManager: GameSoundManager, onCelebrate: () -> Uni
         label = "wheel_spin"
     )
 
-    Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+    Card(
+        shape = amorCardShape(),
+        colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
+        border = amorCardBorder(),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(
             modifier = Modifier.padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -590,7 +603,7 @@ private fun LoveWheelGame(soundManager: GameSoundManager, onCelebrate: () -> Uni
                     result = options.random()
                     onCelebrate()
                 },
-                shape = RoundedCornerShape(16.dp),
+                shape = amorControlShape(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -622,7 +635,12 @@ private fun LoveTicTacToeGame(soundManager: GameSoundManager, onCelebrate: () ->
         return if (board.none { it.isEmpty() }) "Empate" else null
     }
 
-    Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+    Card(
+        shape = amorCardShape(),
+        colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
+        border = amorCardBorder(),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(
             modifier = Modifier.padding(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -656,7 +674,7 @@ private fun LoveTicTacToeGame(soundManager: GameSoundManager, onCelebrate: () ->
                                     }
                                 }
                             },
-                            shape = RoundedCornerShape(16.dp),
+                            shape = amorSubcardShape(),
                             color = MaterialTheme.colorScheme.secondaryContainer,
                             modifier = Modifier
                                 .size(76.dp)
@@ -676,7 +694,7 @@ private fun LoveTicTacToeGame(soundManager: GameSoundManager, onCelebrate: () ->
                     winner = null
                     turn = "❤️"
                 },
-                shape = RoundedCornerShape(14.dp)
+                shape = amorControlShape()
             ) {
                 Text("Reiniciar Tablero")
             }
@@ -698,7 +716,12 @@ private fun MostLikelyGame(myName: String, partnerName: String, soundManager: Ga
     var idx by remember { mutableIntStateOf(0) }
     var voted by remember { mutableStateOf<String?>(null) }
 
-    Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+    Card(
+        shape = amorCardShape(),
+        colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
+        border = amorCardBorder(),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -759,7 +782,12 @@ private fun TruthOrDareGame(soundManager: GameSoundManager, onCelebrate: () -> U
     }
     var challenge by remember { mutableStateOf("Elige Verdad o Reto para empezar 🔥") }
 
-    Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+    Card(
+        shape = amorCardShape(),
+        colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
+        border = amorCardBorder(),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(challenge, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -793,7 +821,12 @@ private fun KissBattleGame(
     var scoreA by remember { mutableIntStateOf(0) }
     var scoreB by remember { mutableIntStateOf(0) }
 
-    Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+    Card(
+        shape = amorCardShape(),
+        colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
+        border = amorCardBorder(),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(
             modifier = Modifier.padding(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

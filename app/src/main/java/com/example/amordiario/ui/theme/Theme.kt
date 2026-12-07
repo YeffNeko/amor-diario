@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.amordiario.data.AmorThemePreset
+import com.example.amordiario.data.AppFontPreset
 import com.example.amordiario.ui.components.LocalAmorThemePreset
 
 private val RoseLightColorScheme = lightColorScheme(
@@ -123,27 +124,27 @@ private val MintColorScheme = lightColorScheme(
     outline = MintOutline
 )
 
-// 1) Fallout 3 Inspired (Phosphor Pip Terminal Dark)
+// 1) Fallout 3 Inspired (Phosphor Pip Terminal Dark — HUD without character art)
 private val FalloutVault3ColorScheme = darkColorScheme(
-    primary = Color(0xFF42FF7E),
-    onPrimary = Color(0xFF00240C),
-    primaryContainer = Color(0xFF124622),
-    onPrimaryContainer = Color(0xFFB9FFD0),
-    secondary = Color(0xFF9DE66E),
-    onSecondary = Color(0xFF142A06),
-    secondaryContainer = Color(0xFF243B18),
-    onSecondaryContainer = Color(0xFFD6F7BE),
-    tertiary = Color(0xFFE0C858),
-    onTertiary = Color(0xFF2B2300),
-    tertiaryContainer = Color(0xFF463B10),
-    onTertiaryContainer = Color(0xFFFFEEAA),
-    background = Color(0xFF09120B),
-    onBackground = Color(0xFFD4F8DF),
-    surface = Color(0xFF0E1A11),
-    onSurface = Color(0xFFD4F8DF),
-    surfaceVariant = Color(0xFF1A2C1E),
-    onSurfaceVariant = Color(0xFF9AC5A6),
-    outline = Color(0xFF4E865E)
+    primary = Color(0xFF39FF14),
+    onPrimary = Color(0xFF021A03),
+    primaryContainer = Color(0xFF0E3814),
+    onPrimaryContainer = Color(0xFFC5FFBA),
+    secondary = Color(0xFF8CFF66),
+    onSecondary = Color(0xFF0D2405),
+    secondaryContainer = Color(0xFF153314),
+    onSecondaryContainer = Color(0xFFD6FFCC),
+    tertiary = Color(0xFFFFB000),
+    onTertiary = Color(0xFF261800),
+    tertiaryContainer = Color(0xFF3D2A00),
+    onTertiaryContainer = Color(0xFFFFE099),
+    background = Color(0xFF030A05),
+    onBackground = Color(0xFFD2FFD0),
+    surface = Color(0xFF07130A),
+    onSurface = Color(0xFFD2FFD0),
+    surfaceVariant = Color(0xFF0F2114),
+    onSurfaceVariant = Color(0xFF8AE688),
+    outline = Color(0xFF39FF14)
 )
 
 // 2) Fallout 4 Inspired (Vault Cobalt & Warm Amber Steel)
@@ -416,27 +417,27 @@ private val MountainCabinColorScheme = darkColorScheme(
     outline = Color(0xFF8F7D6E)
 )
 
-// Liquid Glass (Translucent Crystal Aqua & Iridescent Prism)
+// Liquid Glass (Translucent Crystal Aqua & Deep Aurora Backdrop)
 private val LiquidGlassColorScheme = lightColorScheme(
-    primary = Color(0xFF0277BD),
+    primary = Color(0xFF0284C7),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFCDEEFF),
-    onPrimaryContainer = Color(0xFF002742),
-    secondary = Color(0xFF5667E6),
+    primaryContainer = Color(0xFFD6F1FF),
+    onPrimaryContainer = Color(0xFF06253E),
+    secondary = Color(0xFF4F46E5),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE1E5FF),
-    onSecondaryContainer = Color(0xFF101B63),
-    tertiary = Color(0xFF9C4DCC),
+    secondaryContainer = Color(0xFFE0E7FF),
+    onSecondaryContainer = Color(0xFF141861),
+    tertiary = Color(0xFFDB2777),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFF3DBFF),
-    onTertiaryContainer = Color(0xFF340054),
-    background = Color(0xFFEDF6FD),
-    onBackground = Color(0xFF0B1E30),
-    surface = Color(0xFFF3FAFF),
-    onSurface = Color(0xFF0B1E30),
-    surfaceVariant = Color(0xFFD8ECFA),
-    onSurfaceVariant = Color(0xFF324C63),
-    outline = Color(0xFF6B8DAA)
+    tertiaryContainer = Color(0xFFFCE7F3),
+    onTertiaryContainer = Color(0xFF4A0426),
+    background = Color(0xFF1A4FA8),
+    onBackground = Color(0xFFF8FBFF),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF08192C),
+    surfaceVariant = Color(0xFFE5F3FF),
+    onSurfaceVariant = Color(0xFF284664),
+    outline = Color(0xFF93C5FD)
 )
 
 fun colorSchemeForPreset(preset: AmorThemePreset): ColorScheme = when (preset) {
@@ -462,14 +463,40 @@ fun colorSchemeForPreset(preset: AmorThemePreset): ColorScheme = when (preset) {
 }
 
 val AmorDiarioShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
+    small = RoundedCornerShape(14.dp),
     medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(24.dp)
+)
+
+private val PipBoyShapes = Shapes(
+    small = RoundedCornerShape(2.dp),
+    medium = RoundedCornerShape(3.dp),
+    large = RoundedCornerShape(4.dp)
+)
+
+private val BlockCraftShapes = Shapes(
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(14.dp)
+)
+
+private val LiquidGlassShapes = Shapes(
+    small = RoundedCornerShape(18.dp),
+    medium = RoundedCornerShape(24.dp),
     large = RoundedCornerShape(28.dp)
 )
+
+fun shapesForPreset(preset: AmorThemePreset): Shapes = when (preset) {
+    AmorThemePreset.FALLOUT_VAULT3 -> PipBoyShapes
+    AmorThemePreset.MINECRAFT_CRAFT -> BlockCraftShapes
+    AmorThemePreset.LIQUID_GLASS -> LiquidGlassShapes
+    else -> AmorDiarioShapes
+}
 
 @Composable
 fun AmorDiarioTheme(
     themePreset: AmorThemePreset = AmorThemePreset.ROSE_CLASSIC,
+    fontPreset: AppFontPreset = AppFontPreset.THEME_DEFAULT,
     darkTheme: Boolean = themePreset.isDark,
     content: @Composable () -> Unit
 ) {
@@ -481,8 +508,8 @@ fun AmorDiarioTheme(
     CompositionLocalProvider(LocalAmorThemePreset provides activePreset) {
         MaterialTheme(
             colorScheme = colorSchemeForPreset(activePreset),
-            typography = AmorDiarioTypography,
-            shapes = AmorDiarioShapes,
+            typography = typographyFor(activePreset, fontPreset),
+            shapes = shapesForPreset(activePreset),
             content = content
         )
     }

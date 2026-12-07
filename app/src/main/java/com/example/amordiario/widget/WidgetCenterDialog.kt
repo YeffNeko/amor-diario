@@ -45,8 +45,8 @@ enum class AmorWidgetOption(
     val sizeBadge: String
 ) {
     GLANCE_COUPLE_DAYS(
-        title = "Pareja y Días Juntos (Liquid/Tema) 💖",
-        subtitle = "Muestra días juntos, avatar o iniciales, ánimo de tu pareja y última vez en línea.",
+        title = "Vínculo y Días Conectados ✨",
+        subtitle = "Muestra días juntos, avatar o iniciales, estado actual y última vez en línea (adaptado al tema).",
         sizeBadge = "3x2"
     ),
     GLANCE_DISTANCE_MSG(
@@ -60,13 +60,13 @@ enum class AmorWidgetOption(
         sizeBadge = "2x1"
     ),
     DAYS_TOGETHER(
-        title = "Contador Estético: Días Juntos 💕",
+        title = "Contador Estético: Días Conectados 💕",
         subtitle = "Muestra en grande sus días exactos juntos, la fecha de inicio y días para verse.",
         sizeBadge = "2x2"
     ),
     CLASSIC(
-        title = "Widget Completo de Pareja 💖",
-        subtitle = "Muestra días juntos, ánimo de tu pareja, clima real, mascota y dibujo NoteIt.",
+        title = "Widget Completo CoreLink ✨",
+        subtitle = "Muestra días conectados, ánimo, clima real, mascota y dibujo NoteIt.",
         sizeBadge = "4x2"
     ),
     NOTEIT_FRAME(

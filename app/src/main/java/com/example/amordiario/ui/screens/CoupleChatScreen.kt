@@ -104,13 +104,16 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
 import com.example.amordiario.data.UserProfileDoc
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
+import com.example.amordiario.ui.components.amorSubcardShape
 import com.example.amordiario.ui.components.isLiquidGlassTheme
+import com.example.amordiario.ui.components.isPipBoyTerminalTheme
 import com.example.amordiario.ui.components.liquidGlassChrome
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
 import com.example.amordiario.util.AmorHaptics
@@ -157,6 +160,7 @@ fun CoupleChatScreen(
     onOpenNoteItStudio: () -> Unit,
     onOpenVideoCall: () -> Unit,
     onJoinInAppCall: (roomUrl: String, audioOnly: Boolean) -> Unit,
+    bondMode: BondMode = BondMode.COUPLE,
     isWideLayout: Boolean = false,
     isLandscape: Boolean = false,
     modifier: Modifier = Modifier
@@ -284,6 +288,7 @@ fun CoupleChatScreen(
         ImageAndDrawingCodec.decodeBase64ToBitmap(partnerStatus?.avatarBase64)?.asImageBitmap()
     }
     val isGlass = isLiquidGlassTheme()
+    val isPipBoy = isPipBoyTerminalTheme()
 
     val isPartnerTyping = (partnerStatus?.typingUntilMillis ?: 0L) > nowMs
     val isPartnerOnline = partnerStatus?.onlineNow == true &&
@@ -295,6 +300,7 @@ fun CoupleChatScreen(
         (partnerStatus?.lastActiveAtMillis ?: 0L) > 0L ->
             "Últ. vez ${formatLastSeen(partnerStatus!!.lastActiveAtMillis!!)}"
         partnerStatus != null -> "${partnerStatus.moodEmoji} ${partnerStatus.moodLabel}"
+        bondMode == BondMode.FRIENDS -> "Sala privada CoreLink 🤝"
         else -> "Sala privada de pareja 💬"
     }
 
@@ -556,13 +562,13 @@ fun CoupleChatScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(999.dp),
+                                shape = if (isPipBoy) RoundedCornerShape(4.dp) else RoundedCornerShape(999.dp),
                                 color = if (isGlass) {
                                     Color.White.copy(alpha = 0.56f)
                                 } else {
                                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
                                 },
-                                border = if (isGlass) liquidGlassSpecularBorder(0.75f) else null
+                                border = amorCardBorder()
                             ) {
                                 Text(
                                     text = formatChatDateHeader(currentDate),
@@ -592,6 +598,7 @@ fun CoupleChatScreen(
                         isSeenByPartner = isSeenByPartner,
                         isPlayingVoice = playingMessageId == msg.id,
                         isWideLayout = isWideLayout,
+                        bondMode = bondMode,
                         showAvatar = showBubbleAvatars && !isMine,
                         partnerName = partnerName,
                         partnerAvatarBitmap = partnerAvatarBitmap,
@@ -959,7 +966,7 @@ fun CoupleChatScreen(
                     items(CoupleContentRepository.allMessages, key = { it.id }) { msg ->
                         val body = CoupleContentRepository.formatLoveText(msg.text, partnerName, myName)
                         Card(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = amorSubcardShape(),
                             colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
                             border = amorCardBorder(),
                             modifier = Modifier
@@ -1098,6 +1105,7 @@ private fun ChatMessageBubble(
     isSeenByPartner: Boolean,
     isPlayingVoice: Boolean,
     isWideLayout: Boolean,
+    bondMode: BondMode = BondMode.COUPLE,
     showAvatar: Boolean,
     partnerName: String,
     partnerAvatarBitmap: ImageBitmap?,
@@ -1128,6 +1136,7 @@ private fun ChatMessageBubble(
     val activeReaction = msg.reactionEmoji?.takeIf { it.isNotBlank() }
         ?: if (msg.heartReaction) "❤️" else null
     val isGlass = isLiquidGlassTheme()
+    val isPipBoy = isPipBoyTerminalTheme()
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1206,15 +1215,21 @@ private fun ChatMessageBubble(
                 )
             }
 
-            val bubbleShape = RoundedCornerShape(
-                topStart = 20.dp,
-                topEnd = 20.dp,
-                bottomStart = if (isMine) 20.dp else 4.dp,
-                bottomEnd = if (isMine) 4.dp else 20.dp
-            )
+            val bubbleShape = if (isPipBoy) {
+                RoundedCornerShape(6.dp)
+            } else {
+                RoundedCornerShape(
+                    topStart = 20.dp,
+                    topEnd = 20.dp,
+                    bottomStart = if (isMine) 20.dp else 4.dp,
+                    bottomEnd = if (isMine) 4.dp else 20.dp
+                )
+            }
             val bubbleContainer = when {
                 isGlass && isMine -> Color(0xFFD6F0FF).copy(alpha = 0.72f)
                 isGlass -> Color.White.copy(alpha = 0.68f)
+                isPipBoy && isMine -> Color(0xFF0E2B14).copy(alpha = 0.94f)
+                isPipBoy -> Color(0xFF07130A).copy(alpha = 0.94f)
                 isHug -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
                 isSpecialLetter || isQuizDuel || isVideoCall || isVoiceCall -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
                 isMine -> MaterialTheme.colorScheme.primaryContainer
@@ -1224,7 +1239,11 @@ private fun ChatMessageBubble(
             Card(
                 shape = bubbleShape,
                 colors = CardDefaults.cardColors(containerColor = bubbleContainer),
-                border = if (isGlass) liquidGlassSpecularBorder(0.9f) else null,
+                border = when {
+                    isGlass -> liquidGlassSpecularBorder(0.9f)
+                    isPipBoy -> amorCardBorder()
+                    else -> null
+                },
                 modifier = Modifier
                     .widthIn(max = if (isWideLayout) 460.dp else 305.dp)
                     .combinedClickable(
@@ -1453,7 +1472,7 @@ private fun ChatMessageBubble(
                             }
                             isQuizDuel -> {
                                 Text(
-                                    text = "✨ Duelo de Pareja",
+                                    text = if (bondMode == BondMode.FRIENDS) "✨ Duelo de Preguntas" else "✨ Duelo de Pareja",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.tertiary
@@ -1461,7 +1480,7 @@ private fun ChatMessageBubble(
                             }
                             msg.msgType == "karaoke" -> {
                                 Text(
-                                    text = "🎤 Karaoke de Pareja",
+                                    text = if (bondMode == BondMode.FRIENDS) "🎤 Karaoke Compartido" else "🎤 Karaoke de Pareja",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.primary

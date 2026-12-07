@@ -14,25 +14,51 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 class LoveRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth,
-    val databaseId: String = ""
+    private val dbProvider: () -> FirebaseFirestore,
+    private val authProvider: () -> FirebaseAuth = { Firebase.auth },
+    val databaseId: String = "",
+    private val playServicesChecker: () -> Boolean = { true }
 ) {
-    constructor(context: Context) : this(
-        db = resolveNamedFirestore(context.applicationContext),
-        auth = Firebase.auth,
-        databaseId = context.applicationContext.getString(R.string.firestore_database_id)
+    constructor(
+        db: FirebaseFirestore,
+        auth: FirebaseAuth = Firebase.auth,
+        databaseId: String = ""
+    ) : this(
+        dbProvider = { db },
+        authProvider = { auth },
+        databaseId = databaseId,
+        playServicesChecker = { true }
     )
+
+    constructor(context: Context) : this(
+        dbProvider = { resolveNamedFirestore(context.applicationContext) },
+        authProvider = { Firebase.auth },
+        databaseId = context.applicationContext.getString(R.string.firestore_database_id),
+        playServicesChecker = {
+            runCatching {
+                com.google.android.gms.common.GoogleApiAvailability.getInstance()
+                    .isGooglePlayServicesAvailable(context.applicationContext) ==
+                    com.google.android.gms.common.ConnectionResult.SUCCESS
+            }.getOrDefault(false)
+        }
+    )
+
+    fun isPlayServicesAvailable(): Boolean = playServicesChecker()
+
+    private val db: FirebaseFirestore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { dbProvider() }
+    private val auth: FirebaseAuth by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { authProvider() }
 
     companion object {
         private const val TAG = "LoveRepository"
@@ -65,10 +91,10 @@ class LoveRepository(
         return if (randomSuffix.isBlank()) "AMOR-$clean" else "AMOR-${clean.take(4)}$randomSuffix"
     }
 
-    suspend fun ensureUserInitialized(forceRefreshToken: Boolean = false): Result<UserProfileDoc> {
+    suspend fun ensureUserInitialized(forceRefreshToken: Boolean = false): Result<UserProfileDoc> = withContext(Dispatchers.IO) {
         var path = "users"
         var currentOp = OperationType.WRITE
-        return try {
+        try {
             val user = auth.currentUser
                 ?: throw IllegalStateException("Debes iniciar sesión con Google para acceder a tu sala de pareja.")
             val uid = user.uid
@@ -157,7 +183,7 @@ class LoveRepository(
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     )
                     if (refreshedSnap != null) {
-                        return Result.success(
+                        return@withContext Result.success(
                             refreshedSnap.copy(
                                 handle = refreshedSnap.handle.ifBlank { handleDisplay },
                                 handleKey = refreshedSnap.handleKey.ifBlank { handleKey }
@@ -173,7 +199,7 @@ class LoveRepository(
                         displayName = activeProfile.boyfriendName.ifBlank { displayName }
                     )
                     if (roomAccessible) {
-                        return Result.success(
+                        return@withContext Result.success(
                             activeProfile.copy(
                                 handle = activeProfile.handle.ifBlank { handleDisplay },
                                 handleKey = activeProfile.handleKey.ifBlank { handleKey }
@@ -238,7 +264,7 @@ class LoveRepository(
                     coupleId = validRoomId,
                     boyfriendName = activeProfile?.boyfriendName?.ifBlank { displayName } ?: displayName
                 )
-                return Result.success(refreshed)
+                return@withContext Result.success(refreshed)
             }
 
             // Brand-new user registration: claim unique @Handle, provision personal room, then save users/{uid}
@@ -867,12 +893,17 @@ class LoveRepository(
         }
     }
 
-    suspend fun syncMyFcmToken(token: String): Result<Unit> {
-        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return Result.success(Unit)
-        if (token.isBlank()) return Result.success(Unit)
+    suspend fun syncMyFcmToken(token: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return@withContext Result.success(Unit)
+        if (token.isBlank()) return@withContext Result.success(Unit)
         val path = "users/$uid"
-        return try {
-            db.collection("users").document(uid).update(
+        val userRef = db.collection("users").document(uid)
+        return@withContext try {
+            val snap = userRef.get().await()
+            if (!snap.exists()) {
+                return@withContext Result.success(Unit)
+            }
+            userRef.update(
                 mapOf(
                     "fcmToken" to token.take(512),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -1370,12 +1401,12 @@ class LoveRepository(
         }
     }
 
-    suspend fun sendVirtualHug(coupleId: String, targetMemberUid: String): Result<Unit> {
-        val path = "couples/$coupleId/members/$targetMemberUid"
+    suspend fun sendVirtualHug(coupleId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Sin sesión"))
+        val path = "couples/$coupleId/members/$uid"
         return try {
-            requireUserId()
             db.collection("couples").document(coupleId)
-                .collection("members").document(targetMemberUid)
+                .collection("members").document(uid)
                 .update(
                     mapOf(
                         "lastHugAt" to FieldValue.serverTimestamp(),
@@ -1913,8 +1944,7 @@ class LoveRepository(
                     Result.success(Unit)
                 }
                 "hug", "heartbeat" -> {
-                    val targetUid = memberUids.firstOrNull { it != uid } ?: uid
-                    sendVirtualHug(coupleId, targetUid)
+                    sendVirtualHug(coupleId)
                     val isHeartbeat = type == "heartbeat"
                     sendChatMessage(
                         coupleId = coupleId,
@@ -1923,7 +1953,7 @@ class LoveRepository(
                         messageText = if (isHeartbeat) {
                             "💓 ¡Latido enviado desde mi reloj: ${label.ifBlank { "Te siento cerca" }}!"
                         } else {
-                            "¡Te mandé un abrazo gigante desde mi reloj! 🫂💞"
+                            "¡Te mandé un abrazo gigante desde mi reloj! 🫂✨"
                         },
                         stickerEmoji = if (isHeartbeat) emojiOrValue.ifBlank { "💓" }.take(32) else "🫂",
                         msgType = "hug"

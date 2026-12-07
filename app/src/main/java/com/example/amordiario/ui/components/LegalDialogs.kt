@@ -41,7 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 const val CREATOR_DISCORD_HANDLE = "d4v1.xpl"
-const val APP_VERSION_LABEL = "Amor Diario v4.5.6 (Build 5)"
+const val APP_VERSION_SHORT = "v5.0.0"
+const val APP_VERSION_LABEL = "CoreLink v5.0.0 (Build 6)"
 
 @Composable
 fun ContactSupportCard(modifier: Modifier = Modifier) {
@@ -49,7 +50,7 @@ fun ContactSupportCard(modifier: Modifier = Modifier) {
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = amorCardShape(),
         colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
         border = amorCardBorder()
     ) {
@@ -144,14 +145,14 @@ fun PrivacyAndTermsDialog(
                 Text(
                     text = if (initialTabIsTerms) {
                         """
-                        1. Uso de Amor Diario ($APP_VERSION_LABEL)
-                        Amor Diario es un espacio privado diseñado para que dos personas vinculadas mediante su Código de Amor compartan mensajes, cartas, estados de ánimo, notas de voz, juegos y distancia aproximada.
+                        1. Uso de CoreLink ($APP_VERSION_LABEL)
+                        CoreLink es un espacio privado diseñado para que dos personas vinculadas (en modo Pareja o Amigos) compartan mensajes, cartas, estados de ánimo, notas de voz, juegos y distancia aproximada.
 
                         2. Cuenta y Responsabilidad
-                        El acceso requiere iniciar sesión con una cuenta válida de Google. Cada usuario es responsable del código de pareja que comparte y del contenido que publica en su sala privada.
+                        El acceso requiere iniciar sesión con una cuenta válida de Google. Cada usuario es responsable del @ID que comparte y del contenido que publica en su sala privada.
 
                         3. Funciones de Inteligencia Artificial (Varka)
-                        Las sugerencias románticas generadas por Varka son de carácter recreativo y creativo mediante Firebase AI Logic.
+                        Las sugerencias y planes generados por Varka son de carácter recreativo y creativo mediante Firebase AI Logic.
 
                         4. Contacto
                         Para dudas o soporte directo, contacta al creador en Discord: $CREATOR_DISCORD_HANDLE.
@@ -160,12 +161,12 @@ fun PrivacyAndTermsDialog(
                         """
                         1. Datos que recopilamos
                         • Cuenta de Google: UID, nombre visible y correo únicamente para autenticar tu sesión y proteger tus datos con reglas de seguridad de Firebase.
-                        • Sala de Pareja: mensajes de texto, cartas, estados de ánimo, mascota virtual y recuerdos compartidos únicamente entre los 2 UIDs miembros de tu sala.
+                        • Sala Privada CoreLink: mensajes de texto, dedicatorias, estados de ánimo, mascota virtual y recuerdos compartidos únicamente entre los 2 UIDs miembros de tu sala.
 
                         2. Permisos del dispositivo (Opcionales y bajo tu control)
-                        • Ubicación GPS (ACCESS_COARSE_LOCATION / ACCESS_FINE_LOCATION): Se solicita solo cuando activas el radar en "Amor a Distancia" para calcular los kilómetros que separan a la pareja. Nunca rastreamos ubicación en segundo plano.
-                        • Micrófono (RECORD_AUDIO): Se solicita únicamente al pulsar para grabar una nota de voz en el chat de pareja.
-                        • Notificaciones (POST_NOTIFICATIONS): Para avisarte de nuevos mensajes filtrados por tu ID de pareja y recordatorios diarios.
+                        • Ubicación GPS (ACCESS_COARSE_LOCATION / ACCESS_FINE_LOCATION): Se solicita solo cuando activas el radar de Distancia para calcular los kilómetros que los separan. Nunca rastreamos ubicación en segundo plano.
+                        • Micrófono (RECORD_AUDIO): Se solicita únicamente al pulsar para grabar una nota de voz en el chat.
+                        • Notificaciones (POST_NOTIFICATIONS): Para avisarte de nuevos mensajes filtrados por tu sala y recordatorios diarios.
 
                         3. Privacidad y Eliminación
                         Tus mensajes y recuerdos nunca se venden ni se comparten con terceros. Puedes cerrar sesión en cualquier momento desde Ajustes o contactar soporte en Discord ($CREATOR_DISCORD_HANDLE).

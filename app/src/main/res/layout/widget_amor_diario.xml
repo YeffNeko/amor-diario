@@ -21,7 +21,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="💖 Amor Diario"
+            android:text="💖 CoreLink"
             android:textColor="#880E4F"
             android:textSize="14sp"
             android:textStyle="bold" />

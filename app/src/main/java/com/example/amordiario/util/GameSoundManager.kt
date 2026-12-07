@@ -38,15 +38,8 @@ class GameSoundManager(context: Context) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val soundPool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(4)
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_GAME)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-        )
-        .build()
+    @Volatile
+    private var soundPool: SoundPool? = null
 
     private val soundIds = mutableMapOf<GameSoundEffect, Int>()
 
@@ -55,6 +48,9 @@ class GameSoundManager(context: Context) {
 
     @Volatile
     private var initialized: Boolean = false
+
+    @Volatile
+    private var released: Boolean = false
 
     init {
         scope.launch {
@@ -67,24 +63,43 @@ class GameSoundManager(context: Context) {
     }
 
     fun play(effect: GameSoundEffect) {
-        if (muted || !initialized) return
+        val pool = soundPool ?: return
+        if (muted || !initialized || released) return
         val id = soundIds[effect] ?: return
         try {
-            soundPool.play(id, 0.72f, 0.72f, 1, 0, 1.0f)
+            pool.play(id, 0.72f, 0.72f, 1, 0, 1.0f)
         } catch (e: Exception) {
             Log.w("GameSoundManager", "SoundPool play failed: ${e.message}")
         }
     }
 
     fun release() {
+        released = true
         try {
-            soundPool.release()
+            soundPool?.release()
+            soundPool = null
         } catch (_: Exception) {
         }
     }
 
     private fun prepareSounds() {
         try {
+            if (released) return
+            val pool = SoundPool.Builder()
+                .setMaxStreams(4)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .build()
+            if (released) {
+                pool.release()
+                return
+            }
+            soundPool = pool
+
             val cache = appContext.cacheDir
             val defs = mapOf(
                 GameSoundEffect.TAP to createToneWav(cache, "sfx_tap.wav", doubleArrayOf(587.33), 65, 0.35),
@@ -98,8 +113,8 @@ class GameSoundManager(context: Context) {
                 GameSoundEffect.HEARTBEAT to createToneWav(cache, "sfx_heartbeat.wav", doubleArrayOf(196.0, 246.94), 95, 0.38)
             )
             defs.forEach { (effect, file) ->
-                if (file.exists()) {
-                    val loadedId = soundPool.load(file.absolutePath, 1)
+                if (!released && file.exists()) {
+                    val loadedId = pool.load(file.absolutePath, 1)
                     if (loadedId > 0) {
                         soundIds[effect] = loadedId
                     }

@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.amordiario.data.BondModeHelper
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.CoupleRoomDoc
@@ -54,8 +55,7 @@ fun DatePlannerSection(
     onOpenAiPlanner: (tastesSummary: String) -> Unit
 ) {
     val initialTastes = remember(coupleRoom?.coupleTastes) {
-        coupleRoom?.coupleTastes
-            .orEmpty()
+        BondModeHelper.cleanTastes(coupleRoom?.coupleTastes)
             .split(",")
             .map { it.trim() }
             .filter { it.isNotBlank() }

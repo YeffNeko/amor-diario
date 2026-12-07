@@ -43,8 +43,9 @@ class LiveDistanceTileService : TileService() {
         val partnerUpdatedTs = snapshot.partnerLocationUpdatedAtMillis.takeIf { it > 0L }
             ?: snapshot.locationUpdatedAtMillis
 
+        val partnerRoleLabel = if (snapshot.bondMode == "friends") "Vínculo" else "Amor"
         val selfLine = "Tú (${snapshot.selfCity.ifBlank { "GPS" }}): ${WearStateStore.formatRelativeTimeEs(selfUpdatedTs)}"
-        val partnerLine = "Amor (${snapshot.partnerCity.ifBlank { "GPS" }}): ${WearStateStore.formatRelativeTimeEs(partnerUpdatedTs)}"
+        val partnerLine = "$partnerRoleLabel (${snapshot.partnerCity.ifBlank { "GPS" }}): ${WearStateStore.formatRelativeTimeEs(partnerUpdatedTs)}"
 
         val openDistanceClickable = ModifiersBuilders.Clickable.Builder()
             .setId(CLICK_OPEN_DISTANCE)

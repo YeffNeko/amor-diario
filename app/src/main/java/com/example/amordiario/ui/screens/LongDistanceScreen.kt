@@ -62,6 +62,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
 import com.example.amordiario.data.CoupleMemoryDoc
@@ -80,6 +82,9 @@ import com.example.amordiario.ui.components.CoupleRealWeatherCard
 import com.example.amordiario.ui.components.DailyMoodTimelineCard
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
+import com.example.amordiario.ui.components.amorCardShape
+import com.example.amordiario.ui.components.amorControlShape
+import com.example.amordiario.ui.components.amorSubcardShape
 import com.example.amordiario.ui.components.currentDaySlotLabel
 import com.example.amordiario.ui.components.isLiquidGlassTheme
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
@@ -114,6 +119,7 @@ fun LongDistanceScreen(
     onSaveSpotAsPlan: (title: String, details: String, category: String, emoji: String) -> Unit,
     onShareSpotToChat: (String) -> Unit,
     onOpenDistanceDateAi: () -> Unit,
+    bondMode: BondMode = BondMode.COUPLE,
     isWideLayout: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -214,16 +220,22 @@ fun LongDistanceScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
+                val isGlass = isLiquidGlassTheme()
                 Column {
                     Text(
                         text = "Distancia, Viajes y Mapa 🌍",
                         style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "GPS real, estimación de boletos de avión/bus y lugares románticos con Google Maps",
+                        text = if (bondMode == BondMode.FRIENDS) {
+                            "GPS real, estimación de viaje y lugares geniales para salir con Google Maps"
+                        } else {
+                            "GPS real, estimación de boletos de avión/bus y lugares románticos con Google Maps"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -231,7 +243,7 @@ fun LongDistanceScreen(
             // GPS Distance Radar Card
             item {
                 Card(
-                    shape = RoundedCornerShape(26.dp),
+                    shape = amorCardShape(),
                     colors = amorCardColors(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
                     border = amorCardBorder(),
                     modifier = Modifier.fillMaxWidth()
@@ -532,7 +544,7 @@ fun LongDistanceScreen(
                                 )
                                 Text(
                                     text = if (activeLocationLabel != null) {
-                                        "Sitios bonitos para pareja cerca de $activeLocationLabel"
+                                        if (bondMode == BondMode.FRIENDS) "Planes recomendados cerca de $activeLocationLabel" else "Sitios bonitos para pareja cerca de $activeLocationLabel"
                                     } else {
                                         "Miradores, cafés acogedores, paseos y rincones para fotos"
                                     },
@@ -701,7 +713,7 @@ fun LongDistanceScreen(
                                                             "${idea.description}\n🗺️ Abrir en Maps: $mapsLink\n\n¿Elegimos este lugar para nuestra cita? 💕"
                                                     )
                                                 },
-                                                shape = RoundedCornerShape(12.dp),
+                                                shape = amorControlShape(),
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -769,7 +781,7 @@ fun LongDistanceScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Card(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = amorSubcardShape(),
                         colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)),
                         border = amorCardBorder(),
                         modifier = Modifier.weight(1f)
@@ -793,7 +805,7 @@ fun LongDistanceScreen(
                     }
 
                     Card(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = amorSubcardShape(),
                         colors = amorCardColors(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)),
                         border = amorCardBorder(),
                         modifier = Modifier.weight(1f)
@@ -810,7 +822,7 @@ fun LongDistanceScreen(
                             )
                             Button(
                                 onClick = onSendVirtualHug,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = amorControlShape(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
@@ -826,7 +838,7 @@ fun LongDistanceScreen(
             // Partner live mood reaction card
             item {
                 Card(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = amorCardShape(),
                     colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)),
                     border = amorCardBorder(),
                     modifier = Modifier.fillMaxWidth()
@@ -898,7 +910,7 @@ fun LongDistanceScreen(
             // My Mood & Feelings Reaction Picker
             item {
                 Card(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = amorCardShape(),
                     colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
                     border = amorCardBorder(),
                     modifier = Modifier.fillMaxWidth()
@@ -908,7 +920,7 @@ fun LongDistanceScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "¿Cómo te sientes hoy hacia tu pareja? 💞",
+                            text = if (bondMode == BondMode.FRIENDS) "¿Cómo va tu ánimo hoy? ✨" else "¿Cómo te sientes hoy hacia tu pareja? 💞",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -935,7 +947,7 @@ fun LongDistanceScreen(
                             label = { Text("Nota rápida para tu pareja (opcional)") },
                             placeholder = { Text("Ej. Escuchando nuestra canción...") },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = amorControlShape(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("mood_note_input")
@@ -943,7 +955,7 @@ fun LongDistanceScreen(
 
                         Button(
                             onClick = { onUpdateMyMood(selectedEmoji, selectedLabel, moodNote, currentDaySlotLabel()) },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = amorControlShape(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
@@ -976,7 +988,7 @@ fun LongDistanceScreen(
             item {
                 OutlinedButton(
                     onClick = onOpenDistanceDateAi,
-                    shape = RoundedCornerShape(18.dp),
+                    shape = amorControlShape(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp)
@@ -984,7 +996,14 @@ fun LongDistanceScreen(
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Pedir a Varka una Cita a Distancia ✨", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (bondMode == BondMode.FRIENDS) {
+                            "Pedir a Varka un Plan a Distancia ✨"
+                        } else {
+                            "Pedir a Varka una Cita a Distancia ✨"
+                        },
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
@@ -1000,7 +1019,7 @@ private fun CityPillCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = amorSubcardShape(),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
         modifier = modifier
     ) {

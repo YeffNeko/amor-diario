@@ -432,7 +432,7 @@ private fun WearAmorWatchApp(
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
-                                        text = "Pareja: ${snapshot.partnerMood}",
+                                        text = if (snapshot.bondMode == "friends") "Vínculo: ${snapshot.partnerMood}" else "Pareja: ${snapshot.partnerMood}",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.primary,
                                         maxLines = 1,
@@ -632,7 +632,7 @@ private fun WearAmorWatchApp(
 
                         item {
                             Text(
-                                text = "Amor Diario v${snapshot.appVersion.ifBlank { "4.5.6" }}",
+                                text = "CoreLink v${snapshot.appVersion.ifBlank { "5.0.0" }}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -914,7 +914,7 @@ private fun WearAmorWatchApp(
                                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
                                         text = snapshot.dailyQuestionText.ifBlank {
-                                            "Abre Amor Diario en tu teléfono para sincronizar la pregunta de hoy."
+                                            "Abre CoreLink en tu teléfono para sincronizar la pregunta de hoy."
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Medium

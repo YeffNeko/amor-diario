@@ -5,10 +5,14 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -55,10 +59,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
+import com.example.amordiario.ui.components.amorCardShape
+import com.example.amordiario.ui.components.amorControlShape
+import androidx.compose.ui.graphics.Color
+import com.example.amordiario.ui.components.amorSubcardShape
+import com.example.amordiario.ui.components.isLiquidGlassTheme
+import com.example.amordiario.ui.components.isPipBoyTerminalTheme
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.amordiario.data.BlindQuestionAnswerDoc
+import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.CoupleRecipeDoc
@@ -66,9 +77,14 @@ import com.example.amordiario.data.CoupleRoomDoc
 import com.example.amordiario.data.CoupleWishlistItemDoc
 import com.example.amordiario.data.LoveCategory
 import com.example.amordiario.data.LoveMessage
+import com.example.amordiario.data.PetLifecycleHelper
+import com.example.amordiario.data.PetOutfit
+import com.example.amordiario.data.PetSpecies
 import com.example.amordiario.data.UserProfileDoc
+import com.example.amordiario.ui.components.CouplePetCard
 import com.example.amordiario.ui.components.CoupleRecipesSection
 import com.example.amordiario.ui.components.CoupleWishlistSection
+import com.example.amordiario.ui.components.CustomPetCanvas
 import com.example.amordiario.ui.components.DatePlannerSection
 import com.example.amordiario.ui.components.HomeDateSection
 import com.example.amordiario.ui.components.MilestonesTimelineSection
@@ -81,6 +97,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OurLoveHubScreen(
     currentUserId: String,
@@ -90,6 +107,7 @@ fun OurLoveHubScreen(
     recipes: List<CoupleRecipeDoc>,
     wishlistItems: List<CoupleWishlistItemDoc>,
     blindAnswers: List<BlindQuestionAnswerDoc>,
+    bondMode: BondMode = BondMode.COUPLE,
     initialTab: Int = 0,
     isWideLayout: Boolean = false,
     onSendLetterToChat: (LoveMessage) -> Unit,
@@ -111,12 +129,35 @@ fun OurLoveHubScreen(
     onSaveVoiceWhisper: (title: String, moodHint: String?, audioBase64: String, durationSec: Long) -> Unit,
     onSaveSupportCapsule: (title: String, body: String, moodHint: String) -> Unit,
     onOpenSupportCapsule: (CoupleMemoryDoc) -> Unit,
+    onUpdatePet: (
+        species: String,
+        petName: String,
+        outfit: String,
+        happinessDelta: Long,
+        energyDelta: Long,
+        hungerDelta: Long,
+        fedNow: Boolean,
+        bonusXpDelta: Long,
+        forcedStatus: String?,
+        resetLifecycle: Boolean,
+        feedbackMessage: String?
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _ -> },
+    onPurchaseOrEquipOutfit: (PetOutfit) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 8)) }
+    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 9)) }
+    val tabsScrollState = rememberScrollState()
     LaunchedEffect(initialTab) {
-        selectedTab = initialTab.coerceIn(0, 8)
+        selectedTab = initialTab.coerceIn(0, 9)
+    }
+    LaunchedEffect(selectedTab) {
+        if (selectedTab <= 1) {
+            tabsScrollState.animateScrollTo(0)
+        } else if (tabsScrollState.maxValue > 0) {
+            val targetPx = (tabsScrollState.maxValue * (selectedTab / 9f)).toInt()
+            tabsScrollState.animateScrollTo(targetPx)
+        }
     }
 
     var selectedCategory by remember { mutableStateOf<LoveCategory?>(null) }
@@ -152,18 +193,26 @@ fun OurLoveHubScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val isGlass = isLiquidGlassTheme()
+                val isPipBoy = isPipBoyTerminalTheme()
                 Text(
-                    text = "Nuestro Rincón 💕",
+                    text = when {
+                        isPipBoy -> if (bondMode == BondMode.FRIENDS) "HUB // AMISTAD" else "HUB // VINCULO"
+                        bondMode == BondMode.FRIENDS -> "Espacio Compartido 🤝"
+                        else -> "Nuestro Rincón 💕"
+                    },
                     style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
                 )
 
                 val tabs = listOf(
-                    "Cartas 💌",
+                    if (bondMode == BondMode.FRIENDS) "Notas 💌" else "Cartas 💌",
+                    "Mascota 🐾",
                     "Recetas 🍳",
-                    "Deseos 🌟",
+                    if (bondMode == BondMode.FRIENDS) "Metas 🌟" else "Deseos 🌟",
                     "Dibujos 🎨",
-                    "Citas 🕯️",
+                    if (bondMode == BondMode.FRIENDS) "Planes 🗓️" else "Citas 🕯️",
                     "Susurros 🎙️",
                     "Cápsulas 💊",
                     "Frasco 🍯",
@@ -172,7 +221,7 @@ fun OurLoveHubScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalScroll(tabsScrollState),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     tabs.forEachIndexed { index, label ->
@@ -221,7 +270,7 @@ fun OurLoveHubScreen(
                         items(filteredLetters, key = { it.id }) { letter ->
                             val formattedBody = CoupleContentRepository.formatLoveText(letter.text, partnerName, myName)
                             Card(
-                                shape = RoundedCornerShape(20.dp),
+                                shape = amorSubcardShape(),
                                 colors = amorCardColors(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)),
                                 border = amorCardBorder()
                             ) {
@@ -269,7 +318,7 @@ fun OurLoveHubScreen(
                                         }
                                         Button(
                                             onClick = { onSendLetterToChat(letter) },
-                                            shape = RoundedCornerShape(14.dp)
+                                            shape = amorControlShape()
                                         ) {
                                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
@@ -282,6 +331,74 @@ fun OurLoveHubScreen(
                     }
 
                     1 -> {
+                        if (coupleRoom == null || coupleRoom.memberUids.size < 2) {
+                            item {
+                                Card(
+                                    shape = amorSubcardShape(),
+                                    colors = amorCardColors(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)),
+                                    border = amorCardBorder(),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = if (coupleRoom == null) {
+                                                "Tu Mascota Lista para Adoptar 🐾"
+                                            } else {
+                                                "Cuidando tu mascota en tu sala privada 🐾"
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = if (bondMode == BondMode.FRIENDS) {
+                                                "Elige tu mascota favorita y ponle nombre aquí. Al vincular tu @ID con tu amistad, ambos podrán cuidarla juntos."
+                                            } else {
+                                                "Elige tu mascota favorita y ponle nombre aquí. Al vincular tu @ID con tu pareja, ambos podrán cuidarla y vestirla juntos."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            CouplePetCard(
+                                coupleRoom = coupleRoom,
+                                daysTogether = daysTogether,
+                                onUpdatePet = onUpdatePet,
+                                onPurchaseOrEquipOutfit = onPurchaseOrEquipOutfit
+                            )
+                        }
+
+                        item {
+                            PetHubQuickSelectorCard(
+                                coupleRoom = coupleRoom,
+                                daysTogether = daysTogether,
+                                onSavePetSelection = { species, petName, outfit ->
+                                    onUpdatePet(
+                                        species.key,
+                                        petName,
+                                        outfit.key,
+                                        5L,
+                                        0L,
+                                        0L,
+                                        false,
+                                        0L,
+                                        null,
+                                        false,
+                                        "¡Ahora cuidan a $petName (${species.displayName})! ${species.emoji}"
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    2 -> {
                         item {
                             CoupleRecipesSection(
                                 recipes = recipes,
@@ -292,7 +409,7 @@ fun OurLoveHubScreen(
                         }
                     }
 
-                    2 -> {
+                    3 -> {
                         item {
                             CoupleWishlistSection(
                                 items = wishlistItems,
@@ -303,7 +420,7 @@ fun OurLoveHubScreen(
                         }
                     }
 
-                    3 -> {
+                    4 -> {
                         item {
                             val noteItDrawings = remember(memories) {
                                 memories.filter { it.memoryType == "noteit" }
@@ -319,7 +436,7 @@ fun OurLoveHubScreen(
                         }
                     }
 
-                    4 -> {
+                    5 -> {
                         item {
                             if (isWideLayout) {
                                 Row(
@@ -374,7 +491,7 @@ fun OurLoveHubScreen(
                         }
                     }
 
-                    5 -> {
+                    6 -> {
                         item {
                             VoiceWhispersSection(
                                 savedMemories = memories,
@@ -384,7 +501,7 @@ fun OurLoveHubScreen(
                         }
                     }
 
-                    6 -> {
+                    7 -> {
                         item {
                             SupportCapsuleSection(
                                 currentUserId = currentUserId,
@@ -397,13 +514,13 @@ fun OurLoveHubScreen(
                         }
                     }
 
-                    7 -> {
+                    8 -> {
                         if (jarNotes.isEmpty()) {
                             item {
                                 EmptyHubCard(
                                     emoji = "🍯",
-                                    title = "Su Frasco de Amor está listo",
-                                    body = "Guarda cartas, respuestas de juegos o notas especiales pulsando +."
+                                    title = if (bondMode == BondMode.FRIENDS) "Su Frasco de Recuerdos está listo" else "Su Frasco de Amor está listo",
+                                    body = "Guarda mensajes, respuestas de juegos o notas especiales pulsando +."
                                 )
                             }
                         }
@@ -416,7 +533,7 @@ fun OurLoveHubScreen(
                         }
                     }
 
-                    8 -> {
+                    9 -> {
                         item {
                             MilestonesTimelineSection(
                                 daysTogether = daysTogether,
@@ -450,7 +567,7 @@ fun OurLoveHubScreen(
             }
         }
 
-        if (selectedTab == 7 || selectedTab == 8) {
+        if (selectedTab == 8 || selectedTab == 9) {
             FloatingActionButton(
                 onClick = { showAddDialog = true },
                 modifier = Modifier
@@ -466,7 +583,7 @@ fun OurLoveHubScreen(
     if (showAddDialog) {
         var title by remember { mutableStateOf("") }
         var body by remember { mutableStateOf("") }
-        val isStory = selectedTab == 8
+        val isStory = selectedTab == 9
 
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
@@ -523,7 +640,7 @@ fun OurLoveHubScreen(
 @Composable
 private fun EmptyHubCard(emoji: String, title: String, body: String) {
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = amorCardShape(),
         colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)),
         border = amorCardBorder(),
         modifier = Modifier.fillMaxWidth()
@@ -547,7 +664,7 @@ private fun MemoryCard(
     onDelete: () -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = amorSubcardShape(),
         colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
         border = amorCardBorder(),
         modifier = Modifier.fillMaxWidth()
@@ -577,6 +694,107 @@ private fun MemoryCard(
             }
             IconButton(onClick = onDelete) {
                 Icon(Icons.Default.Delete, contentDescription = "Eliminar recuerdo")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PetHubQuickSelectorCard(
+    coupleRoom: CoupleRoomDoc?,
+    daysTogether: Long,
+    onSavePetSelection: (species: PetSpecies, petName: String, outfit: PetOutfit) -> Unit
+) {
+    val computed = remember(coupleRoom, daysTogether) {
+        PetLifecycleHelper.compute(coupleRoom, daysTogether)
+    }
+    var selectedSpecies by remember(computed.species) { mutableStateOf(computed.species) }
+    var petNameInput by remember(computed.petName) { mutableStateOf(computed.petName) }
+
+    Card(
+        shape = amorCardShape(),
+        colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),
+        border = amorCardBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("hub_pet_selector_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CustomPetCanvas(
+                    species = selectedSpecies,
+                    outfit = computed.outfit,
+                    stage = computed.stage,
+                    status = if (computed.status == "deceased") "active" else computed.status,
+                    sizeDp = 70.dp
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Cambiar de Mascota (${PetSpecies.entries.size} opciones)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${selectedSpecies.emoji} ${selectedSpecies.displayName} · \"${selectedSpecies.soundLine}\"",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = petNameInput,
+                onValueChange = { petNameInput = it },
+                label = { Text("Nombre de tu mascota") },
+                singleLine = true,
+                shape = amorControlShape(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("hub_pet_name_input")
+            )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PetSpecies.entries.forEach { sp ->
+                    val isSelected = sp == selectedSpecies
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            val previousDefault = selectedSpecies.displayName
+                            selectedSpecies = sp
+                            if (petNameInput.isBlank() || petNameInput.equals(previousDefault, ignoreCase = true)) {
+                                petNameInput = sp.displayName
+                            }
+                        },
+                        label = { Text("${sp.emoji} ${sp.displayName}") },
+                        border = if (isSelected) BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary) else null,
+                        modifier = Modifier.testTag("hub_pet_species_${sp.key}")
+                    )
+                }
+            }
+
+            Button(
+                onClick = {
+                    val finalName = petNameInput.trim().ifBlank { selectedSpecies.displayName }
+                    onSavePetSelection(selectedSpecies, finalName, computed.outfit)
+                },
+                shape = amorControlShape(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("hub_save_pet_button")
+            ) {
+                Text("Guardar Mascota ${selectedSpecies.emoji}", fontWeight = FontWeight.Bold)
             }
         }
     }

@@ -88,7 +88,7 @@ fun MilestonesTimelineSection(
         noteItCount
     ) {
         listOf(
-            CoupleAchievement("a_linked", "💞", "Almas Vinculadas", "Unieron sus salas en Amor Diario", (coupleRoom?.memberUids?.size ?: 1) >= 2),
+            CoupleAchievement("a_linked", "✨", "Vínculo Conectado", "Unieron sus salas en CoreLink", (coupleRoom?.memberUids?.size ?: 1) >= 2),
             CoupleAchievement("a_7d", "🌱", "Primera Semana", "7+ días caminando juntos", daysTogether >= 7),
             CoupleAchievement("a_30d", "🌙", "Primer Mes", "30+ días escribiendo historia", daysTogether >= 30),
             CoupleAchievement("a_100d", "💯", "100 Días de Amor", "Más de 100 días compartidos", daysTogether >= 100),

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Amor Diario</string>
+    <string name="app_name">CoreLink</string>
     <string name="tile_distance_label">Distancia en Vivo</string>
     <string name="tile_distance_desc">Muestra distancia entre ustedes, ciudades y última actualización GPS.</string>
     <string name="tile_quick_label">Conexión Rápida</string>

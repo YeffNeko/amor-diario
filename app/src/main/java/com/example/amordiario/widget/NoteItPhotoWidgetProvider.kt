@@ -34,17 +34,26 @@ class NoteItPhotoWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val prefs = context.getSharedPreferences(AmorWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
-            val title = prefs.getString(AmorWidgetProvider.KEY_COUPLE_TITLE, "🎨 NoteIt de Amor") ?: "🎨 NoteIt de Amor"
+            val title = prefs.getString(AmorWidgetProvider.KEY_COUPLE_TITLE, "🎨 NoteIt CoreLink") ?: "🎨 NoteIt CoreLink"
             val caption = prefs.getString(AmorWidgetProvider.KEY_NOTEIT_CAPTION, "💖 Toca para dibujar o enviar foto")
                 ?: "💖 Toca para dibujar o enviar foto"
+            val themeKey = prefs.getString(AmorWidgetProvider.KEY_THEME_KEY, "rose_classic") ?: "rose_classic"
+            val style = AmorWidgetProvider.remoteStyleForTheme(themeKey, R.drawable.widget_bg_noteit)
 
             val views = RemoteViews(context.packageName, R.layout.widget_noteit_photo)
+            views.setInt(R.id.widget_noteit_root, "setBackgroundResource", style.bgRes)
             views.setTextViewText(R.id.widget_noteit_header, title)
+            views.setTextColor(R.id.widget_noteit_header, style.titleColor)
             views.setTextViewText(R.id.widget_noteit_caption, caption)
+            views.setTextColor(R.id.widget_noteit_caption, style.bodyColor)
 
             val bitmap = ImageAndDrawingCodec.loadWidgetSnapshotBitmap(context)
             if (bitmap != null) {
-                val rounded = ImageAndDrawingCodec.clipToRoundedBitmap(bitmap, cornerRadiusPx = 36f, targetSizePx = 480)
+                val rounded = ImageAndDrawingCodec.clipToRoundedBitmap(
+                    bitmap,
+                    cornerRadiusPx = style.imageCornerPx,
+                    targetSizePx = 480
+                )
                 views.setImageViewBitmap(R.id.widget_noteit_full_image, rounded)
             } else {
                 views.setImageViewResource(R.id.widget_noteit_full_image, R.drawable.ic_launcher_foreground)
@@ -52,7 +61,7 @@ class NoteItPhotoWidgetProvider : AppWidgetProvider() {
 
             views.setOnClickPendingIntent(
                 R.id.widget_noteit_root,
-                AmorWidgetProvider.createLaunchPendingIntent(context, 4000 + appWidgetId)
+                AmorWidgetProvider.createLaunchPendingIntent(context, 4000 + appWidgetId, openTab = "chat")
             )
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }

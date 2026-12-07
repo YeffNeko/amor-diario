@@ -34,7 +34,8 @@ data class WearSummaryPayload(
     val myQuestionAnswered: Boolean = false,
     val partnerQuestionAnswered: Boolean = false,
     val recentMessagesCompact: String = "",
-    val appVersion: String = "4.5.6"
+    val appVersion: String = "5.0.0",
+    val bondMode: String = "couple"
 )
 
 data class WearIncomingAction(
@@ -86,6 +87,7 @@ object PhoneWearSyncManager {
                 dataMap.putBoolean("partnerQuestionAnswered", payload.partnerQuestionAnswered)
                 dataMap.putString("recentMessagesCompact", payload.recentMessagesCompact)
                 dataMap.putString("appVersion", payload.appVersion)
+                dataMap.putString("bondMode", payload.bondMode)
                 dataMap.putLong("updatedAt", System.currentTimeMillis())
             }.asPutDataRequest().setUrgent()
 

@@ -264,7 +264,7 @@ fun InAppCallScreen(
                             Text(if (session.audioOnly) "📞" else "📹", fontSize = 52.sp)
                             Text(
                                 text = if (permissionDenied) {
-                                    "Necesitamos permiso de micrófono${if (!session.audioOnly) " y cámara" else ""} para conectar la llamada dentro de Amor Diario."
+                                    "Necesitamos permiso de micrófono${if (!session.audioOnly) " y cámara" else ""} para conectar la llamada dentro de CoreLink."
                                 } else {
                                     "Preparando llamada segura con ${session.partnerName}..."
                                 },

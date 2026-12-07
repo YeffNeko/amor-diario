@@ -82,18 +82,18 @@ fun FriendRequestDialog(
     }
 
     fun shareInviteLink() {
-        val cleanHandle = myHandle.ifBlank { "@Amor26" }
+        val cleanHandle = myHandle.ifBlank { "@CoreLink26" }
         val webLink = "https://amordiario.app/invite?user=${android.net.Uri.encode(cleanHandle)}"
         val appLink = "amordiario://invite?user=${android.net.Uri.encode(cleanHandle)}"
-        val text = "💖 ¡Te invito a conectar tu corazón conmigo en Amor Diario!\n\n" +
-            "Descarga o abre Amor Diario y búscame con mi ID único: $cleanHandle\n" +
+        val text = "✨ ¡Te invito a conectar tu mundo conmigo en CoreLink!\n\n" +
+            "Abre CoreLink y búscame con mi ID único: $cleanHandle\n" +
             "Enlace directo: $webLink\n" +
             "Abrir en app: $appLink"
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        context.startActivity(Intent.createChooser(shareIntent, "Invitar a mi amor por enlace"))
+        context.startActivity(Intent.createChooser(shareIntent, "Invitar a CoreLink por enlace"))
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -124,7 +124,7 @@ fun FriendRequestDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Buscar o Invitar Pareja 💞",
+                            text = "Conectar Vínculo ✨",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
@@ -288,9 +288,9 @@ fun FriendRequestDialog(
                     HorizontalDivider()
                 }
 
-                // Search Partner by @Handle
+                // Search Connection by @Handle
                 Text(
-                    text = "Buscar a mi amor por ID único",
+                    text = "Buscar persona por ID único (@)",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -356,7 +356,7 @@ fun FriendRequestDialog(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Elige su modalidad de pareja al enviar la invitación:",
+                                text = "Elige su modalidad de conexión al enviar la invitación:",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

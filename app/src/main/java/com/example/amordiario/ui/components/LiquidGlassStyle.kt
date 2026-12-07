@@ -1,6 +1,5 @@
 package com.example.amordiario.ui.components
 
-import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -36,14 +34,17 @@ val LocalAmorThemePreset = compositionLocalOf { AmorThemePreset.ROSE_CLASSIC }
 fun isLiquidGlassTheme(): Boolean = LocalAmorThemePreset.current == AmorThemePreset.LIQUID_GLASS
 
 @Composable
+fun isPipBoyTerminalTheme(): Boolean = LocalAmorThemePreset.current == AmorThemePreset.FALLOUT_VAULT3
+
+@Composable
 fun liquidGlassSpecularBorder(alphaScale: Float = 1f): BorderStroke {
     return BorderStroke(
-        width = 1.25.dp,
+        width = 1.35.dp,
         brush = Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = (0.95f * alphaScale).coerceIn(0f, 1f)),
-                Color(0xFFBAE6FD).copy(alpha = (0.60f * alphaScale).coerceIn(0f, 1f)),
-                Color.White.copy(alpha = (0.35f * alphaScale).coerceIn(0f, 1f))
+                Color.White.copy(alpha = (0.98f * alphaScale).coerceIn(0f, 1f)),
+                Color(0xFF7DD3FC).copy(alpha = (0.68f * alphaScale).coerceIn(0f, 1f)),
+                Color.White.copy(alpha = (0.45f * alphaScale).coerceIn(0f, 1f))
             )
         )
     )
@@ -51,9 +52,9 @@ fun liquidGlassSpecularBorder(alphaScale: Float = 1f): BorderStroke {
 
 @Composable
 fun Modifier.liquidGlassChrome(
-    shape: Shape = RoundedCornerShape(22.dp),
+    shape: Shape = RoundedCornerShape(24.dp),
     tintColor: Color = Color.White,
-    tintAlpha: Float = 0.62f,
+    tintAlpha: Float = 0.52f,
     borderAlpha: Float = 1f
 ): Modifier {
     val isGlass = isLiquidGlassTheme()
@@ -63,8 +64,8 @@ fun Modifier.liquidGlassChrome(
         .background(
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    tintColor.copy(alpha = (tintAlpha + 0.12f).coerceIn(0.2f, 0.88f)),
-                    Color(0xFFE6F4FF).copy(alpha = tintAlpha.coerceIn(0.18f, 0.78f))
+                    tintColor.copy(alpha = (tintAlpha + 0.16f).coerceIn(0.24f, 0.86f)),
+                    Color(0xFFDCEEFF).copy(alpha = tintAlpha.coerceIn(0.22f, 0.72f))
                 )
             ),
             shape = shape
@@ -78,26 +79,40 @@ fun Modifier.liquidGlassChrome(
 @Composable
 fun AmorGlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(22.dp),
-    containerColor: Color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+    shape: Shape = MaterialTheme.shapes.large,
+    containerColor: Color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
     liquidTint: Color = Color.White,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val isGlass = isLiquidGlassTheme()
+    val preset = LocalAmorThemePreset.current
+    val resolvedShape = when (preset) {
+        AmorThemePreset.FALLOUT_VAULT3 -> RoundedCornerShape(4.dp)
+        AmorThemePreset.LIQUID_GLASS -> RoundedCornerShape(28.dp)
+        else -> shape
+    }
+    val isGlass = preset == AmorThemePreset.LIQUID_GLASS
     if (!isGlass) {
+        val border = amorCardBorder()
+        val resolvedContainer = when (preset) {
+            AmorThemePreset.FALLOUT_VAULT3 -> Color(0xFF061309).copy(alpha = 0.95f)
+            AmorThemePreset.ROSE_CLASSIC -> Color.White
+            else -> containerColor
+        }
         if (onClick != null) {
             Card(
                 onClick = onClick,
-                shape = shape,
-                colors = CardDefaults.cardColors(containerColor = containerColor),
+                shape = resolvedShape,
+                colors = CardDefaults.cardColors(containerColor = resolvedContainer),
+                border = border,
                 modifier = modifier,
                 content = content
             )
         } else {
             Card(
-                shape = shape,
-                colors = CardDefaults.cardColors(containerColor = containerColor),
+                shape = resolvedShape,
+                colors = CardDefaults.cardColors(containerColor = resolvedContainer),
+                border = border,
                 modifier = modifier,
                 content = content
             )
@@ -106,88 +121,97 @@ fun AmorGlassCard(
     }
 
     val glassModifier = modifier
-        .clip(shape)
+        .clip(resolvedShape)
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
 
-    Box(modifier = glassModifier) {
-        // Real background-only blur layer (Android 12+) kept strictly behind foreground text
-        val backdropModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Modifier
-                .matchParentSize()
-                .blur(18.dp)
-        } else {
-            Modifier.matchParentSize()
-        }
-        Box(
-            modifier = backdropModifier.background(
-                Brush.linearGradient(
+    // Single crisp translucent frosted layer so vibrant aurora backdrop glows cleanly through
+    Box(
+        modifier = glassModifier
+            .background(
+                brush = Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFFD6F0FF).copy(alpha = 0.56f),
-                        Color(0xFFEDE9FE).copy(alpha = 0.42f),
-                        Color.White.copy(alpha = 0.58f)
+                        liquidTint.copy(alpha = 0.72f),
+                        Color(0xFFE6F4FF).copy(alpha = 0.56f),
+                        Color(0xFFF3ECFF).copy(alpha = 0.60f)
+                    )
+                ),
+                shape = resolvedShape
+            )
+            .border(border = liquidGlassSpecularBorder(), shape = resolvedShape)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.98f),
+                            Color.Transparent
+                        )
                     )
                 )
-            )
         )
-        // Translucent liquid surface + crisp specular rim
-        Surface(
-            shape = shape,
-            color = liquidTint.copy(alpha = 0.54f),
-            border = liquidGlassSpecularBorder(),
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Box {
-                // Top luminous refraction highlight
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .align(Alignment.TopCenter)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.85f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                )
-                Column(content = content)
-            }
-        }
+        Column(content = content)
     }
 }
 
 @Composable
 fun amorCardColors(defaultContainer: Color): CardColors {
-    return if (isLiquidGlassTheme()) {
-        CardDefaults.cardColors(
-            containerColor = Color.White.copy(alpha = 0.56f),
+    return when (LocalAmorThemePreset.current) {
+        AmorThemePreset.LIQUID_GLASS -> CardDefaults.cardColors(
+            containerColor = Color.White.copy(alpha = 0.64f),
             contentColor = MaterialTheme.colorScheme.onSurface
         )
-    } else {
-        CardDefaults.cardColors(containerColor = defaultContainer)
+        AmorThemePreset.FALLOUT_VAULT3 -> CardDefaults.cardColors(
+            containerColor = Color(0xFF061309).copy(alpha = 0.95f),
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
+        AmorThemePreset.ROSE_CLASSIC -> CardDefaults.cardColors(
+            containerColor = Color.White,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
+        else -> CardDefaults.cardColors(containerColor = defaultContainer)
     }
 }
 
 @Composable
 fun amorCardBorder(defaultBorder: BorderStroke? = null): BorderStroke? {
-    return if (isLiquidGlassTheme()) liquidGlassSpecularBorder() else defaultBorder
+    return when (LocalAmorThemePreset.current) {
+        AmorThemePreset.LIQUID_GLASS -> liquidGlassSpecularBorder()
+        AmorThemePreset.FALLOUT_VAULT3 -> BorderStroke(
+            width = 1.4.dp,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+        )
+        AmorThemePreset.ROSE_CLASSIC -> defaultBorder ?: BorderStroke(
+            width = 0.85.dp,
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+        )
+        else -> defaultBorder ?: BorderStroke(
+            width = 0.85.dp,
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+        )
+    }
 }
 
+@Composable
+fun amorCardShape(): Shape = MaterialTheme.shapes.large
+
+@Composable
+fun amorSubcardShape(): Shape = MaterialTheme.shapes.medium
+
+@Composable
+fun amorControlShape(): Shape = MaterialTheme.shapes.small
+
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun FrostedOrbBackdrop(
     blurRadius: Dp = 22.dp,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val bgModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        modifier.blur(blurRadius)
-    } else {
-        modifier
-    }
-    Box(modifier = bgModifier, content = content)
+    // Hardware-safe soft container without RenderEffect blur to prevent HWUI 101010-2 warnings
+    Box(modifier = modifier, content = content)
 }

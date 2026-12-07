@@ -95,6 +95,8 @@ class QuickHeartbeatGlanceWidget : GlanceAppWidget() {
         val snapshot = GlanceWidgetThemeHelper.loadSnapshot(context)
         val palette = GlanceWidgetThemeHelper.paletteForTheme(snapshot.themeKey)
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            action = "com.example.amordiario.GLANCE_HEARTBEAT"
+            putExtra(AmorWidgetProvider.EXTRA_OPEN_TAB, "home")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
 
@@ -119,8 +121,8 @@ class QuickHeartbeatGlanceWidget : GlanceAppWidget() {
             (System.currentTimeMillis() - snapshot.heartbeatSentAtMillis) < 180_000L
 
         val subtitle = when {
-            !snapshot.isLoggedIn -> "Conecta tu pareja"
-            !snapshot.hasCouple -> "Conecta tu pareja"
+            !snapshot.isLoggedIn -> "Conecta tu vínculo"
+            !snapshot.hasCouple -> "Conecta tu vínculo"
             isRecentConfirmation -> snapshot.heartbeatFeedback
             else -> "Para ${snapshot.partnerName}"
         }
@@ -129,14 +131,14 @@ class QuickHeartbeatGlanceWidget : GlanceAppWidget() {
             modifier = GlanceModifier
                 .fillMaxSize()
                 .background(palette.borderColor)
-                .cornerRadius(24.dp)
+                .cornerRadius(palette.outerRadiusDp.dp)
                 .padding(if (palette.isGlass) 2.dp else 1.5.dp)
         ) {
             Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .background(palette.outerBg)
-                    .cornerRadius(22.dp)
+                    .cornerRadius(palette.innerRadiusDp.dp)
                     .padding(10.dp),
                 verticalAlignment = Alignment.Vertical.CenterVertically,
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -185,7 +187,7 @@ class QuickHeartbeatGlanceWidget : GlanceAppWidget() {
                     modifier = GlanceModifier
                         .fillMaxWidth()
                         .background(palette.primaryColor)
-                        .cornerRadius(16.dp)
+                        .cornerRadius(palette.cardRadiusDp.dp)
                         .padding(vertical = 8.dp, horizontal = 10.dp)
                         .clickable(
                             if (canSendHeartbeat) actionRunCallback<SendHeartbeatGlanceAction>()

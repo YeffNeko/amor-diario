@@ -6,11 +6,13 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Build
 import android.widget.RemoteViews
 import androidx.glance.appwidget.updateAll
 import com.example.amordiario.MainActivity
 import com.example.amordiario.R
+import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.util.ImageAndDrawingCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,8 +65,68 @@ class AmorWidgetProvider : AppWidgetProvider() {
         const val KEY_HEARTBEAT_FEEDBACK = "heartbeat_feedback"
         const val KEY_HEARTBEAT_SENT_AT = "heartbeat_sent_at"
         const val KEY_THEME_KEY = "theme_key"
+        const val KEY_BOND_MODE = "bond_mode"
 
         private val glanceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        data class RemoteWidgetStyle(
+            val bgRes: Int,
+            val pillRes: Int,
+            val titleColor: Int,
+            val accentColor: Int,
+            val bodyColor: Int,
+            val imageCornerPx: Float
+        )
+
+        fun remoteStyleForTheme(themeKey: String, defaultBgRes: Int = R.drawable.widget_bg_romantic): RemoteWidgetStyle {
+            return when (themeKey) {
+                AmorThemePreset.LIQUID_GLASS.key -> RemoteWidgetStyle(
+                    bgRes = R.drawable.widget_bg_liquid_glass,
+                    pillRes = R.drawable.widget_pill_adaptive,
+                    titleColor = Color.parseColor("#0F2942"),
+                    accentColor = Color.parseColor("#0284C7"),
+                    bodyColor = Color.parseColor("#335573"),
+                    imageCornerPx = 32f
+                )
+                AmorThemePreset.FALLOUT_VAULT3.key -> RemoteWidgetStyle(
+                    bgRes = R.drawable.widget_bg_pipboy,
+                    pillRes = R.drawable.widget_pill_adaptive,
+                    titleColor = Color.parseColor("#D9FFD0"),
+                    accentColor = Color.parseColor("#4AF626"),
+                    bodyColor = Color.parseColor("#8BE878"),
+                    imageCornerPx = 12f
+                )
+                else -> {
+                    val preset = AmorThemePreset.fromKey(themeKey) ?: AmorThemePreset.ROSE_CLASSIC
+                    if (preset.isDark) {
+                        val accent = when (preset) {
+                            AmorThemePreset.FALLOUT_VAULT4 -> Color.parseColor("#F6C62A")
+                            AmorThemePreset.MINECRAFT_CRAFT -> Color.parseColor("#5EC95E")
+                            AmorThemePreset.FORTNITE_PULSE -> Color.parseColor("#FF49B8")
+                            AmorThemePreset.STARRY_NIGHT, AmorThemePreset.AURORA_BOREALIS -> Color.parseColor("#A5B4FC")
+                            else -> Color.parseColor("#FF8FAB")
+                        }
+                        RemoteWidgetStyle(
+                            bgRes = R.drawable.widget_bg_dark_space,
+                            pillRes = R.drawable.widget_pill_adaptive,
+                            titleColor = Color.parseColor("#F8FAFC"),
+                            accentColor = accent,
+                            bodyColor = Color.parseColor("#CBD5E1"),
+                            imageCornerPx = 28f
+                        )
+                    } else {
+                        RemoteWidgetStyle(
+                            bgRes = defaultBgRes,
+                            pillRes = R.drawable.widget_pill_days_badge,
+                            titleColor = Color.parseColor("#880E4F"),
+                            accentColor = Color.parseColor("#C2185B"),
+                            bodyColor = Color.parseColor("#4A148C"),
+                            imageCornerPx = 28f
+                        )
+                    }
+                }
+            }
+        }
 
         fun updateWidgetDataAndRefresh(
             context: Context,
@@ -97,7 +159,8 @@ class AmorWidgetProvider : AppWidgetProvider() {
             lastMessageSender: String = "",
             lastMessagePreview: String = "",
             lastMessageAtMillis: Long = 0L,
-            themeKey: String = "rose_classic"
+            themeKey: String = "rose_classic",
+            bondMode: String = "couple"
         ) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit()
@@ -130,6 +193,7 @@ class AmorWidgetProvider : AppWidgetProvider() {
                 .putString(KEY_LAST_MSG_PREVIEW, lastMessagePreview)
                 .putLong(KEY_LAST_MSG_AT, lastMessageAtMillis)
                 .putString(KEY_THEME_KEY, themeKey)
+                .putString(KEY_BOND_MODE, bondMode)
                 .apply()
 
             if (!latestNoteItBase64.isNullOrBlank()) {
@@ -144,7 +208,7 @@ class AmorWidgetProvider : AppWidgetProvider() {
             prefs.edit()
                 .putBoolean(KEY_IS_LOGGED_IN, false)
                 .putBoolean(KEY_HAS_COUPLE, false)
-                .putString(KEY_COUPLE_TITLE, "💖 Amor Diario")
+                .putString(KEY_COUPLE_TITLE, "✨ CoreLink")
                 .putString(KEY_MOOD, "🔒 Inicia sesión para sincronizar")
                 .putString(KEY_PARTNER_LAST_SEEN, "Sin sesión activa")
                 .putString(KEY_PARTNER_AVATAR_B64, "")
@@ -194,8 +258,16 @@ class AmorWidgetProvider : AppWidgetProvider() {
             return manager.requestPinAppWidget(provider, null, null)
         }
 
-        fun createLaunchPendingIntent(context: Context, requestCode: Int): PendingIntent {
+        fun createLaunchPendingIntent(
+            context: Context,
+            requestCode: Int,
+            openTab: String? = null
+        ): PendingIntent {
             val launchIntent = Intent(context, MainActivity::class.java).apply {
+                action = "com.example.amordiario.WIDGET_${openTab ?: "home"}_$requestCode"
+                if (!openTab.isNullOrBlank()) {
+                    putExtra(EXTRA_OPEN_TAB, openTab)
+                }
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             return PendingIntent.getActivity(
@@ -212,28 +284,44 @@ class AmorWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val coupleTitle = prefs.getString(KEY_COUPLE_TITLE, "💖 Amor Diario") ?: "💖 Amor Diario"
+            val coupleTitle = prefs.getString(KEY_COUPLE_TITLE, "✨ CoreLink") ?: "✨ CoreLink"
             val daysText = prefs.getString(KEY_DAYS, "❤️ Contando días juntos") ?: "❤️ Contando días juntos"
-            val moodText = prefs.getString(KEY_MOOD, "🥰 Tu pareja te piensa hoy") ?: "🥰 Tu pareja te piensa hoy"
+            val moodText = prefs.getString(KEY_MOOD, "🥰 Tu vínculo te piensa hoy") ?: "🥰 Tu vínculo te piensa hoy"
             val weatherText = prefs.getString(KEY_WEATHER, "🌤️ Clima real sincronizado") ?: "🌤️ Clima real sincronizado"
             val petLine = prefs.getString(KEY_PET_STATUS, "🐾 Pío · Etapa 1") ?: "🐾 Pío · Etapa 1"
+            val themeKey = prefs.getString(KEY_THEME_KEY, AmorThemePreset.ROSE_CLASSIC.key)
+                ?: AmorThemePreset.ROSE_CLASSIC.key
+            val style = remoteStyleForTheme(themeKey, R.drawable.widget_bg_romantic)
 
             val views = RemoteViews(context.packageName, R.layout.widget_amor_diario)
+            views.setInt(R.id.widget_root, "setBackgroundResource", style.bgRes)
             views.setTextViewText(R.id.widget_couple_title, coupleTitle)
+            views.setTextColor(R.id.widget_couple_title, style.titleColor)
             views.setTextViewText(R.id.widget_days_together, daysText)
+            views.setTextColor(R.id.widget_days_together, style.accentColor)
             views.setTextViewText(R.id.widget_partner_mood, moodText)
+            views.setTextColor(R.id.widget_partner_mood, style.bodyColor)
             views.setTextViewText(R.id.widget_partner_weather, weatherText)
+            views.setTextColor(R.id.widget_partner_weather, style.bodyColor)
             views.setTextViewText(R.id.widget_pet_status, petLine)
+            views.setTextColor(R.id.widget_pet_status, style.accentColor)
 
             val noteItBitmap = ImageAndDrawingCodec.loadWidgetSnapshotBitmap(context)
             if (noteItBitmap != null) {
-                val rounded = ImageAndDrawingCodec.clipToRoundedBitmap(noteItBitmap, cornerRadiusPx = 28f, targetSizePx = 280)
+                val rounded = ImageAndDrawingCodec.clipToRoundedBitmap(
+                    noteItBitmap,
+                    cornerRadiusPx = style.imageCornerPx,
+                    targetSizePx = 280
+                )
                 views.setImageViewBitmap(R.id.widget_noteit_image, rounded)
             } else {
                 views.setImageViewResource(R.id.widget_noteit_image, R.drawable.ic_launcher_foreground)
             }
 
-            views.setOnClickPendingIntent(R.id.widget_root, createLaunchPendingIntent(context, appWidgetId))
+            views.setOnClickPendingIntent(
+                R.id.widget_root,
+                createLaunchPendingIntent(context, appWidgetId, openTab = "home")
+            )
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
     }

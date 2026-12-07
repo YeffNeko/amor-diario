@@ -13,13 +13,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.nio.charset.StandardCharsets
 
 data class WearCoupleSnapshot(
-    val coupleTitle: String = "Amor Diario",
+    val coupleTitle: String = "CoreLink",
     val daysTogether: Long = 1L,
     val daysToReunion: Long = 0L,
     val partnerMood: String = "💌 Pensando en ti",
     val myMood: String = "🥰 Feliz contigo",
-    val quickNote: String = "Abre Amor Diario en tu teléfono para sincronizar",
-    val petSummary: String = "🐾 Mascota de pareja",
+    val quickNote: String = "Abre CoreLink en tu teléfono para sincronizar",
+    val petSummary: String = "🐾 Mascota compartida",
     val themeKey: String = "rose_classic",
     val updatedAtMillis: Long = 0L,
     val whisperTitle: String = "",
@@ -38,7 +38,8 @@ data class WearCoupleSnapshot(
     val myQuestionAnswered: Boolean = false,
     val partnerQuestionAnswered: Boolean = false,
     val recentMessagesCompact: String = "",
-    val appVersion: String = "4.5.6"
+    val appVersion: String = "5.0.0",
+    val bondMode: String = "couple"
 ) {
     fun recentMessageLines(): List<String> =
         recentMessagesCompact
@@ -75,6 +76,7 @@ object WearStateStore {
     private const val KEY_PARTNER_Q_ANSWERED = "partner_q_answered"
     private const val KEY_RECENT_MSGS = "recent_msgs"
     private const val KEY_APP_VERSION = "app_version"
+    private const val KEY_BOND_MODE = "bond_mode"
 
     private val _snapshot = MutableStateFlow(WearCoupleSnapshot())
     val snapshot = _snapshot.asStateFlow()
@@ -83,13 +85,13 @@ object WearStateStore {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val rawDist = prefs.getString(KEY_DISTANCE_KM, "-1.0")?.toDoubleOrNull() ?: -1.0
         val loaded = WearCoupleSnapshot(
-            coupleTitle = prefs.getString(KEY_COUPLE_TITLE, "Amor Diario") ?: "Amor Diario",
+            coupleTitle = prefs.getString(KEY_COUPLE_TITLE, "CoreLink") ?: "CoreLink",
             daysTogether = prefs.getLong(KEY_DAYS_TOGETHER, 1L),
             daysToReunion = prefs.getLong(KEY_DAYS_REUNION, 0L),
             partnerMood = prefs.getString(KEY_PARTNER_MOOD, "💌 Pensando en ti") ?: "💌 Pensando en ti",
             myMood = prefs.getString(KEY_MY_MOOD, "🥰 Feliz contigo") ?: "🥰 Feliz contigo",
             quickNote = prefs.getString(KEY_QUICK_NOTE, "Sincroniza desde tu teléfono 📱") ?: "Sincroniza desde tu teléfono 📱",
-            petSummary = prefs.getString(KEY_PET_SUMMARY, "🐾 Mascota de pareja") ?: "🐾 Mascota de pareja",
+            petSummary = prefs.getString(KEY_PET_SUMMARY, "🐾 Mascota compartida") ?: "🐾 Mascota compartida",
             themeKey = prefs.getString(KEY_THEME_KEY, "rose_classic") ?: "rose_classic",
             updatedAtMillis = prefs.getLong(KEY_UPDATED_AT, 0L),
             whisperTitle = prefs.getString(KEY_WHISPER_TITLE, "") ?: "",
@@ -108,7 +110,8 @@ object WearStateStore {
             myQuestionAnswered = prefs.getBoolean(KEY_MY_Q_ANSWERED, false),
             partnerQuestionAnswered = prefs.getBoolean(KEY_PARTNER_Q_ANSWERED, false),
             recentMessagesCompact = prefs.getString(KEY_RECENT_MSGS, "") ?: "",
-            appVersion = prefs.getString(KEY_APP_VERSION, "4.5.6") ?: "4.5.6"
+            appVersion = prefs.getString(KEY_APP_VERSION, "5.0.0") ?: "5.0.0",
+            bondMode = prefs.getString(KEY_BOND_MODE, "couple") ?: "couple"
         )
         _snapshot.value = loaded
         return loaded
@@ -144,6 +147,7 @@ object WearStateStore {
             .putBoolean(KEY_PARTNER_Q_ANSWERED, snapshot.partnerQuestionAnswered)
             .putString(KEY_RECENT_MSGS, snapshot.recentMessagesCompact)
             .putString(KEY_APP_VERSION, snapshot.appVersion)
+            .putString(KEY_BOND_MODE, snapshot.bondMode)
             .apply()
         _snapshot.value = snapshot
         requestTileRefresh(appCtx)
@@ -193,7 +197,7 @@ object WearStateStore {
         save(
             context = context.applicationContext,
             snapshot = WearCoupleSnapshot(
-                coupleTitle = map.getString("coupleTitle", "Amor Diario"),
+                coupleTitle = map.getString("coupleTitle", "CoreLink"),
                 daysTogether = map.getLong("daysTogether", 1L),
                 daysToReunion = map.getLong("daysToReunion", 0L),
                 partnerMood = map.getString("partnerMood", "💌 Conectados"),
@@ -218,7 +222,8 @@ object WearStateStore {
                 myQuestionAnswered = map.getBoolean("myQuestionAnswered", false),
                 partnerQuestionAnswered = map.getBoolean("partnerQuestionAnswered", false),
                 recentMessagesCompact = map.getString("recentMessagesCompact", ""),
-                appVersion = map.getString("appVersion", "4.5.6")
+                appVersion = map.getString("appVersion", "5.0.0"),
+                bondMode = map.getString("bondMode", "couple")
             )
         )
     }

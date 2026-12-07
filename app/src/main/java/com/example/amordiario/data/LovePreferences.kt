@@ -26,6 +26,8 @@ class LovePreferences(private val context: Context) {
         val LAST_NOTIFIED_REQ_ID = stringPreferencesKey("last_notified_req_id")
         val BG_ANIMATIONS_ENABLED = booleanPreferencesKey("bg_animations_enabled")
         val READ_RECEIPTS_ENABLED = booleanPreferencesKey("read_receipts_enabled")
+        val BOND_MODE = stringPreferencesKey("bond_mode")
+        val FONT_PRESET = stringPreferencesKey("font_preset")
     }
 
     val themePresetFlow: Flow<AmorThemePreset> = context.loveDataStore.data.map { prefs ->
@@ -68,6 +70,14 @@ class LovePreferences(private val context: Context) {
         prefs[Keys.READ_RECEIPTS_ENABLED] ?: true
     }
 
+    val bondModeFlow: Flow<BondMode> = context.loveDataStore.data.map { prefs ->
+        BondMode.fromKey(prefs[Keys.BOND_MODE])
+    }
+
+    val fontPresetFlow: Flow<AppFontPreset> = context.loveDataStore.data.map { prefs ->
+        AppFontPreset.fromKey(prefs[Keys.FONT_PRESET])
+    }
+
     suspend fun setThemePreset(preset: AmorThemePreset) {
         context.loveDataStore.edit { prefs ->
             prefs[Keys.THEME_PRESET] = preset.key
@@ -105,5 +115,13 @@ class LovePreferences(private val context: Context) {
 
     suspend fun setReadReceiptsEnabled(enabled: Boolean) {
         context.loveDataStore.edit { it[Keys.READ_RECEIPTS_ENABLED] = enabled }
+    }
+
+    suspend fun setBondMode(mode: BondMode) {
+        context.loveDataStore.edit { it[Keys.BOND_MODE] = mode.key }
+    }
+
+    suspend fun setFontPreset(preset: AppFontPreset) {
+        context.loveDataStore.edit { it[Keys.FONT_PRESET] = preset.key }
     }
 }

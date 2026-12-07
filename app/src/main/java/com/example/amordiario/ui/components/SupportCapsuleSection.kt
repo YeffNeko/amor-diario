@@ -34,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -247,12 +246,7 @@ fun SupportCapsuleSection(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = cap.body.take(80),
-                                    modifier = Modifier.blur(10.dp),
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Text(
-                                    text = "🔒 Cápsula sellada con amor para cuando necesites apoyo",
+                                    text = "🔒 Cápsula sellada con cariño para cuando necesites apoyo",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold
                                 )

@@ -52,6 +52,7 @@ class DistanceMessageGlanceWidget : GlanceAppWidget() {
         val snapshot = GlanceWidgetThemeHelper.loadSnapshot(context)
         val palette = GlanceWidgetThemeHelper.paletteForTheme(snapshot.themeKey)
         val openChatIntent = Intent(context, MainActivity::class.java).apply {
+            action = "com.example.amordiario.GLANCE_DISTANCE_CHAT"
             putExtra(AmorWidgetProvider.EXTRA_OPEN_TAB, "chat")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -73,8 +74,9 @@ class DistanceMessageGlanceWidget : GlanceAppWidget() {
         palette: GlanceWidgetPalette,
         openChatIntent: Intent
     ) {
+        val isFriends = snapshot.bondMode == "friends"
         val distanceHeadline = when {
-            !snapshot.isLoggedIn || !snapshot.hasCouple -> "Conecta tu pareja"
+            !snapshot.isLoggedIn || !snapshot.hasCouple -> "Conecta tu vínculo"
             snapshot.distanceKm < 0.0 -> "Esperando ubicación"
             snapshot.distanceKm < 1.0 -> "📍 ${(snapshot.distanceKm * 1000).roundToInt()} m"
             else -> "📍 ${snapshot.distanceKm.roundToInt()} km"
@@ -89,7 +91,7 @@ class DistanceMessageGlanceWidget : GlanceAppWidget() {
         val cityPair = if (snapshot.selfCity.isNotBlank() && snapshot.partnerCity.isNotBlank()) {
             "${snapshot.selfCity} ↔ ${snapshot.partnerCity}"
         } else {
-            snapshot.partnerCity.ifBlank { snapshot.selfCity }.ifBlank { "Radar de pareja" }
+            snapshot.partnerCity.ifBlank { snapshot.selfCity }.ifBlank { "Radar CoreLink" }
         }
 
         val messageHeader = when {
@@ -100,7 +102,7 @@ class DistanceMessageGlanceWidget : GlanceAppWidget() {
 
         val messageBody = when {
             !snapshot.isLoggedIn -> "Inicia sesión para ver mensajes"
-            !snapshot.hasCouple -> "Conecta tu pareja para chatear"
+            !snapshot.hasCouple -> if (isFriends) "Conecta tu amistad para chatear" else "Conecta tu pareja para chatear"
             snapshot.lastMessagePreview.isNotBlank() -> snapshot.lastMessagePreview
             else -> "Toca aquí para abrir el chat 💌"
         }
@@ -115,7 +117,7 @@ class DistanceMessageGlanceWidget : GlanceAppWidget() {
             modifier = GlanceModifier
                 .fillMaxSize()
                 .background(palette.borderColor)
-                .cornerRadius(24.dp)
+                .cornerRadius(palette.outerRadiusDp.dp)
                 .padding(if (palette.isGlass) 2.dp else 1.5.dp)
                 .clickable(actionStartActivity(openChatIntent))
         ) {
@@ -123,7 +125,7 @@ class DistanceMessageGlanceWidget : GlanceAppWidget() {
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .background(palette.outerBg)
-                    .cornerRadius(22.dp)
+                    .cornerRadius(palette.innerRadiusDp.dp)
                     .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -133,7 +135,7 @@ class DistanceMessageGlanceWidget : GlanceAppWidget() {
                         .defaultWeight()
                         .fillMaxHeight()
                         .background(palette.cardBg)
-                        .cornerRadius(16.dp)
+                        .cornerRadius(palette.cardRadiusDp.dp)
                         .padding(10.dp),
                     verticalAlignment = Alignment.Vertical.CenterVertically
                 ) {
@@ -183,7 +185,7 @@ class DistanceMessageGlanceWidget : GlanceAppWidget() {
                         .defaultWeight()
                         .fillMaxHeight()
                         .background(palette.cardBg)
-                        .cornerRadius(16.dp)
+                        .cornerRadius(palette.cardRadiusDp.dp)
                         .padding(10.dp),
                     verticalAlignment = Alignment.Vertical.CenterVertically
                 ) {

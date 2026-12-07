@@ -35,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -77,10 +76,12 @@ fun BlindDailyQuestionCard(
             .take(5)
     }
 
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.50f)),
-        border = amorCardBorder(),
+    val isPipBoy = isPipBoyTerminalTheme()
+    val isGlass = isLiquidGlassTheme()
+
+    AmorGlassCard(
+        shape = amorCardShape(),
+        containerColor = MaterialTheme.colorScheme.surface,
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize()
@@ -103,13 +104,16 @@ fun BlindDailyQuestionCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "Pregunta Ciega del Día 🔒",
+                            text = if (isPipBoy) "PREGUNTA_CIEGA // LOCKED" else "Pregunta Ciega del Día 🔒",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = if (bothAnswered) "¡Desbloqueada! Ambos respondieron hoy 🔓"
-                            else "Tu pareja no ve tu respuesta hasta responder",
+                            text = if (bothAnswered) {
+                                if (isPipBoy) "STATUS: UNLOCKED // 2/2" else "¡Desbloqueada! Ambos respondieron hoy 🔓"
+                            } else {
+                                "Tu pareja no ve tu respuesta hasta responder"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
@@ -117,7 +121,7 @@ fun BlindDailyQuestionCard(
                     }
                 }
                 Surface(
-                    shape = RoundedCornerShape(50),
+                    shape = if (isPipBoy) RoundedCornerShape(2.dp) else RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
@@ -131,12 +135,17 @@ fun BlindDailyQuestionCard(
             }
 
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                shape = amorSubcardShape(),
+                color = if (isGlass) {
+                    androidx.compose.ui.graphics.Color.White.copy(alpha = 0.56f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.68f)
+                },
+                border = amorCardBorder(),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "✨ ${todayQuestion.question}",
+                    text = if (isPipBoy) "> ${todayQuestion.question}" else "✨ ${todayQuestion.question}",
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(14.dp)
@@ -150,7 +159,7 @@ fun BlindDailyQuestionCard(
                     label = { Text("Tu respuesta secreta ($myName)") },
                     minLines = 2,
                     maxLines = 4,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = amorControlShape(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("blind_question_input")
@@ -162,7 +171,7 @@ fun BlindDailyQuestionCard(
                     if (editing) {
                         OutlinedButton(
                             onClick = { editing = false },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = amorControlShape(),
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Text("Cancelar")
@@ -176,7 +185,7 @@ fun BlindDailyQuestionCard(
                             }
                         },
                         enabled = draft.isNotBlank(),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = amorControlShape(),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -189,7 +198,7 @@ fun BlindDailyQuestionCard(
                 // Both partner & self cards
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = amorSubcardShape(),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -214,7 +223,7 @@ fun BlindDailyQuestionCard(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = amorSubcardShape(),
                         color = if (bothAnswered) {
                             MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
                         } else {
@@ -242,10 +251,10 @@ fun BlindDailyQuestionCard(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = if (partnerAnswer != null) "Respuesta sellada lista para revelar"
-                                        else "Esta tarjeta se revelará mágicamente en cuanto ambos respondan hoy...",
-                                        modifier = Modifier.blur(6.dp),
-                                        style = MaterialTheme.typography.bodyMedium
+                                        text = if (partnerAnswer != null) "••••••••••••••"
+                                        else "Se desbloqueará en cuanto ambos respondan",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                     )
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -278,7 +287,7 @@ fun BlindDailyQuestionCard(
                                         "💞 ${partnerAnswer?.authorName ?: partnerName}: ${partnerAnswer?.answerText}"
                                 )
                             },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = amorControlShape(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)

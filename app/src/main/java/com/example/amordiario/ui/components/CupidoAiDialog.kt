@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.amordiario.ai.CupidoAiMode
+import com.example.amordiario.data.BondMode
 import com.example.amordiario.ui.AiUiState
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -52,19 +53,22 @@ import com.example.amordiario.ui.AiUiState
 fun CupidoAiDialog(
     aiState: AiUiState,
     initialMode: CupidoAiMode = CupidoAiMode.LOVE_LETTER,
+    bondMode: BondMode = BondMode.COUPLE,
     onAskAi: (CupidoAiMode, String) -> Unit,
     onSendToChat: (String) -> Unit,
     onSaveToJar: (String, String) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val isFriends = bondMode == BondMode.FRIENDS
     var selectedMode by remember(initialMode) { mutableStateOf(initialMode) }
     var userContext by remember { mutableStateOf("") }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = amorCardShape(),
             color = MaterialTheme.colorScheme.surface,
+            border = amorCardBorder(),
             tonalElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
@@ -90,12 +94,16 @@ fun CupidoAiDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "Varka ✨",
+                                text = "Varka · CoreLink AI",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Asistente romántico inteligente",
+                                text = if (isFriends) {
+                                    "Copiloto inteligente para mejores amigos"
+                                } else {
+                                    "Asistente emocional e ideas en pareja"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -154,15 +162,19 @@ fun CupidoAiDialog(
                     placeholder = {
                         Text(
                             when (selectedMode) {
-                                CupidoAiMode.MOVIES_SERIES -> "Ej. Algo romántico y corto para ver por videollamada..."
+                                CupidoAiMode.MOVIES_SERIES -> "Ej. Algo entretenido para ver por videollamada..."
                                 CupidoAiMode.SMART_COACH -> "Ej. Queremos ideas inteligentes según el clima de hoy..."
-                                else -> "Ej. Hoy cumple meses, la extraño mucho..."
+                                else -> if (isFriends) {
+                                    "Ej. Queremos celebrar un logro o armar un plan épico..."
+                                } else {
+                                    "Ej. Hoy cumplimos meses, le extraño mucho..."
+                                }
                             }
                         )
                     },
                     minLines = 2,
                     maxLines = 3,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = amorControlShape(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("ai_context_input")
@@ -171,7 +183,7 @@ fun CupidoAiDialog(
                 Button(
                     onClick = { onAskAi(selectedMode, userContext) },
                     enabled = aiState !is AiUiState.Loading && aiState !is AiUiState.Streaming,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = amorControlShape(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
@@ -195,7 +207,7 @@ fun CupidoAiDialog(
                         AiUiState.Loading -> {
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(18.dp),
+                                shape = amorSubcardShape(),
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                                 )
@@ -247,7 +259,7 @@ fun CupidoAiDialog(
                         is AiUiState.Error -> {
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(18.dp),
+                                shape = amorSubcardShape(),
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.errorContainer
                                 )
@@ -287,7 +299,7 @@ private fun AiResultCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = amorSubcardShape(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
         )
@@ -315,7 +327,7 @@ private fun AiResultCard(
                     if (onSendToChat != null) {
                         Button(
                             onClick = onSendToChat,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = amorControlShape(),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("send_ai_to_chat_button")
@@ -332,7 +344,7 @@ private fun AiResultCard(
                     if (onSaveToJar != null) {
                         OutlinedButton(
                             onClick = onSaveToJar,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = amorControlShape(),
                             modifier = Modifier.testTag("save_ai_to_jar_button")
                         ) {
                             Text("Al Frasco 🍯")

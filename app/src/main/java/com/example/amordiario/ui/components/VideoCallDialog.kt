@@ -46,8 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 
 fun buildCoupleVideoRoomUrl(coupleId: String): String {
-    val cleanId = coupleId.replace(Regex("[^A-Za-z0-9]"), "").ifBlank { "ParejaAmorDiario" }
-    return "https://meet.jit.si/AmorDiarioSala$cleanId"
+    val cleanId = coupleId.replace(Regex("[^A-Za-z0-9]"), "").ifBlank { "SalaCoreLink" }
+    return "https://meet.jit.si/CoreLinkSala$cleanId"
 }
 
 @Composable
@@ -112,7 +112,7 @@ fun VideoCallDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Sala Privada Dentro de Amor Diario 💑",
+                            text = "Sala Privada Dentro de CoreLink 🎙️",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )

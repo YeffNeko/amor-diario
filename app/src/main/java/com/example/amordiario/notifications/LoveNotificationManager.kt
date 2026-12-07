@@ -24,52 +24,56 @@ class LoveNotificationManager(private val context: Context) {
         const val EXTRA_OPEN_REQUESTS = "extra_open_requests"
     }
 
-    init {
-        createChannels()
-    }
+    @Volatile
+    private var channelsReady = false
 
-    private fun createChannels() {
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    fun ensureChannels() {
+        if (channelsReady) return
+        synchronized(this) {
+            if (channelsReady) return
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        val msgChannel = NotificationChannel(
-            CHANNEL_MESSAGES,
-            "Mensajes de Pareja",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Alertas en tiempo real de mensajes y dibujos de tu pareja"
-            enableVibration(true)
+            val msgChannel = NotificationChannel(
+                CHANNEL_MESSAGES,
+                "Mensajes y Susurros",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Alertas en tiempo real de mensajes y dibujos de tu conexión en CoreLink"
+                enableVibration(true)
+            }
+
+            val reqChannel = NotificationChannel(
+                CHANNEL_REQUESTS,
+                "Solicitudes de Vínculo",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Avisos cuando recibes o aceptan una solicitud en CoreLink"
+                enableVibration(true)
+            }
+
+            val dailyChannel = NotificationChannel(
+                CHANNEL_DAILY,
+                "Recordatorio Diario CoreLink",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Saludos diarios y recordatorios de fechas especiales"
+            }
+
+            val activityChannel = NotificationChannel(
+                CHANNEL_ACTIVITY,
+                "Actividad en Vivo",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Susurros de voz, latidos, respuestas de preguntas, recuerdos y ánimo"
+                enableVibration(true)
+            }
+
+            manager.createNotificationChannel(msgChannel)
+            manager.createNotificationChannel(reqChannel)
+            manager.createNotificationChannel(dailyChannel)
+            manager.createNotificationChannel(activityChannel)
+            channelsReady = true
         }
-
-        val reqChannel = NotificationChannel(
-            CHANNEL_REQUESTS,
-            "Solicitudes de Pareja",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Avisos cuando recibes o aceptan una solicitud de vinculación"
-            enableVibration(true)
-        }
-
-        val dailyChannel = NotificationChannel(
-            CHANNEL_DAILY,
-            "Recordatorio Diario de Amor",
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            description = "Saludos diarios románticos y recordatorios de aniversario"
-        }
-
-        val activityChannel = NotificationChannel(
-            CHANNEL_ACTIVITY,
-            "Actividad de Pareja",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Susurros de voz, latidos, respuestas de preguntas, recuerdos y ánimo de tu pareja"
-            enableVibration(true)
-        }
-
-        manager.createNotificationChannel(msgChannel)
-        manager.createNotificationChannel(reqChannel)
-        manager.createNotificationChannel(dailyChannel)
-        manager.createNotificationChannel(activityChannel)
     }
 
     fun hasNotificationPermission(): Boolean {
@@ -90,6 +94,7 @@ class LoveNotificationManager(private val context: Context) {
         modeLabel: String
     ) {
         if (!hasNotificationPermission()) return
+        ensureChannels()
 
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -130,6 +135,7 @@ class LoveNotificationManager(private val context: Context) {
     ) {
         if (coupleId.isBlank() || coupleId != targetCoupleIdFilter) return
         if (!hasNotificationPermission()) return
+        ensureChannels()
 
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -162,6 +168,7 @@ class LoveNotificationManager(private val context: Context) {
 
     fun showDailyOrTestNotification(title: String, body: String) {
         if (!hasNotificationPermission()) return
+        ensureChannels()
 
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -198,6 +205,7 @@ class LoveNotificationManager(private val context: Context) {
     ) {
         if (coupleId.isBlank() || coupleId != targetCoupleIdFilter) return
         if (!hasNotificationPermission()) return
+        ensureChannels()
 
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

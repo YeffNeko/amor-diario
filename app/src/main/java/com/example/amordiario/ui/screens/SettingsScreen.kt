@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -50,9 +51,11 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Button
@@ -88,22 +91,34 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.example.amordiario.data.AmorThemePreset
+import com.example.amordiario.data.AppFontPreset
+import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleMemberStatusDoc
+import com.example.amordiario.data.CoupleRoomDoc
+import com.example.amordiario.data.PetLifecycleHelper
+import com.example.amordiario.data.PetSpecies
 import com.example.amordiario.data.ThemeCategory
 import com.example.amordiario.data.UserProfileDoc
 import com.example.amordiario.ui.components.APP_VERSION_LABEL
 import com.example.amordiario.ui.components.ContactSupportCard
+import com.example.amordiario.ui.components.CustomPetCanvas
 import com.example.amordiario.ui.components.PrivacyAndTermsDialog
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
+import com.example.amordiario.ui.components.amorCardShape
+import com.example.amordiario.ui.components.amorControlShape
+import com.example.amordiario.ui.components.amorSubcardShape
 import com.example.amordiario.ui.components.isLiquidGlassTheme
+import com.example.amordiario.ui.components.isPipBoyTerminalTheme
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
+import com.example.amordiario.ui.theme.fontFamilyForPreset
 import com.example.amordiario.ui.theme.themePreviewSwatchColor
 import com.example.amordiario.util.DistanceHelper
 import com.example.amordiario.util.ImageAndDrawingCodec
@@ -120,8 +135,11 @@ import java.util.Locale
 @Composable
 fun SettingsScreen(
     profile: UserProfileDoc?,
+    coupleRoom: CoupleRoomDoc? = null,
     selfStatus: CoupleMemberStatusDoc? = null,
     themePreset: AmorThemePreset,
+    fontPreset: AppFontPreset = AppFontPreset.THEME_DEFAULT,
+    bondMode: BondMode = BondMode.COUPLE,
     relationshipMode: String,
     soundMuted: Boolean,
     bgAnimationsEnabled: Boolean = true,
@@ -135,7 +153,11 @@ fun SettingsScreen(
     accountErrorMessage: String? = null,
     onOpenFriendRequests: () -> Unit,
     onSelectThemePreset: (AmorThemePreset) -> Unit,
+    onSelectFontPreset: (AppFontPreset) -> Unit = {},
+    onChangeBondMode: (BondMode) -> Unit = {},
     onChangeRelationshipMode: (String) -> Unit,
+    onSavePetSelection: (speciesKey: String, petName: String, outfitKey: String) -> Unit = { _, _, _ -> },
+    onOpenPetHub: () -> Unit = {},
     onToggleSoundMuted: (Boolean) -> Unit,
     onToggleBgAnimations: (Boolean) -> Unit = {},
     onToggleReadReceipts: (Boolean) -> Unit = {},
@@ -249,14 +271,15 @@ fun SettingsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Ajustes y Pareja ⚙️",
+                        text = if (isPipBoyTerminalTheme()) "CONFIG // SISTEMA" else "Ajustes y Vínculo ⚙️",
                         style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Personaliza temas, modalidad, perfil, alertas y reloj Wear OS.",
+                        text = "Personaliza estilo visual, modo Pareja o Amigos, perfil, alertas y reloj Wear OS.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -278,13 +301,21 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f)
                         )
                         SettingsModeCard(
+                            bondMode = bondMode,
                             relationshipMode = relationshipMode,
+                            onChangeBondMode = onChangeBondMode,
                             onChangeRelationshipMode = onChangeRelationshipMode,
                             modifier = Modifier.weight(1f)
                         )
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        SettingsModeCard(
+                            bondMode = bondMode,
+                            relationshipMode = relationshipMode,
+                            onChangeBondMode = onChangeBondMode,
+                            onChangeRelationshipMode = onChangeRelationshipMode
+                        )
                         SettingsIdentityCard(
                             rawHandle = rawHandle,
                             isAccountLoading = isAccountLoading,
@@ -293,10 +324,6 @@ fun SettingsScreen(
                             onOpenFriendRequests = onOpenFriendRequests,
                             onRetryAccountSetup = onRetryAccountSetup
                         )
-                        SettingsModeCard(
-                            relationshipMode = relationshipMode,
-                            onChangeRelationshipMode = onChangeRelationshipMode
-                        )
                     }
                 }
             }
@@ -304,8 +331,8 @@ fun SettingsScreen(
             // Theme Gallery (ordered by category & Claro -> Oscuro in symmetric 2-column grid)
             item {
                 Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                    shape = amorCardShape(),
+                    colors = amorCardColors(MaterialTheme.colorScheme.surface),
                     border = amorCardBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -326,6 +353,34 @@ fun SettingsScreen(
                                     text = "Actual: ${themePreset.emoji} ${themePreset.displayName} · ${themePreset.subtitle}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        // Quick 1-tap toggle across the 3 core CoreLink visual modes
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                AmorThemePreset.ROSE_CLASSIC to "🌹 Base",
+                                AmorThemePreset.LIQUID_GLASS to "💧 Liquid Glass",
+                                AmorThemePreset.FALLOUT_VAULT3 to "☢️ Pip-Boy"
+                            ).forEach { (preset, shortTitle) ->
+                                val active = themePreset == preset
+                                FilterChip(
+                                    selected = active,
+                                    onClick = { onSelectThemePreset(preset) },
+                                    label = {
+                                        Text(
+                                            text = shortTitle,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("theme_quick_${preset.key}")
                                 )
                             }
                         }
@@ -373,7 +428,7 @@ fun SettingsScreen(
                                         }
                                         Surface(
                                             onClick = { onSelectThemePreset(preset) },
-                                            shape = RoundedCornerShape(16.dp),
+                                            shape = amorSubcardShape(),
                                             color = when {
                                                 selected && isGlass -> Color.White.copy(alpha = 0.80f)
                                                 selected -> MaterialTheme.colorScheme.primaryContainer
@@ -435,11 +490,50 @@ fun SettingsScreen(
                 }
             }
 
+            // Font Picker & Shared Pet Selector
+            item {
+                if (isWideLayout) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        SettingsFontPickerCard(
+                            fontPreset = fontPreset,
+                            isGlass = isGlass,
+                            onSelectFontPreset = onSelectFontPreset,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SettingsPetPickerCard(
+                            coupleRoom = coupleRoom,
+                            anniversaryMillis = anniversaryMillis,
+                            onSavePetSelection = onSavePetSelection,
+                            onOpenPetHub = onOpenPetHub,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        SettingsFontPickerCard(
+                            fontPreset = fontPreset,
+                            isGlass = isGlass,
+                            onSelectFontPreset = onSelectFontPreset
+                        )
+                        SettingsPetPickerCard(
+                            coupleRoom = coupleRoom,
+                            anniversaryMillis = anniversaryMillis,
+                            onSavePetSelection = onSavePetSelection,
+                            onOpenPetHub = onOpenPetHub
+                        )
+                    }
+                }
+            }
+
             // Profile + Notifications/Audio
             item {
                 val profileCard: @Composable (Modifier) -> Unit = { cardMod ->
                     Card(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = amorCardShape(),
                         colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
                         border = amorCardBorder(),
                         modifier = cardMod
@@ -512,7 +606,7 @@ fun SettingsScreen(
                                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                                 )
                                             },
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = amorControlShape(),
                                             modifier = Modifier
                                                 .heightIn(min = 48.dp)
                                                 .testTag("settings_pick_avatar_button")
@@ -539,23 +633,23 @@ fun SettingsScreen(
                                 onValueChange = { myName = it },
                                 label = { Text("Tu nombre") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = amorControlShape(),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             OutlinedTextField(
                                 value = partnerName,
                                 onValueChange = { partnerName = it },
-                                label = { Text("Nombre de tu pareja") },
+                                label = { Text(if (bondMode == BondMode.FRIENDS) "Nombre de tu amistad" else "Nombre de tu pareja") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = amorControlShape(),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             OutlinedTextField(
                                 value = partnerNickname,
                                 onValueChange = { partnerNickname = it },
-                                label = { Text("Apodo cariñoso") },
+                                label = { Text(if (bondMode == BondMode.FRIENDS) "Apodo especial" else "Apodo cariñoso") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = amorControlShape(),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Row(
@@ -565,7 +659,7 @@ fun SettingsScreen(
                                 OutlinedButton(
                                     onClick = { showAnniversaryPicker = true },
                                     modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(14.dp)
+                                    shape = amorControlShape()
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text("Aniversario", style = MaterialTheme.typography.labelSmall)
@@ -575,7 +669,7 @@ fun SettingsScreen(
                                 OutlinedButton(
                                     onClick = { showReunionPicker = true },
                                     modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(14.dp)
+                                    shape = amorControlShape()
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text("Próximo Encuentro", style = MaterialTheme.typography.labelSmall)
@@ -587,13 +681,13 @@ fun SettingsScreen(
                                 onClick = {
                                     onSaveProfile(myName, partnerName, partnerNickname, anniversaryMillis, reunionMillis)
                                 },
-                                shape = RoundedCornerShape(14.dp),
+                                shape = amorControlShape(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
                                     .testTag("save_profile_button")
                             ) {
-                                Text("Guardar Perfil ❤️", fontWeight = FontWeight.SemiBold)
+                                Text("Guardar Perfil", fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -602,7 +696,7 @@ fun SettingsScreen(
                 val controlsColumn: @Composable (Modifier) -> Unit = { colMod ->
                     Column(modifier = colMod, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Card(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = amorSubcardShape(),
                             colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
                             border = amorCardBorder()
                         ) {
@@ -638,7 +732,7 @@ fun SettingsScreen(
                         }
 
                         Card(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = amorSubcardShape(),
                             colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
                             border = amorCardBorder()
                         ) {
@@ -674,7 +768,7 @@ fun SettingsScreen(
                         }
 
                         Card(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = amorSubcardShape(),
                             colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
                             border = amorCardBorder()
                         ) {
@@ -710,7 +804,7 @@ fun SettingsScreen(
                         }
 
                         Card(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = amorSubcardShape(),
                             colors = amorCardColors(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)),
                             border = amorCardBorder()
                         ) {
@@ -727,8 +821,8 @@ fun SettingsScreen(
                                         Icon(Icons.Default.NotificationsActive, contentDescription = "Notificaciones", tint = MaterialTheme.colorScheme.primary)
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Column {
-                                            Text("Alertas de Pareja", fontWeight = FontWeight.SemiBold)
-                                            Text("Mensajes, susurros, abrazos y preguntas", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("Alertas en Tiempo Real", fontWeight = FontWeight.SemiBold)
+                                            Text("Mensajes, susurros, abrazos y retos diarios", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                     Switch(
@@ -755,19 +849,19 @@ fun SettingsScreen(
                                             onSendTestNotification()
                                         }
                                     },
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = amorControlShape(),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 48.dp)
                                         .testTag("test_notification_button")
                                 ) {
-                                    Text("Probar Notificación de Pareja 💌")
+                                    Text("Probar Notificación CoreLink 💌")
                                 }
                             }
                         }
 
                         Card(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = amorSubcardShape(),
                             colors = amorCardColors(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)),
                             border = amorCardBorder()
                         ) {
@@ -790,7 +884,7 @@ fun SettingsScreen(
                                         )
                                     },
                                     enabled = !gpsLoading,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = amorControlShape(),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 48.dp)
@@ -803,7 +897,7 @@ fun SettingsScreen(
                                         onSyncWearNow()
                                         Toast.makeText(context, "Sincronización enviada a tu reloj Wear OS ⌚", Toast.LENGTH_SHORT).show()
                                     },
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = amorControlShape(),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 48.dp)
@@ -817,7 +911,7 @@ fun SettingsScreen(
                         }
 
                         Card(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = amorSubcardShape(),
                             colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
                             border = amorCardBorder()
                         ) {
@@ -836,32 +930,32 @@ fun SettingsScreen(
                                             context,
                                             DaysTogetherWidgetProvider::class.java
                                         )
-                                        Toast.makeText(
-                                            context,
-                                            if (pinned) "Confirma añadir el widget Días Juntos en tu pantalla."
-                                            else "Añádelo desde Widgets de tu lanzador (Amor Diario · Días Juntos).",
-                                            Toast.LENGTH_LONG
-                                        ).show()
+                                    Toast.makeText(
+                                        context,
+                                        if (pinned) "Confirma añadir el widget Días Juntos en tu pantalla."
+                                        else "Añádelo desde Widgets de tu lanzador (CoreLink · Días Juntos).",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                },
+                                shape = amorControlShape(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_pin_days_widget_button")
+                            ) {
+                                Text("Fijar Widget: Días Juntos 💕")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val pinned = AmorWidgetProvider.pinToHomeScreen(context)
+                                    Toast.makeText(
+                                        context,
+                                        if (pinned) "Confirma añadir el widget en tu pantalla."
+                                        else "Añádelo desde Widgets de tu lanzador (CoreLink).",
+                                        Toast.LENGTH_LONG
+                                    ).show()
                                     },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .testTag("settings_pin_days_widget_button")
-                                ) {
-                                    Text("Fijar Widget: Días Juntos 💕")
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        val pinned = AmorWidgetProvider.pinToHomeScreen(context)
-                                        Toast.makeText(
-                                            context,
-                                            if (pinned) "Confirma añadir el widget en tu pantalla."
-                                            else "Añádelo desde Widgets de tu lanzador (Amor Diario).",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = amorControlShape(),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 48.dp)
@@ -901,7 +995,7 @@ fun SettingsScreen(
                     ) {
                         OutlinedButton(
                             onClick = { legalDialogMode = false },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = amorControlShape(),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
@@ -913,7 +1007,7 @@ fun SettingsScreen(
                         }
                         OutlinedButton(
                             onClick = { legalDialogMode = true },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = amorControlShape(),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
@@ -928,13 +1022,13 @@ fun SettingsScreen(
                         Text(
                             text = "Sesión Google: $userEmail",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Text(
                         text = APP_VERSION_LABEL,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = if (isGlass) Color.White else MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold
                     )
                     Button(
@@ -943,7 +1037,7 @@ fun SettingsScreen(
                             containerColor = MaterialTheme.colorScheme.errorContainer,
                             contentColor = MaterialTheme.colorScheme.onErrorContainer
                         ),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = amorControlShape(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
@@ -1020,7 +1114,7 @@ private fun SettingsIdentityCard(
         else -> "No disponible"
     }
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = amorCardShape(),
         colors = amorCardColors(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)),
         border = amorCardBorder(),
         modifier = modifier.fillMaxWidth()
@@ -1074,7 +1168,7 @@ private fun SettingsIdentityCard(
             }
             OutlinedButton(
                 onClick = onOpenFriendRequests,
-                shape = RoundedCornerShape(12.dp),
+                shape = amorControlShape(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -1082,7 +1176,7 @@ private fun SettingsIdentityCard(
             ) {
                 Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Gestionar Pareja y Solicitudes")
+                Text("Gestionar Vínculo y Solicitudes")
             }
         }
     }
@@ -1090,12 +1184,14 @@ private fun SettingsIdentityCard(
 
 @Composable
 private fun SettingsModeCard(
+    bondMode: BondMode,
     relationshipMode: String,
+    onChangeBondMode: (BondMode) -> Unit,
     onChangeRelationshipMode: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = amorCardShape(),
         colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
         border = amorCardBorder(),
         modifier = modifier.fillMaxWidth()
@@ -1104,12 +1200,33 @@ private fun SettingsModeCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Modalidad de Pareja 💞", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Modalidad de Vínculo 💞", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                text = "Adapta Inicio según si están a distancia o viven cerca.",
+                text = "Elige si comparten CoreLink como Pareja o como Amigos, y si están cerca o a distancia.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = bondMode == BondMode.COUPLE,
+                    onClick = { onChangeBondMode(BondMode.COUPLE) },
+                    label = { Text("💖 Modo Pareja") },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_bond_couple")
+                )
+                FilterChip(
+                    selected = bondMode == BondMode.FRIENDS,
+                    onClick = { onChangeBondMode(BondMode.FRIENDS) },
+                    label = { Text("🤝 Modo Amigos") },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_bond_friends")
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1130,6 +1247,236 @@ private fun SettingsModeCard(
                         .weight(1f)
                         .testTag("settings_mode_nearby")
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsFontPickerCard(
+    fontPreset: AppFontPreset,
+    isGlass: Boolean,
+    onSelectFontPreset: (AppFontPreset) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        shape = amorCardShape(),
+        colors = amorCardColors(MaterialTheme.colorScheme.surface),
+        border = amorCardBorder(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("settings_font_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.TextFields, contentDescription = "Tipografía", tint = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Tipografía de la App (${AppFontPreset.entries.size} estilos)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Activa: ${fontPreset.emoji} ${fontPreset.displayName} · Se aplica y guarda al instante",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppFontPreset.entries.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { preset ->
+                            val selected = preset == fontPreset
+                            val previewFamily = fontFamilyForPreset(
+                                preset,
+                                fallback = MaterialTheme.typography.titleSmall.fontFamily ?: FontFamily.SansSerif
+                            )
+                            Surface(
+                                onClick = { onSelectFontPreset(preset) },
+                                shape = amorSubcardShape(),
+                                color = when {
+                                    selected && isGlass -> Color.White.copy(alpha = 0.82f)
+                                    selected -> MaterialTheme.colorScheme.primaryContainer
+                                    isGlass -> Color.White.copy(alpha = 0.56f)
+                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f)
+                                },
+                                border = when {
+                                    selected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                                    isGlass -> liquidGlassSpecularBorder(0.85f)
+                                    else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .testTag("font_preset_${preset.key}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = "${preset.emoji} ${preset.displayName}",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = previewFamily),
+                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "CoreLink · Abc 123",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = previewFamily),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = preset.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsPetPickerCard(
+    coupleRoom: CoupleRoomDoc?,
+    anniversaryMillis: Long,
+    onSavePetSelection: (speciesKey: String, petName: String, outfitKey: String) -> Unit,
+    onOpenPetHub: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val daysTogether = remember(anniversaryMillis) {
+        ((System.currentTimeMillis() - anniversaryMillis) / 86_400_000L).coerceAtLeast(1L)
+    }
+    val computed = remember(coupleRoom, daysTogether) {
+        PetLifecycleHelper.compute(coupleRoom, daysTogether)
+    }
+    var selectedSpecies by remember(computed.species) { mutableStateOf(computed.species) }
+    var petNameInput by remember(computed.petName) { mutableStateOf(computed.petName) }
+
+    Card(
+        shape = amorCardShape(),
+        colors = amorCardColors(MaterialTheme.colorScheme.surface),
+        border = amorCardBorder(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("settings_pet_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CustomPetCanvas(
+                    species = selectedSpecies,
+                    outfit = computed.outfit,
+                    stage = computed.stage,
+                    status = if (computed.status == "deceased") "active" else computed.status,
+                    sizeDp = 64.dp
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.Pets, contentDescription = "Mascota", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "Selector de Mascota 🐾",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "Actual: ${computed.species.emoji} ${computed.petName} · Nv.${computed.level}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = petNameInput,
+                onValueChange = { petNameInput = it },
+                label = { Text("Nombre de la mascota") },
+                singleLine = true,
+                shape = amorControlShape(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_pet_name_input")
+            )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PetSpecies.entries.forEach { sp ->
+                    val isSelected = sp == selectedSpecies
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            val previousDefault = selectedSpecies.displayName
+                            selectedSpecies = sp
+                            if (petNameInput.isBlank() || petNameInput.equals(previousDefault, ignoreCase = true)) {
+                                petNameInput = sp.displayName
+                            }
+                        },
+                        label = { Text("${sp.emoji} ${sp.displayName}") },
+                        modifier = Modifier.testTag("settings_pet_species_${sp.key}")
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        val finalName = petNameInput.trim().ifBlank { selectedSpecies.displayName }
+                        onSavePetSelection(selectedSpecies.key, finalName, computed.outfit.key)
+                    },
+                    shape = amorControlShape(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_save_pet_button")
+                ) {
+                    Text("Guardar ${selectedSpecies.emoji}", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onOpenPetHub,
+                    shape = amorControlShape(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_open_pet_hub_button")
+                ) {
+                    Text("Abrir en Pareja", maxLines = 1)
+                }
             }
         }
     }

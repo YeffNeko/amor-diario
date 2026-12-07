@@ -27,26 +27,32 @@ class AmorFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
-        val notifManager = LoveNotificationManager(applicationContext)
         val data = message.data
+        val senderUid = (data["senderUid"] ?: data["fromUid"]).orEmpty().trim()
+        val currentUid = Firebase.auth.currentUser?.uid.orEmpty()
+        if (senderUid.isNotBlank() && currentUid.isNotBlank() && senderUid == currentUid) {
+            return
+        }
+
+        val notifManager = LoveNotificationManager(applicationContext)
         val type = data["type"].orEmpty()
 
         val title = message.notification?.title
             ?: data["title"]
             ?: when (type) {
-                "friendship_request" -> "💞 ¡Solicitud de Vinculación!"
-                "friendship_accepted" -> "🎉 ¡Tu pareja aceptó tu solicitud!"
-                else -> "💖 Amor Diario"
+                "friendship_request" -> "✨ ¡Solicitud de Vínculo!"
+                "friendship_accepted" -> "🎉 ¡Aceptaron tu solicitud!"
+                else -> "✨ CoreLink"
             }
         val body = message.notification?.body
             ?: data["body"]
-            ?: "Tienes una nueva actualización de tu pareja."
+            ?: "Tienes una nueva actualización en CoreLink."
 
         if (type == "friendship_request") {
             notifManager.showFriendRequestNotification(
                 requestId = data["requestId"] ?: "fcm_req",
-                fromName = data["fromName"] ?: "Tu Amor",
-                fromHandle = data["fromHandle"] ?: "@Amor",
+                fromName = data["fromName"] ?: "Tu Contacto",
+                fromHandle = data["fromHandle"] ?: "@CoreLink",
                 modeLabel = if (data["relationshipMode"] == "nearby") "Cercana" else "A distancia"
             )
         } else {

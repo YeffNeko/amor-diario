@@ -54,7 +54,7 @@ fun CoupleRealWeatherCard(
     var cityInput by remember { mutableStateOf("") }
 
     Card(
-        shape = RoundedCornerShape(24.dp),
+        shape = amorCardShape(),
         colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.50f)),
         border = amorCardBorder(),
         modifier = modifier.fillMaxWidth()

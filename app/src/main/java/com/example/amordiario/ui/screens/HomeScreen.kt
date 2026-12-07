@@ -1,9 +1,8 @@
 package com.example.amordiario.ui.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,32 +11,28 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FlightTakeoff
+import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Nightlight
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Widgets
@@ -46,15 +41,14 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,8 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.data.BlindQuestionAnswerDoc
+import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
 import com.example.amordiario.data.CoupleMemoryDoc
@@ -81,19 +75,23 @@ import com.example.amordiario.data.CoupleRoomDoc
 import com.example.amordiario.data.CoupleWishlistItemDoc
 import com.example.amordiario.data.FriendshipRequestDoc
 import com.example.amordiario.data.LoveMessage
+import com.example.amordiario.data.PetLifecycleHelper
 import com.example.amordiario.data.PetOutfit
 import com.example.amordiario.data.UserProfileDoc
+import com.example.amordiario.ui.components.AmorGlassCard
 import com.example.amordiario.ui.components.BlindDailyQuestionCard
-import com.example.amordiario.ui.components.CouplePetCard
-import com.example.amordiario.ui.components.CoupleRealWeatherCard
-import com.example.amordiario.ui.components.DailyMoodTimelineCard
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
-import com.example.amordiario.util.ImageAndDrawingCodec
+import com.example.amordiario.ui.components.amorCardShape
+import com.example.amordiario.ui.components.amorControlShape
+import com.example.amordiario.ui.components.amorSubcardShape
+import com.example.amordiario.ui.components.liquidGlassSpecularBorder
 import com.example.amordiario.util.RealWeatherData
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
+import kotlin.math.roundToInt
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun HomeScreen(
     currentUserId: String,
@@ -112,14 +110,16 @@ fun HomeScreen(
     weatherLoading: Boolean,
     latestNoteIt: CoupleMemoryDoc?,
     themePreset: AmorThemePreset,
+    bondMode: BondMode = BondMode.COUPLE,
     isWideLayout: Boolean = false,
     isAccountLoading: Boolean = false,
     accountErrorMessage: String? = null,
+    onChangeBondMode: (BondMode) -> Unit = {},
     onOpenFriendRequests: () -> Unit,
     onToggleRelationshipMode: (String) -> Unit,
-    onOpenCupidoAi: () -> Unit,
-    onOpenMoviesAi: () -> Unit,
-    onOpenSmartAi: () -> Unit,
+    onOpenCupidoAi: () -> Unit = {},
+    onOpenMoviesAi: () -> Unit = {},
+    onOpenSmartAi: () -> Unit = {},
     onOpenNoteItStudio: () -> Unit,
     onOpenVideoCall: () -> Unit,
     onPinHomeWidget: () -> Unit,
@@ -138,13 +138,17 @@ fun HomeScreen(
     onOpenHubTab: (tabIndex: Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isFriends = bondMode == BondMode.FRIENDS
+    val isPipBoy = themePreset == AmorThemePreset.FALLOUT_VAULT3
+    val isGlass = themePreset == AmorThemePreset.LIQUID_GLASS
     val myName = profile?.boyfriendName ?: "Tú"
-    val partnerName = profile?.girlfriendNickname?.ifBlank { profile.girlfriendName } ?: "Mi Amor"
-    val partnerDisplay = profile?.girlfriendName ?: "Mi Amor"
+    val partnerName = profile?.girlfriendNickname?.ifBlank { profile.girlfriendName }
+        ?: if (isFriends) "Mejor Amig@" else "Mi Amor"
+    val partnerDisplay = profile?.girlfriendName ?: if (isFriends) "Tu Amistad" else "Mi Amor"
     val myHandle = when {
         !profile?.handle.isNullOrBlank() -> profile!!.handle
         !accountErrorMessage.isNullOrBlank() -> "@Reintentar"
-        isAccountLoading -> "@Sincronizando..."
+        isAccountLoading -> "@Sincronizando"
         else -> "@SinID"
     }
 
@@ -167,143 +171,142 @@ fun HomeScreen(
     val pendingRecipes = remember(recipes) { recipes.count { it.status != "completed" } }
     val pendingWishes = remember(wishlistItems) { wishlistItems.count { it.status != "completed" } }
 
+    val pillShape = if (isPipBoy) RoundedCornerShape(2.dp) else RoundedCornerShape(999.dp)
+    val headerPrimaryInk = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
+    val headerSubInk = when {
+        isGlass -> Color(0xFFE0F2FE)
+        isPipBoy -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
     val heroCard: @Composable (Modifier) -> Unit = { cardModifier ->
-        Card(
-            shape = RoundedCornerShape(28.dp),
-            modifier = cardModifier
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primary,
-                                MaterialTheme.colorScheme.secondary
-                            )
-                        )
-                    )
-                    .padding(20.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            onClick = { onToggleRelationshipMode(if (isNearbyMode) "distance" else "nearby") },
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f),
-                            modifier = Modifier.testTag("home_relationship_mode_chip")
-                        ) {
-                            Text(
-                                text = if (isNearbyMode) "🏡 Modo: Cercana" else "🌍 Modo: A distancia",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f)
-                        ) {
-                            Text(
-                                text = if (memberCount >= 2) "2/2 Conectados 💞" else "Solo tú · ${themePreset.emoji}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        HeroStatItem(value = "$daysTogether", label = "Días Juntos", emoji = "❤️")
-                        if (isNearbyMode) {
-                            HeroStatItem(value = "$pendingWishes", label = "Deseos", emoji = "🌟")
-                            HeroStatItem(value = "$pendingRecipes", label = "Recetas", emoji = "🍳")
-                        } else {
-                            HeroStatItem(value = "$daysToReunion", label = "Para Vernos", emoji = "✈️")
-                            HeroStatItem(
-                                value = distanceKm?.let { "${it.toInt()} km" } ?: "GPS",
-                                label = "Distancia",
-                                emoji = "📍"
-                            )
-                        }
-                    }
-
-                    Surface(
-                        onClick = onNavigateToDistance,
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f),
+        when {
+            isPipBoy -> {
+                // Sharp Phosphor CRT Telemetry HUD (zero character art, zero cute emojis)
+                Card(
+                    shape = RoundedCornerShape(4.dp),
+                    colors = amorCardColors(Color(0xFF061309)),
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                    modifier = cardModifier
+                ) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("home_distance_banner")
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "[ TELEMETRY // ${if (memberCount >= 2) "2/2 SYNC" else "SOLO_NODE"} ]",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Surface(
+                                onClick = { onToggleRelationshipMode(if (isNearbyMode) "distance" else "nearby") },
+                                shape = RoundedCornerShape(2.dp),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)),
+                                modifier = Modifier.testTag("home_relationship_mode_chip")
+                            ) {
+                                Text(
+                                    text = if (isNearbyMode) "MODE:NEAR" else "MODE:DIST",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(2.dp))
+                                .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
+                            Column {
+                                Text(
+                                    text = if (isFriends) "DAYS_FRIEND_LOG" else "DAYS_LINKED_LOG",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = daysTogether.toString().padStart(3, '0'),
+                                    style = MaterialTheme.typography.displayMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = if (isNearbyMode) "WISHES: $pendingWishes" else "REUNION: ${daysToReunion}D",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (isNearbyMode) {
+                                        "RECIPES: $pendingRecipes"
+                                    } else {
+                                        "DIST: ${distanceKm?.let { "${it.roundToInt()}KM" } ?: "GPS_WAIT"}"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = onNavigateToDistance,
+                            shape = RoundedCornerShape(2.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_distance_banner")
+                        ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(partnerStatus?.moodEmoji ?: "💞", fontSize = 22.sp)
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = partnerStatus?.let { "${it.displayName}: ${it.moodLabel}" }
-                                            ?: "Estado y ánimo de pareja",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        text = "> ${partnerStatus?.let { "${it.displayName.uppercase()} :: ${it.moodLabel.uppercase()}" } ?: "AWAITING_PARTNER_SIGNAL"}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = partnerStatus?.cityLabel ?: "Toca para GPS y mapa",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                                        text = partnerStatus?.cityLabel?.uppercase() ?: "OPEN MAP // WEATHER TELEMETRY",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                            }
-
-                            val targetBattery = partnerStatus?.batteryPercent ?: selfStatus?.batteryPercent
-                            val targetCharging = if (partnerStatus?.batteryPercent != null) {
-                                partnerStatus.charging == true
-                            } else {
-                                selfStatus?.charging == true
-                            }
-                            if (targetBattery != null) {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.24f),
-                                    modifier = Modifier.testTag("home_battery_badge")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                val targetBattery = partnerStatus?.batteryPercent ?: selfStatus?.batteryPercent
+                                if (targetBattery != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(2.dp),
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                                        modifier = Modifier.testTag("home_battery_badge")
                                     ) {
-                                        Icon(
-                                            imageVector = if (targetCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
-                                            contentDescription = "Batería",
-                                            tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(15.dp)
-                                        )
                                         Text(
-                                            text = "${targetBattery}%",
-                                            style = MaterialTheme.typography.labelMedium,
+                                            text = "PWR ${targetBattery}%",
+                                            style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimary
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                     }
                                 }
@@ -312,83 +315,475 @@ fun HomeScreen(
                     }
                 }
             }
+
+            isGlass -> {
+                // Translucent Frosted iOS Liquid Glass Bento Showcase (aurora shines behind!)
+                AmorGlassCard(
+                    shape = RoundedCornerShape(28.dp),
+                    modifier = cardModifier
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                onClick = { onToggleRelationshipMode(if (isNearbyMode) "distance" else "nearby") },
+                                shape = pillShape,
+                                color = Color.White.copy(alpha = 0.65f),
+                                border = liquidGlassSpecularBorder(0.95f),
+                                modifier = Modifier.testTag("home_relationship_mode_chip")
+                            ) {
+                                Text(
+                                    text = if (isNearbyMode) "🏡 Cercana" else "🌍 A distancia",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+
+                            Surface(
+                                shape = pillShape,
+                                color = Color.White.copy(alpha = 0.56f),
+                                border = liquidGlassSpecularBorder(0.85f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(if (memberCount >= 2) Color(0xFF10B981) else MaterialTheme.colorScheme.primary)
+                                    )
+                                    Text(
+                                        text = if (memberCount >= 2) "2/2 En línea" else "Sala privada",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = Color.White.copy(alpha = 0.52f),
+                                border = liquidGlassSpecularBorder(0.90f),
+                                modifier = Modifier.weight(1.15f)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Text(
+                                        text = "$daysTogether",
+                                        style = MaterialTheme.typography.displayMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = if (isFriends) "Días de amistad" else "Días juntos",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                GlassMiniMetricTile(
+                                    label = if (isNearbyMode) "Deseos" else "Para vernos",
+                                    value = if (isNearbyMode) "$pendingWishes" else "${daysToReunion} días",
+                                    accent = MaterialTheme.colorScheme.secondary
+                                )
+                                GlassMiniMetricTile(
+                                    label = if (isNearbyMode) "Recetas" else "Distancia",
+                                    value = if (isNearbyMode) "$pendingRecipes" else (distanceKm?.let { "${it.roundToInt()} km" } ?: "GPS"),
+                                    accent = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = onNavigateToDistance,
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color.White.copy(alpha = 0.60f),
+                            border = liquidGlassSpecularBorder(0.90f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_distance_banner")
+                        ) {
+                            PartnerPulseRowContent(
+                                partnerStatus = partnerStatus,
+                                selfStatus = selfStatus,
+                                bondMode = bondMode,
+                                isFriends = isFriends,
+                                pillShape = pillShape,
+                                accentBadgeColor = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                // Base / Pareja & Classic Themes: Clean Editorial Bento Card (no heavy gradient banner)
+                AmorGlassCard(
+                    shape = amorCardShape(),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    modifier = cardModifier
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (memberCount >= 2) Color(0xFF10B981) else MaterialTheme.colorScheme.primary)
+                                )
+                                Text(
+                                    text = if (memberCount >= 2) "2/2 Conectados" else "Sala privada",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            Surface(
+                                onClick = { onToggleRelationshipMode(if (isNearbyMode) "distance" else "nearby") },
+                                shape = pillShape,
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                modifier = Modifier.testTag("home_relationship_mode_chip")
+                            ) {
+                                Text(
+                                    text = if (isNearbyMode) "🏡 Cercana" else "🌍 A distancia",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1.1f)) {
+                                Text(
+                                    text = "$daysTogether",
+                                    style = MaterialTheme.typography.displayLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (isFriends) "días de amistad" else "días juntos",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            VerticalDivider(
+                                modifier = Modifier
+                                    .height(54.dp)
+                                    .padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                            )
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isNearbyMode) "Deseos" else "Encuentro",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = if (isNearbyMode) "$pendingWishes" else "${daysToReunion}d",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isNearbyMode) "Recetas" else "Distancia",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = if (isNearbyMode) "$pendingRecipes" else (distanceKm?.let { "${it.roundToInt()} km" } ?: "GPS"),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            onClick = onNavigateToDistance,
+                            shape = amorSubcardShape(),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_distance_banner")
+                        ) {
+                            PartnerPulseRowContent(
+                                partnerStatus = partnerStatus,
+                                selfStatus = selfStatus,
+                                bondMode = bondMode,
+                                isFriends = isFriends,
+                                pillShape = pillShape,
+                                accentBadgeColor = MaterialTheme.colorScheme.surface
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
-    val noteItCard: @Composable (Modifier) -> Unit = { cardMod ->
-        val latestBmp = remember(latestNoteIt?.imageBase64) {
-            ImageAndDrawingCodec.decodeBase64ToBitmap(latestNoteIt?.imageBase64)
+    val quickActionRow: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (!isNearbyMode) {
+                BentoQuickActionTile(
+                    icon = {
+                        Icon(
+                            Icons.Default.Favorite,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    label = if (isPipBoy) "[ ABRAZO ]" else "Abrazo",
+                    isGlass = isGlass,
+                    isPipBoy = isPipBoy,
+                    onClick = onSendVirtualHug,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("home_virtual_hug_button")
+                )
+            } else {
+                BentoQuickActionTile(
+                    icon = {
+                        Icon(
+                            Icons.Default.Place,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    label = if (isPipBoy) "[ LUGARES ]" else "Lugares",
+                    isGlass = isGlass,
+                    isPipBoy = isPipBoy,
+                    onClick = onNavigateToDistance,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("home_nearby_places_button")
+                )
+            }
+
+            BentoQuickActionTile(
+                icon = {
+                    Icon(
+                        Icons.Default.Brush,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                label = if (isPipBoy) "[ NOTEIT ]" else "NoteIt",
+                isGlass = isGlass,
+                isPipBoy = isPipBoy,
+                onClick = onOpenNoteItStudio,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("home_open_noteit_button")
+            )
+
+            BentoQuickActionTile(
+                icon = {
+                    Icon(
+                        Icons.Default.Videocam,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                label = if (isPipBoy) "[ LLAMADA ]" else "Llamada",
+                isGlass = isGlass,
+                isPipBoy = isPipBoy,
+                onClick = onOpenVideoCall,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("home_video_call_button")
+            )
         }
-        Card(
-            shape = RoundedCornerShape(24.dp),
-            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f)),
-            border = amorCardBorder(),
-            modifier = cardMod
+    }
+
+    val summaryAndHubCard: @Composable (Modifier) -> Unit = { cardMod ->
+        AmorGlassCard(
+            shape = amorCardShape(),
+            containerColor = MaterialTheme.colorScheme.surface,
+            modifier = cardMod.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (latestBmp != null) {
-                        Image(
-                            bitmap = latestBmp.asImageBitmap(),
-                            contentDescription = latestNoteIt?.title ?: "Último NoteIt",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(64.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                        )
-                    } else {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(64.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                        ) {
-                            Text("🎨", fontSize = 26.sp)
-                        }
-                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "NoteIt y Widget 📲",
+                            text = if (isPipBoy) "SYSTEM // HUB_ACCESS" else "Tu espacio y accesos",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = latestNoteIt?.let { "Último: ${it.title}" }
-                                ?: "Dibuja o edita fotos para su pantalla de inicio.",
+                            text = formatCompactWeatherLine(myWeather, partnerWeather, myName, partnerName),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = onRefreshWeather,
+                        modifier = Modifier.testTag("refresh_real_weather_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Actualizar clima",
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
 
+                val petComputed = remember(coupleRoom, daysTogether) {
+                    PetLifecycleHelper.compute(coupleRoom, daysTogether)
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Button(
-                        onClick = onOpenNoteItStudio,
-                        shape = RoundedCornerShape(14.dp),
+                    HomeHubShortcutTile(
+                        icon = { Icon(Icons.Default.Pets, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) },
+                        title = if (isPipBoy) "PET_UNIT" else "Mascota",
+                        subtitle = "${petComputed.species.emoji} ${petComputed.petName} · Nv.${petComputed.level}",
+                        onClick = { onOpenHubTab(1) },
+                        isGlass = isGlass,
+                        isPipBoy = isPipBoy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_open_pet_button")
+                    )
+                    HomeHubShortcutTile(
+                        icon = { Icon(Icons.Default.Mail, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) },
+                        title = if (isPipBoy) "DAILY_LOG" else if (isFriends) "Nota del día" else "Carta del día",
+                        subtitle = featuredMessage.title,
+                        onClick = { openLetterModal = true },
+                        isGlass = isGlass,
+                        isPipBoy = isPipBoy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_read_letter_button")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HomeHubShortcutTile(
+                        icon = { Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.secondary) },
+                        title = if (isPipBoy) "RECIPES" else "Recetas",
+                        subtitle = "$pendingRecipes pendientes",
+                        onClick = { onOpenHubTab(2) },
+                        isGlass = isGlass,
+                        isPipBoy = isPipBoy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_open_recipes_button")
+                    )
+                    HomeHubShortcutTile(
+                        icon = { Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.tertiary) },
+                        title = if (isPipBoy) "WISH_LIST" else "Deseos",
+                        subtitle = "$pendingWishes en lista",
+                        onClick = { onOpenHubTab(3) },
+                        isGlass = isGlass,
+                        isPipBoy = isPipBoy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_open_wishlist_button")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onOpenHubTab(6) },
+                        shape = amorControlShape(),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
-                            .testTag("home_open_noteit_button")
+                            .testTag("home_whispers_button")
                     ) {
-                        Icon(Icons.Default.Brush, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Dibujar / Foto")
+                        Text(if (isPipBoy) "AUDIO" else "Susurros", maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onPinHomeWidget,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = amorControlShape(),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -396,7 +791,7 @@ fun HomeScreen(
                     ) {
                         Icon(Icons.Default.Widgets, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Widgets")
+                        Text(if (isPipBoy) "WIDGETS" else "Widgets", maxLines = 1)
                     }
                 }
             }
@@ -408,77 +803,168 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = if (isWideLayout) 1040.dp else 640.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Clean Header Bar (Settings now lives cleanly in Navigation)
+            // 1. Theme-distinct Header Bar
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Amor Diario 💖",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // Monogram / Emblem Ring
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(if (isPipBoy) RoundedCornerShape(4.dp) else CircleShape)
+                                .background(
+                                    when {
+                                        isGlass -> Color.White.copy(alpha = 0.28f)
+                                        isPipBoy -> Color(0xFF0A2410)
+                                        else -> MaterialTheme.colorScheme.primaryContainer
+                                    }
+                                )
+                                .border(
+                                    border = when {
+                                        isGlass -> BorderStroke(1.2.dp, Color.White.copy(alpha = 0.85f))
+                                        isPipBoy -> BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
+                                        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                                    },
+                                    shape = if (isPipBoy) RoundedCornerShape(4.dp) else CircleShape
+                                )
                         ) {
                             Text(
-                                text = "$myName & $partnerDisplay",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = if (isPipBoy) ">" else myName.take(1).uppercase(),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isGlass) Color.White else MaterialTheme.colorScheme.primary
                             )
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (isPipBoy) "CORELINK // HUD" else "CoreLink",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = headerPrimaryInk
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = myHandle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    text = if (isPipBoy) "${myName.uppercase()} <> ${partnerDisplay.uppercase()}" else "$myName & $partnerDisplay",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = headerSubInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                Surface(
+                                    shape = pillShape,
+                                    color = when {
+                                        isGlass -> Color.White.copy(alpha = 0.24f)
+                                        isPipBoy -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.82f)
+                                    },
+                                    border = when {
+                                        isGlass -> BorderStroke(0.9.dp, Color.White.copy(alpha = 0.65f))
+                                        isPipBoy -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+                                        else -> null
+                                    }
+                                ) {
+                                    Text(
+                                        text = if (isPipBoy) bondMode.key.uppercase() else "${bondMode.emoji} ${bondMode.label}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isGlass) Color.White else if (isPipBoy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
                         }
                     }
 
-                    FilledTonalIconButton(
-                        onClick = onOpenFriendRequests,
-                        modifier = Modifier.testTag("home_link_button")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        BadgedBox(
-                            badge = {
-                                if (incomingRequests.isNotEmpty()) {
-                                    Badge { Text("${incomingRequests.size}") }
-                                }
+                        Surface(
+                            shape = pillShape,
+                            color = when {
+                                isGlass -> Color.White.copy(alpha = 0.26f)
+                                isPipBoy -> Color(0xFF07160B)
+                                else -> MaterialTheme.colorScheme.surface
+                            },
+                            border = when {
+                                isGlass -> BorderStroke(1.dp, Color.White.copy(alpha = 0.72f))
+                                isPipBoy -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))
+                                else -> BorderStroke(0.85.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                             }
                         ) {
-                            Icon(Icons.Default.PersonAdd, contentDescription = "Solicitudes y pareja")
+                            Text(
+                                text = myHandle,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isGlass) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+
+                        Surface(
+                            onClick = onOpenFriendRequests,
+                            shape = if (isPipBoy) RoundedCornerShape(4.dp) else CircleShape,
+                            color = when {
+                                isGlass -> Color.White.copy(alpha = 0.30f)
+                                isPipBoy -> Color(0xFF081B0D)
+                                else -> MaterialTheme.colorScheme.surface
+                            },
+                            border = when {
+                                isGlass -> BorderStroke(1.dp, Color.White.copy(alpha = 0.85f))
+                                isPipBoy -> BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
+                                else -> BorderStroke(0.85.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                            },
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("home_link_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                BadgedBox(
+                                    badge = {
+                                        if (incomingRequests.isNotEmpty()) {
+                                            Badge { Text("${incomingRequests.size}") }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Default.PersonAdd,
+                                        contentDescription = "Solicitudes y vínculo",
+                                        tint = if (isGlass) Color.White else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
+            // 2. Conditional Connection Banner when unpaired or incoming requests exist
             if (memberCount < 2 || incomingRequests.isNotEmpty()) {
                 item {
-                    Card(
-                        shape = RoundedCornerShape(24.dp),
-                        colors = amorCardColors(
-                            if (incomingRequests.isNotEmpty()) {
-                                MaterialTheme.colorScheme.tertiaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
-                            }
-                        ),
-                        border = amorCardBorder(),
+                    AmorGlassCard(
+                        shape = amorCardShape(),
+                        containerColor = if (incomingRequests.isNotEmpty()) {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -489,13 +975,17 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(if (incomingRequests.isNotEmpty()) "💌" else "💞", fontSize = 26.sp)
+                                if (!isPipBoy) {
+                                    Text(if (incomingRequests.isNotEmpty()) "💌" else bondMode.emoji, fontSize = 24.sp)
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = if (incomingRequests.isNotEmpty()) {
-                                            "¡Tienes ${incomingRequests.size} solicitud(es) de vinculación!"
+                                            "Tienes ${incomingRequests.size} solicitud(es) de conexión"
+                                        } else if (isFriends) {
+                                            "Invita a tu amistad a tu sala"
                                         } else {
-                                            "Esperando pareja en tu sala"
+                                            "Invita a tu pareja a tu sala"
                                         },
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
@@ -504,7 +994,7 @@ fun HomeScreen(
                                         text = if (incomingRequests.isNotEmpty()) {
                                             "De ${incomingRequests.first().fromName} (${incomingRequests.first().fromHandle})"
                                         } else {
-                                            "Tu ID único: $myHandle · Busca a tu amor o comparte tu enlace."
+                                            "Tu ID: $myHandle · Compártelo para conectar."
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -513,7 +1003,7 @@ fun HomeScreen(
                             }
                             Button(
                                 onClick = onOpenFriendRequests,
-                                shape = RoundedCornerShape(16.dp),
+                                shape = amorControlShape(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
@@ -522,7 +1012,13 @@ fun HomeScreen(
                                 Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = if (incomingRequests.isNotEmpty()) "Ver Solicitudes Recibidas" else "Buscar o invitar a mi amor",
+                                    text = if (incomingRequests.isNotEmpty()) {
+                                        "Ver solicitudes"
+                                    } else if (isFriends) {
+                                        "Conectar amistad"
+                                    } else {
+                                        "Conectar pareja"
+                                    },
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -531,244 +1027,41 @@ fun HomeScreen(
                 }
             }
 
-            // Adaptive Hero + Pet Row on Wide Screens
+            // 3. Hero Card + Quick Strip + Today Focus
             if (isWideLayout) {
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
                         verticalAlignment = Alignment.Top
                     ) {
-                        heroCard(Modifier.weight(1.05f))
-                        CouplePetCard(
-                            coupleRoom = coupleRoom,
-                            daysTogether = daysTogether,
-                            onUpdatePet = onUpdatePet,
-                            onPurchaseOrEquipOutfit = onPurchaseOrEquipOutfit,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            } else {
-                item {
-                    heroCard(Modifier.fillMaxWidth())
-                }
-            }
-
-            // Quick Actions Carousel
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (!isNearbyMode) {
-                        FilledTonalButton(
-                            onClick = onSendVirtualHug,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("home_virtual_hug_button")
-                        ) {
-                            Text("🫂 Abrazo Virtual")
-                        }
-                    } else {
-                        FilledTonalButton(
-                            onClick = onNavigateToDistance,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("home_nearby_places_button")
-                        ) {
-                            Icon(Icons.Default.Place, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Lugares Cerca 📍")
-                        }
-                    }
-                    FilledTonalButton(
-                        onClick = { onOpenHubTab(4) },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("home_date_night_button")
-                    ) {
-                        Icon(Icons.Default.Nightlight, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Cita en Casa 🕯️")
-                    }
-                    FilledTonalButton(
-                        onClick = { onOpenHubTab(5) },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("home_whispers_button")
-                    ) {
-                        Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Susurros 🎙️")
-                    }
-                    FilledTonalButton(
-                        onClick = { onOpenHubTab(6) },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("home_capsules_button")
-                    ) {
-                        Text("💊 Cápsulas")
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenVideoCall,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("home_video_call_button")
-                    ) {
-                        Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Videollamada 📹")
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenCupidoAi,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("home_cupido_ai_button")
-                    ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Varka")
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenMoviesAi,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("home_movies_ai_button")
-                    ) {
-                        Icon(Icons.Default.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Pelis y Series 🎬")
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenSmartAi,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("home_smart_ai_button")
-                    ) {
-                        Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Varka Pro 🧠")
-                    }
-                }
-            }
-
-            if (isWideLayout) {
-                // Wide layout 2-column grid for Weather + Blind Question, and Mood + NoteIt/Recipes
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        BlindDailyQuestionCard(
-                            currentUserId = currentUserId,
-                            myName = myName,
-                            partnerName = partnerName,
-                            blindAnswers = blindAnswers,
-                            onSubmitAnswer = onSubmitBlindAnswer,
-                            onShareUnlockedToChat = onShareBlindToChat,
-                            modifier = Modifier.weight(1f)
-                        )
-                        CoupleRealWeatherCard(
-                            myName = myName,
-                            partnerName = partnerName,
-                            myWeather = myWeather,
-                            partnerWeather = partnerWeather,
-                            isLoading = weatherLoading,
-                            showCitySearch = false,
-                            onRefreshWeather = onRefreshWeather,
-                            onSearchMyCity = onSearchCityWeather,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        DailyMoodTimelineCard(
-                            currentUserId = currentUserId,
-                            myName = myName,
-                            partnerName = partnerName,
-                            memories = memories,
-                            compact = true,
-                            onLogMood = onLogDailyMood,
-                            modifier = Modifier.weight(1f)
-                        )
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            SharedRecipesAndWishlistHomeCard(
-                                pendingRecipes = pendingRecipes,
-                                pendingWishes = pendingWishes,
-                                onOpenRecipes = { onOpenHubTab(1) },
-                                onOpenWishlist = { onOpenHubTab(2) }
+                            heroCard(Modifier.fillMaxWidth())
+                            quickActionRow()
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            BlindDailyQuestionCard(
+                                currentUserId = currentUserId,
+                                myName = myName,
+                                partnerName = partnerName,
+                                blindAnswers = blindAnswers,
+                                onSubmitAnswer = onSubmitBlindAnswer,
+                                onShareUnlockedToChat = onShareBlindToChat,
+                                modifier = Modifier.fillMaxWidth()
                             )
-                            noteItCard(Modifier.fillMaxWidth())
+                            summaryAndHubCard(Modifier.fillMaxWidth())
                         }
                     }
                 }
             } else {
-                // Compact Handheld Layout
-                if (!isNearbyMode) {
-                    item {
-                        CoupleRealWeatherCard(
-                            myName = myName,
-                            partnerName = partnerName,
-                            myWeather = myWeather,
-                            partnerWeather = partnerWeather,
-                            isLoading = weatherLoading,
-                            showCitySearch = false,
-                            onRefreshWeather = onRefreshWeather,
-                            onSearchMyCity = onSearchCityWeather
-                        )
-                    }
-                    item {
-                        SharedRecipesAndWishlistHomeCard(
-                            pendingRecipes = pendingRecipes,
-                            pendingWishes = pendingWishes,
-                            onOpenRecipes = { onOpenHubTab(1) },
-                            onOpenWishlist = { onOpenHubTab(2) }
-                        )
-                    }
-                } else {
-                    item {
-                        SharedRecipesAndWishlistHomeCard(
-                            pendingRecipes = pendingRecipes,
-                            pendingWishes = pendingWishes,
-                            onOpenRecipes = { onOpenHubTab(1) },
-                            onOpenWishlist = { onOpenHubTab(2) }
-                        )
-                    }
-                    item {
-                        CoupleRealWeatherCard(
-                            myName = myName,
-                            partnerName = partnerName,
-                            myWeather = myWeather,
-                            partnerWeather = partnerWeather,
-                            isLoading = weatherLoading,
-                            showCitySearch = false,
-                            onRefreshWeather = onRefreshWeather,
-                            onSearchMyCity = onSearchCityWeather
-                        )
-                    }
-                }
-
+                item { heroCard(Modifier.fillMaxWidth()) }
+                item { quickActionRow() }
                 item {
                     BlindDailyQuestionCard(
                         currentUserId = currentUserId,
@@ -779,165 +1072,12 @@ fun HomeScreen(
                         onShareUnlockedToChat = onShareBlindToChat
                     )
                 }
-
-                item {
-                    DailyMoodTimelineCard(
-                        currentUserId = currentUserId,
-                        myName = myName,
-                        partnerName = partnerName,
-                        memories = memories,
-                        compact = true,
-                        onLogMood = onLogDailyMood
-                    )
-                }
-
-                item {
-                    CouplePetCard(
-                        coupleRoom = coupleRoom,
-                        daysTogether = daysTogether,
-                        onUpdatePet = onUpdatePet,
-                        onPurchaseOrEquipOutfit = onPurchaseOrEquipOutfit
-                    )
-                }
-
-                item {
-                    noteItCard(Modifier.fillMaxWidth())
-                }
+                item { summaryAndHubCard(Modifier.fillMaxWidth()) }
             }
 
-            // Daily Love Letter Card
+            // Bottom breathing space above floating Varka pill
             item {
-                AnimatedContent(targetState = featuredMessage, label = "daily_card") { message ->
-                    val formattedBody = CoupleContentRepository.formatLoveText(message.text, partnerName, myName)
-                    val formattedSign = CoupleContentRepository.formatLoveText(message.signOff, partnerName, myName)
-
-                    Card(
-                        shape = RoundedCornerShape(24.dp),
-                        colors = amorCardColors(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)),
-                        border = amorCardBorder(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(message.emoji, fontSize = 24.sp)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "Carta del Día",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = message.title,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                                FilledTonalIconButton(
-                                    onClick = onNewSurpriseMessage,
-                                    modifier = Modifier.testTag("home_refresh_letter_button")
-                                ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = "Otra carta")
-                                }
-                            }
-
-                            Text(
-                                text = formattedBody,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = formattedSign,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { openLetterModal = true },
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("home_read_letter_button")
-                                ) {
-                                    Text("Abrir")
-                                }
-                                Button(
-                                    onClick = { onSendLetterToChat(message) },
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("home_send_letter_chat_button")
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Al Chat")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Reunion Countdown Footer
-            item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = amorCardColors(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.42f)),
-                    border = amorCardBorder(),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f))
-                        ) {
-                            Icon(
-                                Icons.Default.FlightTakeoff,
-                                contentDescription = "Reencuentro",
-                                tint = MaterialTheme.colorScheme.tertiary
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (daysToReunion == 0L) "¡Hoy es el día del abrazo! 🫂" else "Faltan $daysToReunion días para vernos",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Toca la pestaña Logros 🏆 para ver sus hitos juntos",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+                Spacer(modifier = Modifier.padding(bottom = 52.dp))
             }
         }
     }
@@ -948,6 +1088,7 @@ fun HomeScreen(
 
         AlertDialog(
             onDismissRequest = { openLetterModal = false },
+            shape = amorCardShape(),
             icon = { Text(featuredMessage.emoji, fontSize = 32.sp) },
             title = { Text(featuredMessage.title, fontWeight = FontWeight.Bold) },
             text = {
@@ -962,22 +1103,30 @@ fun HomeScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    onSendLetterToChat(featuredMessage)
-                    openLetterModal = false
-                }) {
-                    Text("Enviar al Chat 💌")
+                Button(
+                    onClick = {
+                        onSendLetterToChat(featuredMessage)
+                        openLetterModal = false
+                    },
+                    shape = amorControlShape()
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Enviar al Chat")
                 }
             },
             dismissButton = {
-                Row {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onNewSurpriseMessage) {
+                        Text("Otra")
+                    }
                     TextButton(onClick = {
                         onSaveLetterToJar(featuredMessage)
                         openLetterModal = false
                     }) {
                         Icon(Icons.Default.Favorite, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Al Frasco")
+                        Text("Guardar")
                     }
                     TextButton(onClick = { openLetterModal = false }) {
                         Text("Cerrar")
@@ -989,58 +1138,105 @@ fun HomeScreen(
 }
 
 @Composable
-private fun SharedRecipesAndWishlistHomeCard(
-    pendingRecipes: Int,
-    pendingWishes: Int,
-    onOpenRecipes: () -> Unit,
-    onOpenWishlist: () -> Unit
+private fun GlassMiniMetricTile(
+    label: String,
+    value: String,
+    accent: Color
 ) {
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
-        border = amorCardBorder(),
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color.White.copy(alpha = 0.50f),
+        border = liquidGlassSpecularBorder(0.85f),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = accent
+            )
+        }
+    }
+}
+
+@Composable
+private fun PartnerPulseRowContent(
+    partnerStatus: CoupleMemberStatusDoc?,
+    selfStatus: CoupleMemberStatusDoc?,
+    bondMode: BondMode,
+    isFriends: Boolean,
+    pillShape: androidx.compose.ui.graphics.Shape,
+    accentBadgeColor: Color
+) {
+    Row(
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(partnerStatus?.moodEmoji ?: bondMode.emoji, fontSize = 20.sp)
+            Column {
                 Text(
-                    text = "Recetas y Lista de Deseos 🍳🌟",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    text = partnerStatus?.let { "${it.displayName}: ${it.moodLabel}" }
+                        ?: if (isFriends) "Estado de tu amistad" else "Estado de pareja",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = partnerStatus?.cityLabel ?: "Toca para ver mapa y clima",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        }
+
+        val targetBattery = partnerStatus?.batteryPercent ?: selfStatus?.batteryPercent
+        val targetCharging = if (partnerStatus?.batteryPercent != null) {
+            partnerStatus.charging == true
+        } else {
+            selfStatus?.charging == true
+        }
+        if (targetBattery != null) {
+            Surface(
+                shape = pillShape,
+                color = accentBadgeColor,
+                modifier = Modifier.testTag("home_battery_badge")
             ) {
-                OutlinedButton(
-                    onClick = onOpenRecipes,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("home_open_recipes_button")
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(Icons.Default.Restaurant, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Recetas ($pendingRecipes)")
-                }
-                Button(
-                    onClick = onOpenWishlist,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("home_open_wishlist_button")
-                ) {
-                    Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Deseos ($pendingWishes)")
+                    Icon(
+                        imageVector = if (targetCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
+                        contentDescription = "Batería",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "${targetBattery}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
         }
@@ -1048,19 +1244,128 @@ private fun SharedRecipesAndWishlistHomeCard(
 }
 
 @Composable
-private fun HeroStatItem(value: String, label: String, emoji: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(emoji, fontSize = 20.sp)
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.onPrimary
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-        )
+private fun BentoQuickActionTile(
+    icon: @Composable () -> Unit,
+    label: String,
+    isGlass: Boolean,
+    isPipBoy: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tileShape = when {
+        isPipBoy -> RoundedCornerShape(4.dp)
+        isGlass -> RoundedCornerShape(22.dp)
+        else -> RoundedCornerShape(20.dp)
+    }
+    Surface(
+        onClick = onClick,
+        shape = tileShape,
+        color = when {
+            isGlass -> Color.White.copy(alpha = 0.60f)
+            isPipBoy -> Color(0xFF06150A)
+            else -> MaterialTheme.colorScheme.surface
+        },
+        border = when {
+            isGlass -> liquidGlassSpecularBorder(0.92f)
+            isPipBoy -> BorderStroke(1.3.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
+            else -> BorderStroke(0.85.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+        },
+        modifier = modifier.heightIn(min = 72.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 11.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (!isPipBoy) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isGlass) Color.White.copy(alpha = 0.72f)
+                            else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        )
+                ) {
+                    icon()
+                }
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (isPipBoy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeHubShortcutTile(
+    icon: @Composable () -> Unit,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    isGlass: Boolean,
+    isPipBoy: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = amorSubcardShape(),
+        color = when {
+            isGlass -> Color.White.copy(alpha = 0.52f)
+            isPipBoy -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.90f)
+            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f)
+        },
+        border = amorCardBorder(),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            icon()
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+private fun formatCompactWeatherLine(
+    myWeather: RealWeatherData?,
+    partnerWeather: RealWeatherData?,
+    myName: String,
+    partnerName: String
+): String {
+    val myPart = myWeather?.let { "${it.weatherEmoji} $myName ${it.temperatureC.roundToInt()}°C" }
+    val partnerPart = partnerWeather?.let { "${it.weatherEmoji} $partnerName ${it.temperatureC.roundToInt()}°C" }
+    return when {
+        myPart != null && partnerPart != null -> "$myPart · $partnerPart"
+        partnerPart != null -> "$partnerPart (${partnerWeather.cityLabel})"
+        myPart != null -> "$myPart (${myWeather.cityLabel})"
+        else -> "Clima en vivo y accesos directos a tu sala"
     }
 }
