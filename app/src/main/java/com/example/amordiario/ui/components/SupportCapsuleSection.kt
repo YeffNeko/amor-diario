@@ -202,8 +202,9 @@ fun SupportCapsuleSection(
                                     Text(
                                         text = buildString {
                                             append(cap.category ?: "Cápsula")
-                                            if (isOpened && cap.openedAtMillis != null) {
-                                                append(" · Abierta el ${dateFmt.format(Date(cap.openedAtMillis))}")
+                                            val openedAt = cap.openedAtMillis
+                                            if (openedAt != null) {
+                                                append(" · Abierta el ${dateFmt.format(Date(openedAt))}")
                                             } else if (isAuthor) {
                                                 append(" · Sellada para $partnerName 🔒")
                                             } else {

@@ -21,11 +21,46 @@ class LoveNotificationManager(private val context: Context) {
         const val CHANNEL_REQUESTS = "amor_diario_friend_requests"
         const val CHANNEL_DAILY = "amor_diario_daily_love"
         const val CHANNEL_ACTIVITY = "amor_diario_couple_activity"
+        const val CHANNEL_CALLS = "corelink_incoming_calls"
+        const val CHANNEL_ACTIVE_CALL = "corelink_active_call"
         const val EXTRA_OPEN_REQUESTS = "extra_open_requests"
+        const val EXTRA_OPEN_CALL_ID = "extra_open_call_id"
+        const val EXTRA_OPEN_CALL_COUPLE_ID = "extra_open_call_couple_id"
     }
 
     @Volatile
     private var channelsReady = false
+
+    @Volatile
+    var notificationSoundsEnabled: Boolean = true
+
+    @Volatile
+    var vibrationEnabled: Boolean = true
+
+    @Volatile
+    var quietModeEnabled: Boolean = false
+
+    fun syncAudioPreferences(
+        soundsEnabled: Boolean,
+        vibEnabled: Boolean,
+        quietMode: Boolean
+    ) {
+        notificationSoundsEnabled = soundsEnabled
+        vibrationEnabled = vibEnabled
+        quietModeEnabled = quietMode
+    }
+
+    private fun NotificationCompat.Builder.applyAudioPreferences(): NotificationCompat.Builder {
+        val shouldSilence = !notificationSoundsEnabled || quietModeEnabled
+        val shouldVibrate = vibrationEnabled && !quietModeEnabled
+        if (shouldSilence) {
+            setSilent(true)
+        }
+        if (!shouldVibrate) {
+            setVibrate(longArrayOf())
+        }
+        return this
+    }
 
     fun ensureChannels() {
         if (channelsReady) return
@@ -68,10 +103,31 @@ class LoveNotificationManager(private val context: Context) {
                 enableVibration(true)
             }
 
+            val incomingCallChannel = NotificationChannel(
+                CHANNEL_CALLS,
+                "Llamadas Entrantes",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Avisos de llamadas de voz y videollamadas entrantes en CoreLink"
+                enableVibration(true)
+            }
+
+            val activeCallChannel = NotificationChannel(
+                CHANNEL_ACTIVE_CALL,
+                "Llamada en Curso",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Mantiene activa tu llamada de voz o video dentro de CoreLink"
+                setSound(null, null)
+                enableVibration(false)
+            }
+
             manager.createNotificationChannel(msgChannel)
             manager.createNotificationChannel(reqChannel)
             manager.createNotificationChannel(dailyChannel)
             manager.createNotificationChannel(activityChannel)
+            manager.createNotificationChannel(incomingCallChannel)
+            manager.createNotificationChannel(activeCallChannel)
             channelsReady = true
         }
     }
@@ -116,6 +172,7 @@ class LoveNotificationManager(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .applyAudioPreferences()
             .build()
 
         try {
@@ -155,6 +212,7 @@ class LoveNotificationManager(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .applyAudioPreferences()
             .build()
 
         try {
@@ -188,6 +246,7 @@ class LoveNotificationManager(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .applyAudioPreferences()
             .build()
 
         try {
@@ -225,6 +284,7 @@ class LoveNotificationManager(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .applyAudioPreferences()
             .build()
 
         try {
@@ -233,6 +293,59 @@ class LoveNotificationManager(private val context: Context) {
                 notification
             )
         } catch (_: SecurityException) {
+        }
+    }
+
+    fun showIncomingCallNotification(
+        callId: String,
+        coupleId: String,
+        callerName: String,
+        isVideo: Boolean
+    ) {
+        if (callId.isBlank() || !hasNotificationPermission()) return
+        ensureChannels()
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_CALL_ID, callId)
+            putExtra(EXTRA_OPEN_CALL_COUPLE_ID, coupleId)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            ("call_intent_$callId").hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = if (isVideo) "📹 Videollamada de $callerName" else "📞 Llamada de voz de $callerName"
+        val body = "Toca para contestar o rechazar dentro de CoreLink."
+        val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setTimeoutAfter(35_000L)
+            .setContentIntent(pendingIntent)
+            .applyAudioPreferences()
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(
+                ("call_$callId").hashCode(),
+                notification
+            )
+        } catch (_: SecurityException) {
+        }
+    }
+
+    fun cancelIncomingCallNotification(callId: String) {
+        if (callId.isBlank()) return
+        try {
+            NotificationManagerCompat.from(context).cancel(("call_$callId").hashCode())
+        } catch (_: Exception) {
         }
     }
 }

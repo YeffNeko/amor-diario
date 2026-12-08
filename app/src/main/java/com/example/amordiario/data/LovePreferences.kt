@@ -6,19 +6,36 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.loveDataStore: DataStore<Preferences> by preferencesDataStore(name = "amor_diario_prefs")
+
+data class NotificationAudioSnapshot(
+    val notificationsEnabled: Boolean = true,
+    val notificationSoundsEnabled: Boolean = true,
+    val vibrationEnabled: Boolean = true,
+    val quietModeEnabled: Boolean = false,
+    val useSystemRingtone: Boolean = true,
+    val soundMuted: Boolean = false
+)
 
 class LovePreferences(private val context: Context) {
 
     private object Keys {
         val IS_DARK_MODE = booleanPreferencesKey("is_dark_mode")
         val THEME_PRESET = stringPreferencesKey("theme_preset")
+        val COLOR_ACCENT_PRESET = stringPreferencesKey("color_accent_preset")
+        val QUIET_MODE_ENABLED = booleanPreferencesKey("quiet_mode_enabled")
         val SOUND_MUTED = booleanPreferencesKey("sound_muted")
+        val USE_SYSTEM_RINGTONE = booleanPreferencesKey("use_system_ringtone")
+        val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
+        val NOTIFICATION_SOUNDS_ENABLED = booleanPreferencesKey("notification_sounds_enabled")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val NOTIF_HOUR = intPreferencesKey("notif_hour")
         val NOTIF_MINUTE = intPreferencesKey("notif_minute")
@@ -28,6 +45,11 @@ class LovePreferences(private val context: Context) {
         val READ_RECEIPTS_ENABLED = booleanPreferencesKey("read_receipts_enabled")
         val BOND_MODE = stringPreferencesKey("bond_mode")
         val FONT_PRESET = stringPreferencesKey("font_preset")
+        val SPECIAL_DATE_LABEL = stringPreferencesKey("special_date_label")
+        val SPECIAL_DATE_MILLIS = longPreferencesKey("special_date_millis")
+        val GENTLE_STREAK_DAYS_CSV = stringPreferencesKey("gentle_streak_days_csv")
+        val TUTORIAL_SEEN_UIDS = stringSetPreferencesKey("tutorial_seen_uids")
+        val HOME_GUIDE_DISMISSED_UIDS = stringSetPreferencesKey("home_guide_dismissed_uids")
     }
 
     val themePresetFlow: Flow<AmorThemePreset> = context.loveDataStore.data.map { prefs ->
@@ -38,8 +60,28 @@ class LovePreferences(private val context: Context) {
 
     val isDarkModeFlow: Flow<Boolean> = themePresetFlow.map { it.isDark }
 
+    val colorAccentPresetFlow: Flow<ColorAccentPreset> = context.loveDataStore.data.map { prefs ->
+        ColorAccentPreset.fromKey(prefs[Keys.COLOR_ACCENT_PRESET])
+    }
+
+    val quietModeEnabledFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.QUIET_MODE_ENABLED] ?: false
+    }
+
     val soundMutedFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
         prefs[Keys.SOUND_MUTED] ?: false
+    }
+
+    val useSystemRingtoneFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.USE_SYSTEM_RINGTONE] ?: true
+    }
+
+    val vibrationEnabledFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.VIBRATION_ENABLED] ?: true
+    }
+
+    val notificationSoundsEnabledFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.NOTIFICATION_SOUNDS_ENABLED] ?: true
     }
 
     val notificationsEnabledFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
@@ -78,11 +120,57 @@ class LovePreferences(private val context: Context) {
         AppFontPreset.fromKey(prefs[Keys.FONT_PRESET])
     }
 
+    val specialDateLabelFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.SPECIAL_DATE_LABEL] ?: "Cumpleaños especial"
+    }
+
+    val specialDateMillisFlow: Flow<Long> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.SPECIAL_DATE_MILLIS] ?: 0L
+    }
+
+    val gentleStreakDaysFlow: Flow<Set<String>> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.GENTLE_STREAK_DAYS_CSV].orEmpty()
+            .split(",")
+            .map { it.trim() }
+            .filter { it.length == 10 }
+            .toSet()
+    }
+
+    fun hasSeenTutorialFlow(uid: String): Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        val cleanUid = uid.trim()
+        cleanUid.isNotBlank() && (prefs[Keys.TUTORIAL_SEEN_UIDS]?.contains(cleanUid) == true)
+    }
+
+    fun homeGuideDismissedFlow(uid: String): Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        val cleanUid = uid.trim()
+        cleanUid.isNotBlank() && (prefs[Keys.HOME_GUIDE_DISMISSED_UIDS]?.contains(cleanUid) == true)
+    }
+
+    suspend fun readAudioSnapshot(): NotificationAudioSnapshot {
+        val prefs = context.loveDataStore.data.first()
+        return NotificationAudioSnapshot(
+            notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
+            notificationSoundsEnabled = prefs[Keys.NOTIFICATION_SOUNDS_ENABLED] ?: true,
+            vibrationEnabled = prefs[Keys.VIBRATION_ENABLED] ?: true,
+            quietModeEnabled = prefs[Keys.QUIET_MODE_ENABLED] ?: false,
+            useSystemRingtone = prefs[Keys.USE_SYSTEM_RINGTONE] ?: true,
+            soundMuted = prefs[Keys.SOUND_MUTED] ?: false
+        )
+    }
+
     suspend fun setThemePreset(preset: AmorThemePreset) {
         context.loveDataStore.edit { prefs ->
             prefs[Keys.THEME_PRESET] = preset.key
             prefs[Keys.IS_DARK_MODE] = preset.isDark
         }
+    }
+
+    suspend fun setColorAccentPreset(accent: ColorAccentPreset) {
+        context.loveDataStore.edit { it[Keys.COLOR_ACCENT_PRESET] = accent.key }
+    }
+
+    suspend fun setQuietModeEnabled(enabled: Boolean) {
+        context.loveDataStore.edit { it[Keys.QUIET_MODE_ENABLED] = enabled }
     }
 
     suspend fun setDarkMode(enabled: Boolean) {
@@ -91,6 +179,18 @@ class LovePreferences(private val context: Context) {
 
     suspend fun setSoundMuted(muted: Boolean) {
         context.loveDataStore.edit { it[Keys.SOUND_MUTED] = muted }
+    }
+
+    suspend fun setUseSystemRingtone(enabled: Boolean) {
+        context.loveDataStore.edit { it[Keys.USE_SYSTEM_RINGTONE] = enabled }
+    }
+
+    suspend fun setVibrationEnabled(enabled: Boolean) {
+        context.loveDataStore.edit { it[Keys.VIBRATION_ENABLED] = enabled }
+    }
+
+    suspend fun setNotificationSoundsEnabled(enabled: Boolean) {
+        context.loveDataStore.edit { it[Keys.NOTIFICATION_SOUNDS_ENABLED] = enabled }
     }
 
     suspend fun setNotificationSettings(enabled: Boolean, hour: Int, minute: Int) {
@@ -123,5 +223,44 @@ class LovePreferences(private val context: Context) {
 
     suspend fun setFontPreset(preset: AppFontPreset) {
         context.loveDataStore.edit { it[Keys.FONT_PRESET] = preset.key }
+    }
+
+    suspend fun setSpecialDate(label: String, millis: Long) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.SPECIAL_DATE_LABEL] = label.trim().take(40).ifBlank { "Fecha especial" }
+            prefs[Keys.SPECIAL_DATE_MILLIS] = millis
+        }
+    }
+
+    suspend fun recordGentleStreakDay(dayKey: String) {
+        if (dayKey.length != 10) return
+        context.loveDataStore.edit { prefs ->
+            val current = prefs[Keys.GENTLE_STREAK_DAYS_CSV].orEmpty()
+                .split(",")
+                .map { it.trim() }
+                .filter { it.length == 10 }
+                .toMutableSet()
+            current.add(dayKey)
+            val trimmed = current.sorted().takeLast(90)
+            prefs[Keys.GENTLE_STREAK_DAYS_CSV] = trimmed.joinToString(",")
+        }
+    }
+
+    suspend fun markTutorialSeen(uid: String) {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank()) return
+        context.loveDataStore.edit { prefs ->
+            val updated = (prefs[Keys.TUTORIAL_SEEN_UIDS] ?: emptySet()) + cleanUid
+            prefs[Keys.TUTORIAL_SEEN_UIDS] = updated
+        }
+    }
+
+    suspend fun dismissHomeGuide(uid: String) {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank()) return
+        context.loveDataStore.edit { prefs ->
+            val updated = (prefs[Keys.HOME_GUIDE_DISMISSED_UIDS] ?: emptySet()) + cleanUid
+            prefs[Keys.HOME_GUIDE_DISMISSED_UIDS] = updated
+        }
     }
 }

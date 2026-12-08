@@ -220,17 +220,6 @@ class CupidoAiService {
         }
         val mapsToolConfig = ToolConfig(retrievalConfig = retrieval)
 
-        val primaryMapsModel = Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
-            tools = listOf(Tool.googleMaps()),
-            toolConfig = mapsToolConfig
-        )
-        val fallbackMapsModel = Firebase.ai.generativeModel(
-            modelName = "gemini-3.5-flash-lite",
-            tools = listOf(Tool.googleMaps()),
-            toolConfig = mapsToolConfig
-        )
-
         val locationHint = when {
             !cityLabel.isNullOrBlank() -> "cerca de $cityLabel"
             latitude != null && longitude != null -> "cerca de las coordenadas $latitude, $longitude"
@@ -241,15 +230,47 @@ class CupidoAiService {
             "Describe brevemente por qué son ideales para una cita en pareja o para disfrutar paisajes bonitos."
 
         val response = try {
+            val primaryMapsModel = Firebase.ai.generativeModel(
+                modelName = "gemini-4-hydrogen",
+                tools = listOf(Tool.googleMaps()),
+                toolConfig = mapsToolConfig
+            )
             withTimeout(PRIMARY_TIMEOUT_MS) { primaryMapsModel.generateContent(prompt) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            return buildLocalMapsFallback(categoryQuery, cityLabel)
+            try {
+                val fallbackMapsModel = Firebase.ai.generativeModel(
+                    modelName = "gemini-3.5-flash-lite",
+                    tools = listOf(Tool.googleMaps()),
+                    toolConfig = mapsToolConfig
+                )
+                withTimeout(FALLBACK_TIMEOUT_MS) { fallbackMapsModel.generateContent(prompt) }
+            } catch (e2: CancellationException) {
+                throw e2
+            } catch (e2: Exception) {
+                Log.w(TAG, "discoverNearbyCouplePlaces fallbackMapsModel failed: ${e2.message}")
+                return buildLocalMapsFallback(categoryQuery, cityLabel)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "discoverNearbyCouplePlaces falling back to curated catalog: ${e.message}")
-            return buildLocalMapsFallback(categoryQuery, cityLabel)
+            if (!isTransientAiFailure(e)) {
+                Log.w(TAG, "discoverNearbyCouplePlaces falling back to curated catalog: ${e.message}")
+                return buildLocalMapsFallback(categoryQuery, cityLabel)
+            }
+            try {
+                val fallbackMapsModel = Firebase.ai.generativeModel(
+                    modelName = "gemini-3.5-flash-lite",
+                    tools = listOf(Tool.googleMaps()),
+                    toolConfig = mapsToolConfig
+                )
+                withTimeout(FALLBACK_TIMEOUT_MS) { fallbackMapsModel.generateContent(prompt) }
+            } catch (e2: CancellationException) {
+                throw e2
+            } catch (e2: Exception) {
+                Log.w(TAG, "discoverNearbyCouplePlaces fallbackMapsModel failed: ${e2.message}")
+                return buildLocalMapsFallback(categoryQuery, cityLabel)
+            }
         }
 
         val chunks = response.candidates.firstOrNull()
@@ -308,9 +329,16 @@ class CupidoAiService {
             TRANSIENT_SERVER_ERROR_PHRASES.any { it in msg } ||
             "exceeded" in msg ||
             "billing" in msg
+        val isNetworkIssue = "unknownhost" in msg ||
+            "unable to resolve" in msg ||
+            "failed to connect" in msg ||
+            "network" in msg ||
+            "socket" in msg
         return when {
             error is TimeoutCancellationException || error is RequestTimeoutException ->
                 "Varka tardó un poquito más de lo normal. Intenta nuevamente ✨"
+            isNetworkIssue ->
+                "No hay conexión estable con Varka ahora mismo. Revisa tu internet e intenta de nuevo ✨"
             isQuotaOrRate ->
                 "Varka está recibiendo muchas peticiones ahora mismo. Respira hondo e intenta de nuevo en unos segundos ✨"
             "app check" in msg || "401" in msg || "403" in msg ->

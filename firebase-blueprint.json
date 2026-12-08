@@ -9,6 +9,7 @@
         "myLoveId": { "type": "string", "description": "Legacy/internal personal room ID." },
         "handle": { "type": "string", "description": "Display unique handle e.g. @Jefferson26." },
         "handleKey": { "type": "string", "description": "Normalized lowercase unique handle key for lookups." },
+        "username": { "type": "string", "description": "Canonical normalized @usuario without @ prefix (3-20 chars: a-z, 0-9, ., _)." },
         "coupleId": { "type": "string", "description": "Active couple room document ID." },
         "partnerLoveId": { "type": "string", "description": "Partner handle or ID if linked." },
         "partnerUid": { "type": "string", "description": "Linked partner Firebase Auth UID." },
@@ -23,6 +24,18 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },
       "required": ["userId", "myLoveId", "createdAt", "updatedAt"]
+    },
+    "UsernameIndex": {
+      "title": "UsernameIndex",
+      "description": "Unique @username reservation index mapping normalized username (a-z, 0-9, ., _; 3-20 chars) to uid and updatedAt.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "username": { "type": "string", "description": "Normalized username matching document ID." },
+        "displayName": { "type": "string", "description": "Optional public display name for search results." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of assignment." }
+      },
+      "required": ["uid", "updatedAt"]
     },
     "UserHandleIndex": {
       "title": "UserHandleIndex",
@@ -225,12 +238,114 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["coupleId", "authorUid", "memberUids", "title", "status", "createdAt", "updatedAt"]
+    },
+    "CoupleCall": {
+      "title": "CoupleCall",
+      "description": "Real-time voice/video call session and WebRTC SDP signaling document.",
+      "type": "object",
+      "properties": {
+        "coupleId": { "type": "string" },
+        "callerId": { "type": "string" },
+        "callerName": { "type": "string" },
+        "calleeId": { "type": "string" },
+        "calleeName": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "callType": { "type": "string", "enum": ["voice", "video"] },
+        "status": { "type": "string", "enum": ["IDLE", "RINGING", "CONNECTING", "CONNECTED", "ENDED", "DECLINED", "MISSED"] },
+        "offerSdp": { "type": "string" },
+        "answerSdp": { "type": "string" },
+        "endedByUid": { "type": "string" },
+        "endedReason": { "type": "string" },
+        "createdAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["coupleId", "callerId", "callerName", "calleeId", "calleeName", "memberUids", "callType", "status", "createdAtMillis", "createdAt", "updatedAt"]
+    },
+    "CallIceCandidate": {
+      "title": "CallIceCandidate",
+      "description": "WebRTC ICE candidate exchanged between caller and callee during a call session.",
+      "type": "object",
+      "properties": {
+        "coupleId": { "type": "string" },
+        "callId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "sdpMid": { "type": "string" },
+        "sdpMLineIndex": { "type": "integer" },
+        "sdpCandidate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["coupleId", "callId", "senderUid", "memberUids", "sdpMid", "sdpMLineIndex", "sdpCandidate", "createdAt", "updatedAt"]
+    },
+    "SleepRecord": {
+      "title": "SleepRecord",
+      "description": "Daily sleep hours record per couple member with bedtime, wake time, duration, quality level, and optional note.",
+      "type": "object",
+      "properties": {
+        "coupleId": { "type": "string" },
+        "userId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "dayKey": { "type": "string" },
+        "bedTimeMinutes": { "type": "integer" },
+        "wakeTimeMinutes": { "type": "integer" },
+        "durationMinutes": { "type": "integer" },
+        "qualityKey": { "type": "string", "enum": ["short", "light", "full"] },
+        "note": { "type": "string" },
+        "loggedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["coupleId", "userId", "authorName", "memberUids", "dayKey", "bedTimeMinutes", "wakeTimeMinutes", "durationMinutes", "qualityKey", "loggedAtMillis", "createdAt", "updatedAt"]
+    },
+    "FriendConnection": {
+      "title": "FriendConnection",
+      "description": "Lightweight friend connection in Friends Space supporting linked @handle friends and solo personal friend contacts.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "friendUid": { "type": "string" },
+        "friendHandle": { "type": "string" },
+        "friendName": { "type": "string" },
+        "emoji": { "type": "string" },
+        "lastNoteText": { "type": "string" },
+        "lastReactionEmoji": { "type": "string" },
+        "lastInteractionMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "memberUids", "friendName", "emoji", "lastInteractionMillis", "createdAt", "updatedAt"]
+    },
+    "FriendNote": {
+      "title": "FriendNote",
+      "description": "Quick short note, greeting, or friendly reaction inside a FriendConnection thread.",
+      "type": "object",
+      "properties": {
+        "connectionId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "noteType": { "type": "string", "enum": ["note", "greeting", "reaction"] },
+        "emoji": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["connectionId", "senderUid", "senderName", "memberUids", "noteType", "emoji", "text", "createdAtMillis", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user settings, @handle, FCM token, and couple profile."
+    },
+    "/usernames/{username}": {
+      "schema": { "$ref": "#/entities/UsernameIndex" },
+      "description": "Canonical unique @username index supporting dots and underscores (3-20 chars) for atomic username changes and searches."
     },
     "/userHandles/{handleKey}": {
       "schema": { "$ref": "#/entities/UserHandleIndex" },
@@ -271,6 +386,26 @@
     "/couples/{coupleId}/blindQuestions/{answerId}": {
       "schema": { "$ref": "#/entities/BlindQuestionAnswer" },
       "description": "Daily blind Q&A answers per partner."
+    },
+    "/couples/{coupleId}/calls/{callId}": {
+      "schema": { "$ref": "#/entities/CoupleCall" },
+      "description": "Active and recent call signaling documents with lifecycle states and WebRTC SDP."
+    },
+    "/couples/{coupleId}/calls/{callId}/iceCandidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/CallIceCandidate" },
+      "description": "WebRTC ICE candidate signaling documents for a call session."
+    },
+    "/couples/{coupleId}/sleepLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SleepRecord" },
+      "description": "Daily sleep hours logs per partner."
+    },
+    "/friendConnections/{connectionId}": {
+      "schema": { "$ref": "#/entities/FriendConnection" },
+      "description": "Lightweight Friends Space contacts and links."
+    },
+    "/friendConnections/{connectionId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/FriendNote" },
+      "description": "Quick friendly notes, greetings, and reactions."
     }
   }
 }

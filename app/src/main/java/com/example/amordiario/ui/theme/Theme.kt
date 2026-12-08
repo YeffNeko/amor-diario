@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.data.AppFontPreset
+import com.example.amordiario.data.ColorAccentPreset
 import com.example.amordiario.ui.components.LocalAmorThemePreset
 
 private val RoseLightColorScheme = lightColorScheme(
@@ -462,6 +463,154 @@ fun colorSchemeForPreset(preset: AmorThemePreset): ColorScheme = when (preset) {
     AmorThemePreset.LIQUID_GLASS -> LiquidGlassColorScheme
 }
 
+fun applyAccentAndQuietMode(
+    base: ColorScheme,
+    isDark: Boolean,
+    accent: ColorAccentPreset,
+    quietMode: Boolean
+): ColorScheme {
+    val withAccent = when (accent) {
+        ColorAccentPreset.THEME_DEFAULT -> base
+        ColorAccentPreset.WARM_ROSE -> if (isDark) {
+            base.copy(
+                primary = Color(0xFFFF7A9E),
+                onPrimary = Color(0xFF4E001A),
+                primaryContainer = Color(0xFF7A1236),
+                onPrimaryContainer = Color(0xFFFFD9E2),
+                secondary = Color(0xFFFFB0B8),
+                secondaryContainer = Color(0xFF6B242D),
+                onSecondaryContainer = Color(0xFFFFDCE0),
+                outline = Color(0xFFB37A86)
+            )
+        } else {
+            base.copy(
+                primary = Color(0xFFE11D48),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFFFE4EA),
+                onPrimaryContainer = Color(0xFF4C0519),
+                secondary = Color(0xFFBE4B65),
+                secondaryContainer = Color(0xFFFCEBF0),
+                onSecondaryContainer = Color(0xFF3E0A17),
+                outline = Color(0xFFD49BA8)
+            )
+        }
+        ColorAccentPreset.LAVENDER -> if (isDark) {
+            base.copy(
+                primary = Color(0xFFD0A8FF),
+                onPrimary = Color(0xFF320066),
+                primaryContainer = Color(0xFF4F2487),
+                onPrimaryContainer = Color(0xFFEFDBFF),
+                secondary = Color(0xFFF2B3DC),
+                secondaryContainer = Color(0xFF632B51),
+                onSecondaryContainer = Color(0xFFFFD8EE),
+                outline = Color(0xFF9C84BD)
+            )
+        } else {
+            base.copy(
+                primary = Color(0xFF7B43B8),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFEFDBFF),
+                onPrimaryContainer = Color(0xFF2A0054),
+                secondary = Color(0xFF8F497B),
+                secondaryContainer = Color(0xFFFFD8EE),
+                onSecondaryContainer = Color(0xFF39072E),
+                outline = Color(0xFFB199CC)
+            )
+        }
+        ColorAccentPreset.SERENE_BLUE -> if (isDark) {
+            base.copy(
+                primary = Color(0xFF7DD3FC),
+                onPrimary = Color(0xFF002B42),
+                primaryContainer = Color(0xFF0A4D73),
+                onPrimaryContainer = Color(0xFFD6F1FF),
+                secondary = Color(0xFF93C5FD),
+                secondaryContainer = Color(0xFF1D3E6E),
+                onSecondaryContainer = Color(0xFFDBEAFE),
+                outline = Color(0xFF6A94B8)
+            )
+        } else {
+            base.copy(
+                primary = Color(0xFF0284C7),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFD6F1FF),
+                onPrimaryContainer = Color(0xFF06253E),
+                secondary = Color(0xFF3B6FD4),
+                secondaryContainer = Color(0xFFDFE9FF),
+                onSecondaryContainer = Color(0xFF0A2151),
+                outline = Color(0xFF8AB5D4)
+            )
+        }
+        ColorAccentPreset.SUNSET -> if (isDark) {
+            base.copy(
+                primary = Color(0xFFFFAD87),
+                onPrimary = Color(0xFF4F1800),
+                primaryContainer = Color(0xFF782C0B),
+                onPrimaryContainer = Color(0xFFFFDAD2),
+                secondary = Color(0xFFFFCE78),
+                secondaryContainer = Color(0xFF5E4108),
+                onSecondaryContainer = Color(0xFFFFE8BE),
+                outline = Color(0xFFB38672)
+            )
+        } else {
+            base.copy(
+                primary = Color(0xFFC84B31),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFFFDAD2),
+                onPrimaryContainer = Color(0xFF3D0900),
+                secondary = Color(0xFF9B4B6B),
+                secondaryContainer = Color(0xFFFFD9E6),
+                onSecondaryContainer = Color(0xFF3E0922),
+                outline = Color(0xFFCCA399)
+            )
+        }
+        ColorAccentPreset.NIGHT_TRANQUIL -> darkColorScheme(
+            primary = Color(0xFF8FA8FF),
+            onPrimary = Color(0xFF0F1D4A),
+            primaryContainer = Color(0xFF233261),
+            onPrimaryContainer = Color(0xFFDDE5FF),
+            secondary = Color(0xFF85C7C0),
+            onSecondary = Color(0xFF062D2A),
+            secondaryContainer = Color(0xFF1A423F),
+            onSecondaryContainer = Color(0xFFC8F0EC),
+            tertiary = Color(0xFFD4B5FF),
+            onTertiary = Color(0xFF2B144A),
+            tertiaryContainer = Color(0xFF402863),
+            onTertiaryContainer = Color(0xFFEFDBFF),
+            background = Color(0xFF0E131F),
+            onBackground = Color(0xFFE6EAF5),
+            surface = Color(0xFF151C2C),
+            onSurface = Color(0xFFE6EAF5),
+            surfaceVariant = Color(0xFF20293D),
+            onSurfaceVariant = Color(0xFFB0BACF),
+            outline = Color(0xFF5D6B8A)
+        )
+    }
+
+    if (!quietMode) return withAccent
+    val quietIsDark = isDark || accent == ColorAccentPreset.NIGHT_TRANQUIL
+    return if (quietIsDark) {
+        withAccent.copy(
+            background = Color(0xFF0F141E),
+            surface = Color(0xFF171E2B),
+            surfaceVariant = Color(0xFF212A3A),
+            onBackground = Color(0xFFE4E9F2),
+            onSurface = Color(0xFFE4E9F2),
+            onSurfaceVariant = Color(0xFFAAB4C7),
+            outline = Color(0xFF56637A)
+        )
+    } else {
+        withAccent.copy(
+            background = Color(0xFFF3F4F7),
+            surface = Color(0xFFF8F9FB),
+            surfaceVariant = Color(0xFFE7E9F0),
+            onBackground = Color(0xFF1E2430),
+            onSurface = Color(0xFF1E2430),
+            onSurfaceVariant = Color(0xFF515A6B),
+            outline = Color(0xFF9CA5B8)
+        )
+    }
+}
+
 val AmorDiarioShapes = Shapes(
     small = RoundedCornerShape(14.dp),
     medium = RoundedCornerShape(20.dp),
@@ -497,6 +646,8 @@ fun shapesForPreset(preset: AmorThemePreset): Shapes = when (preset) {
 fun AmorDiarioTheme(
     themePreset: AmorThemePreset = AmorThemePreset.ROSE_CLASSIC,
     fontPreset: AppFontPreset = AppFontPreset.THEME_DEFAULT,
+    colorAccent: ColorAccentPreset = ColorAccentPreset.THEME_DEFAULT,
+    quietMode: Boolean = false,
     darkTheme: Boolean = themePreset.isDark,
     content: @Composable () -> Unit
 ) {
@@ -505,9 +656,16 @@ fun AmorDiarioTheme(
     } else {
         themePreset
     }
+    val baseScheme = colorSchemeForPreset(activePreset)
+    val effectiveScheme = applyAccentAndQuietMode(
+        base = baseScheme,
+        isDark = activePreset.isDark,
+        accent = colorAccent,
+        quietMode = quietMode
+    )
     CompositionLocalProvider(LocalAmorThemePreset provides activePreset) {
         MaterialTheme(
-            colorScheme = colorSchemeForPreset(activePreset),
+            colorScheme = effectiveScheme,
             typography = typographyFor(activePreset, fontPreset),
             shapes = shapesForPreset(activePreset),
             content = content

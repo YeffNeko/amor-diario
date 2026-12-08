@@ -302,7 +302,7 @@ fun FriendRequestDialog(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        label = { Text("Ej. @Jefferson26") },
+                        label = { Text("Ej. @ejemplo.26") },
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier

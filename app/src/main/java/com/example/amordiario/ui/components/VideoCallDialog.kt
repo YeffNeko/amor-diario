@@ -45,22 +45,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 
-fun buildCoupleVideoRoomUrl(coupleId: String): String {
-    val cleanId = coupleId.replace(Regex("[^A-Za-z0-9]"), "").ifBlank { "SalaCoreLink" }
-    return "https://meet.jit.si/CoreLinkSala$cleanId"
-}
-
 @Composable
 fun VideoCallDialog(
-    coupleId: String,
-    myName: String,
     partnerName: String,
-    onStartInAppVideoCall: (roomUrl: String) -> Unit,
-    onStartInAppVoiceCall: (roomUrl: String) -> Unit,
+    onStartInAppVideoCall: () -> Unit,
+    onStartInAppVoiceCall: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val roomUrl = remember(coupleId) { buildCoupleVideoRoomUrl(coupleId) }
     var phoneInput by remember { mutableStateOf("") }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -87,11 +79,11 @@ fun VideoCallDialog(
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primaryContainer)
                         ) {
-                            Icon(Icons.Default.Videocam, contentDescription = "Llamadas en la App", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Default.Videocam, contentDescription = "Llamadas en CoreLink", tint = MaterialTheme.colorScheme.primary)
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
-                            Text("Llamadas en la App 📹", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text("Llamadas CoreLink", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text("Directo con $partnerName", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -112,18 +104,18 @@ fun VideoCallDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Sala Privada Dentro de CoreLink 🎙️",
+                            text = "Llamada Privada en Tiempo Real",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Se abrirá la llamada aquí mismo dentro de la app y le llegará la invitación automática a $partnerName para contestar.",
+                            text = "Sonará al instante en el teléfono de $partnerName sin salir de CoreLink.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Button(
                             onClick = {
-                                onStartInAppVideoCall(roomUrl)
+                                onStartInAppVideoCall()
                                 onDismiss()
                             },
                             shape = RoundedCornerShape(14.dp),
@@ -134,11 +126,11 @@ fun VideoCallDialog(
                         ) {
                             Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Videollamada en la App 📹", fontWeight = FontWeight.SemiBold)
+                            Text("Videollamada", fontWeight = FontWeight.SemiBold)
                         }
                         OutlinedButton(
                             onClick = {
-                                onStartInAppVoiceCall(roomUrl)
+                                onStartInAppVoiceCall()
                                 onDismiss()
                             },
                             shape = RoundedCornerShape(14.dp),
@@ -149,7 +141,7 @@ fun VideoCallDialog(
                         ) {
                             Icon(Icons.Default.PhoneInTalk, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Llamada de Voz en la App 📞", fontWeight = FontWeight.SemiBold)
+                            Text("Llamada de Voz", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -157,36 +149,25 @@ fun VideoCallDialog(
                 HorizontalDivider()
 
                 Text(
-                    text = "Opciones externas rápidas:",
+                    text = "Teléfono del sistema (opcional):",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                OutlinedTextField(
-                    value = phoneInput,
-                    onValueChange = { phoneInput = it },
-                    label = { Text("Número telefónico (opcional)") },
-                    placeholder = { Text("+52 55 1234 5678") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            val gMeet = Intent(Intent.ACTION_VIEW, Uri.parse("https://meet.google.com/new"))
-                            context.startActivity(gMeet)
-                            onDismiss()
-                        },
+                    OutlinedTextField(
+                        value = phoneInput,
+                        onValueChange = { phoneInput = it },
+                        label = { Text("Número") },
+                        placeholder = { Text("+52 55 1234 5678") },
+                        singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Google Meet")
-                    }
+                    )
                     OutlinedButton(
                         onClick = {
                             val dial = Intent(Intent.ACTION_DIAL).apply {
@@ -198,9 +179,9 @@ fun VideoCallDialog(
                             onDismiss()
                         },
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.heightIn(min = 52.dp)
                     ) {
-                        Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Call, contentDescription = "Marcar", modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Marcar")
                     }

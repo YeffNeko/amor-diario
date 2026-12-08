@@ -159,7 +159,7 @@ fun CoupleChatScreen(
     onOpenCupidoAi: () -> Unit,
     onOpenNoteItStudio: () -> Unit,
     onOpenVideoCall: () -> Unit,
-    onJoinInAppCall: (roomUrl: String, audioOnly: Boolean) -> Unit,
+    onStartCall: (audioOnly: Boolean) -> Unit,
     bondMode: BondMode = BondMode.COUPLE,
     isWideLayout: Boolean = false,
     isLandscape: Boolean = false,
@@ -648,8 +648,8 @@ fun CoupleChatScreen(
                         onPinWidget = {
                             msg.imageBase64?.let { b64 -> onPinNoteItWidget(b64) }
                         },
-                        onJoinVideoCall = { url -> onJoinInAppCall(url, false) },
-                        onJoinVoiceCall = { url -> onJoinInAppCall(url, true) }
+                        onJoinVideoCall = { onStartCall(false) },
+                        onJoinVoiceCall = { onStartCall(true) }
                     )
                 }
             }
@@ -1120,8 +1120,8 @@ private fun ChatMessageBubble(
     onSaveToJar: () -> Unit,
     onSaveNoteItToGallery: () -> Unit,
     onPinWidget: () -> Unit,
-    onJoinVideoCall: (String) -> Unit,
-    onJoinVoiceCall: (String) -> Unit
+    onJoinVideoCall: () -> Unit,
+    onJoinVoiceCall: () -> Unit
 ) {
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val timeText = msg.createdAt?.toDate()?.let { timeFormatter.format(it) } ?: "Ahora"
@@ -1385,9 +1385,8 @@ private fun ChatMessageBubble(
                             }
                         }
                     } else if (isVideoCall) {
-                        val url = msg.mediaUrl.orEmpty()
                         Text(
-                            text = "📹 Videollamada en la App",
+                            text = "📹 Videollamada en CoreLink",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.tertiary
@@ -1397,7 +1396,7 @@ private fun ChatMessageBubble(
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Button(
-                            onClick = { onJoinVideoCall(url) },
+                            onClick = onJoinVideoCall,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1405,12 +1404,11 @@ private fun ChatMessageBubble(
                         ) {
                             Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Contestar Videollamada 📹")
+                            Text("Iniciar Videollamada 📹")
                         }
                     } else if (isVoiceCall) {
-                        val url = msg.mediaUrl.orEmpty()
                         Text(
-                            text = "📞 Llamada de Voz en la App",
+                            text = "📞 Llamada de Voz en CoreLink",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.tertiary
@@ -1420,7 +1418,7 @@ private fun ChatMessageBubble(
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Button(
-                            onClick = { onJoinVoiceCall(url) },
+                            onClick = onJoinVoiceCall,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1428,7 +1426,7 @@ private fun ChatMessageBubble(
                         ) {
                             Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Contestar Llamada 📞")
+                            Text("Iniciar Llamada 📞")
                         }
                     } else if (isVoice) {
                         Row(

@@ -11,12 +11,14 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,19 +55,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.amordiario.data.CoupleRoomDoc
+import com.example.amordiario.data.PetGestureType
 import com.example.amordiario.data.PetLifecycleHelper
 import com.example.amordiario.data.PetOutfit
+import com.example.amordiario.data.PetReactionHelper
 import com.example.amordiario.data.PetSpecies
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -85,6 +95,9 @@ fun CouplePetCard(
         resetLifecycle: Boolean,
         feedbackMessage: String?
     ) -> Unit,
+    hasUnreadNoteOrMessage: Boolean = false,
+    partnerMoodEmoji: String? = null,
+    onPetGesture: (PetGestureType, String) -> Unit = { _, _ -> },
     onPurchaseOrEquipOutfit: (PetOutfit) -> Unit = { fit ->
         val safeRoom = coupleRoom ?: CoupleRoomDoc()
         onUpdatePet(
@@ -109,18 +122,26 @@ fun CouplePetCard(
     val species = computed.species
     val outfit = computed.outfit
     val petName = computed.petName
+    val scope = rememberCoroutineScope()
 
     var showCustomize by remember { mutableStateOf(false) }
     var dialogTab by remember { mutableIntStateOf(0) } // 0 = Tienda de Ropa, 1 = Animalitos y Nombre
     var bounceTrigger by remember { mutableStateOf(false) }
-    var speechLine by remember(species.key, computed.status) {
+    var doubleTapHop by remember { mutableStateOf(false) }
+    var cuddleSquish by remember { mutableStateOf(false) }
+    var lastGesture by remember { mutableStateOf<PetGestureType?>(null) }
+    var speechLine by remember(species.key, computed.status, hasUnreadNoteOrMessage, partnerMoodEmoji) {
         mutableStateOf(
-            when (computed.status) {
-                "deceased" -> "Siempre vivirá en los recuerdos de su amor 🕊️"
-                "runaway" -> "Salió a buscar comida... ¡llámalo pronto!"
-                "hungry" -> "¡Mi pancita suena! Necesito un snack pronto 🍓"
-                else -> species.soundLine
-            }
+            PetReactionHelper.buildContextualBubble(
+                species = species,
+                petName = petName,
+                status = computed.status,
+                happiness = computed.effectiveHappiness,
+                hunger = computed.effectiveHunger,
+                gesture = null,
+                hasUnreadNoteOrMessage = hasUnreadNoteOrMessage,
+                partnerMoodEmoji = partnerMoodEmoji
+            )
         )
     }
 
@@ -135,10 +156,27 @@ fun CouplePetCard(
         label = "pet_bob"
     )
     val scaleAnim by animateFloatAsState(
-        targetValue = if (bounceTrigger) 1.16f else 1f,
+        targetValue = when {
+            doubleTapHop -> 1.24f
+            bounceTrigger -> 1.15f
+            cuddleSquish -> 0.92f
+            else -> 1f
+        },
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        finishedListener = { bounceTrigger = false },
+        finishedListener = {
+            bounceTrigger = false
+            doubleTapHop = false
+        },
         label = "pet_tap_scale"
+    )
+    val tiltAnim by animateFloatAsState(
+        targetValue = when {
+            doubleTapHop -> 9f
+            cuddleSquish -> -7f
+            else -> 0f
+        },
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "pet_gesture_tilt"
     )
 
     val containerColor = when (computed.status) {
@@ -148,7 +186,9 @@ fun CouplePetCard(
     }
 
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp)),
         shape = RoundedCornerShape(24.dp),
         colors = amorCardColors(containerColor),
         border = amorCardBorder()
@@ -163,14 +203,63 @@ fun CouplePetCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .weight(1f)
-                        .clickable(enabled = computed.status == "active" || computed.status == "hungry") {
-                            bounceTrigger = true
-                            speechLine = species.soundLine
-                            onUpdatePet(
-                                species.key, petName, outfit.key,
-                                5L, 0L, 0L, false, 2L, null, false,
-                                "$petName dice: ${species.soundLine}"
-                            )
+                        .pointerInput(computed.status, species.key, petName, hasUnreadNoteOrMessage, partnerMoodEmoji) {
+                            if (computed.status == "active" || computed.status == "hungry") {
+                                detectTapGestures(
+                                    onTap = {
+                                        bounceTrigger = true
+                                        lastGesture = PetGestureType.TAP
+                                        val line = PetReactionHelper.buildContextualBubble(
+                                            species = species,
+                                            petName = petName,
+                                            status = computed.status,
+                                            happiness = computed.effectiveHappiness,
+                                            hunger = computed.effectiveHunger,
+                                            gesture = PetGestureType.TAP,
+                                            hasUnreadNoteOrMessage = hasUnreadNoteOrMessage,
+                                            partnerMoodEmoji = partnerMoodEmoji
+                                        )
+                                        speechLine = line
+                                        onPetGesture(PetGestureType.TAP, line)
+                                    },
+                                    onDoubleTap = {
+                                        doubleTapHop = true
+                                        lastGesture = PetGestureType.DOUBLE_TAP
+                                        val line = PetReactionHelper.buildContextualBubble(
+                                            species = species,
+                                            petName = petName,
+                                            status = computed.status,
+                                            happiness = computed.effectiveHappiness,
+                                            hunger = computed.effectiveHunger,
+                                            gesture = PetGestureType.DOUBLE_TAP,
+                                            hasUnreadNoteOrMessage = hasUnreadNoteOrMessage,
+                                            partnerMoodEmoji = partnerMoodEmoji
+                                        )
+                                        speechLine = line
+                                        onPetGesture(PetGestureType.DOUBLE_TAP, line)
+                                    },
+                                    onLongPress = {
+                                        cuddleSquish = true
+                                        lastGesture = PetGestureType.LONG_PRESS
+                                        val line = PetReactionHelper.buildContextualBubble(
+                                            species = species,
+                                            petName = petName,
+                                            status = computed.status,
+                                            happiness = computed.effectiveHappiness,
+                                            hunger = computed.effectiveHunger,
+                                            gesture = PetGestureType.LONG_PRESS,
+                                            hasUnreadNoteOrMessage = hasUnreadNoteOrMessage,
+                                            partnerMoodEmoji = partnerMoodEmoji
+                                        )
+                                        speechLine = line
+                                        onPetGesture(PetGestureType.LONG_PRESS, line)
+                                        scope.launch {
+                                            delay(950L)
+                                            cuddleSquish = false
+                                        }
+                                    }
+                                )
+                            }
                         }
                         .testTag("pet_avatar_tap")
                 ) {
@@ -179,6 +268,7 @@ fun CouplePetCard(
                         modifier = Modifier
                             .offset(y = if (computed.status == "deceased") 0.dp else idleBob.dp)
                             .scale(scaleAnim)
+                            .rotate(tiltAnim)
                             .padding(end = 10.dp)
                     ) {
                         CustomPetCanvas(
@@ -238,18 +328,34 @@ fun CouplePetCard(
             }
 
             AnimatedVisibility(visible = speechLine.isNotBlank()) {
+                val reactionPrefix = when (lastGesture) {
+                    PetGestureType.DOUBLE_TAP -> "💖 "
+                    PetGestureType.LONG_PRESS -> "🫂 "
+                    else -> "💬 "
+                }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "💬 \"$speechLine\"",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "$reactionPrefix\"$speechLine\"",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium
+                        )
+                        if (computed.status == "active" || computed.status == "hungry") {
+                            Text(
+                                text = "Toca · Doble toque · Mantén presionado para mimos 🐾",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
 
@@ -430,6 +536,7 @@ fun CouplePetCard(
                                 showCustomize = true
                             },
                             shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
@@ -437,7 +544,12 @@ fun CouplePetCard(
                         ) {
                             Icon(Icons.Default.ShoppingBag, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Tienda de Ropa (${computed.unlockedOutfits.size}/${PetOutfit.entries.size})")
+                            Text(
+                                text = "Tienda (${computed.unlockedOutfits.size}/${PetOutfit.entries.size})",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         OutlinedButton(
                             onClick = {
@@ -445,11 +557,17 @@ fun CouplePetCard(
                                 showCustomize = true
                             },
                             shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("pet_wardrobe_button")
                         ) {
-                            Text("Mascotas 🐾")
+                            Text(
+                                text = "Mascotas 🐾",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }

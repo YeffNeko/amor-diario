@@ -3,6 +3,10 @@ package com.example.amordiario.data
 import android.content.Context
 import android.util.Log
 import com.example.amordiario.R
+import com.example.amordiario.call.CallIceCandidateDoc
+import com.example.amordiario.call.CallStatus
+import com.example.amordiario.call.CallType
+import com.example.amordiario.call.CoupleCallDoc
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
@@ -134,20 +138,31 @@ class LoveRepository(
                     null
                 }
 
-                // Ensure user has a unique @Handle registered in userHandles/{handleKey}
-                val (handleDisplay, handleKey) = ensureUserHandleRegistered(
+                // Ensure user has a unique @username (usernames/{username}) and legacy userHandles/{handleKey}
+                val resolvedIdentity = ensureUserIdentityRegistered(
                     uid = uid,
+                    preferredUsername = existing?.username?.takeIf { it.isNotBlank() } ?: existing?.handle,
                     preferredHandle = existing?.handle,
                     displayName = existing?.boyfriendName?.takeIf { it.isNotBlank() && it != "Tú" } ?: displayName
                 )
+                val resolvedUsername = resolvedIdentity.username
+                val handleDisplay = resolvedIdentity.handleDisplay
+                val handleKey = resolvedIdentity.handleKey
 
                 var activeProfile = existing
                 val needsNameSync = activeProfile != null &&
                     (activeProfile.boyfriendName.isBlank() || activeProfile.boyfriendName == "Tú") &&
                     displayName != "Tú"
-                if (activeProfile != null && (activeProfile.handle != handleDisplay || activeProfile.handleKey != handleKey || needsNameSync)) {
+                if (activeProfile != null && (
+                        activeProfile.username != resolvedUsername ||
+                        activeProfile.handle != handleDisplay ||
+                        activeProfile.handleKey != handleKey ||
+                        needsNameSync
+                    )
+                ) {
                     val resolvedBoyfriendName = if (needsNameSync) displayName else activeProfile.boyfriendName
                     val handleUpdates = mapOf(
+                        "username" to resolvedUsername,
                         "handle" to handleDisplay,
                         "handleKey" to handleKey,
                         "boyfriendName" to resolvedBoyfriendName,
@@ -168,6 +183,7 @@ class LoveRepository(
                         }
                     }
                     activeProfile = activeProfile.copy(
+                        username = resolvedUsername,
                         handle = handleDisplay,
                         handleKey = handleKey,
                         boyfriendName = resolvedBoyfriendName
@@ -185,6 +201,7 @@ class LoveRepository(
                     if (refreshedSnap != null) {
                         return@withContext Result.success(
                             refreshedSnap.copy(
+                                username = refreshedSnap.username.ifBlank { resolvedUsername },
                                 handle = refreshedSnap.handle.ifBlank { handleDisplay },
                                 handleKey = refreshedSnap.handleKey.ifBlank { handleKey }
                             )
@@ -201,6 +218,7 @@ class LoveRepository(
                     if (roomAccessible) {
                         return@withContext Result.success(
                             activeProfile.copy(
+                                username = activeProfile.username.ifBlank { resolvedUsername },
                                 handle = activeProfile.handle.ifBlank { handleDisplay },
                                 handleKey = activeProfile.handleKey.ifBlank { handleKey }
                             )
@@ -223,6 +241,7 @@ class LoveRepository(
                     userRef.update(
                         mapOf(
                             "myLoveId" to validRoomId,
+                            "username" to resolvedUsername,
                             "handle" to handleDisplay,
                             "handleKey" to handleKey,
                             "coupleId" to validRoomId,
@@ -240,7 +259,7 @@ class LoveRepository(
                         userRef.delete().await()
                         currentOp = OperationType.CREATE
                         val nowMs = System.currentTimeMillis()
-                        userRef.set(buildFreshUserPayload(uid, validRoomId, handleDisplay, handleKey, displayName, nowMs)).await()
+                        userRef.set(buildFreshUserPayload(uid, validRoomId, resolvedUsername, handleDisplay, handleKey, displayName, nowMs)).await()
                     } else {
                         throw updateErr
                     }
@@ -252,6 +271,7 @@ class LoveRepository(
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                 )?.let {
                     it.copy(
+                        username = it.username.ifBlank { resolvedUsername },
                         handle = it.handle.ifBlank { handleDisplay },
                         handleKey = it.handleKey.ifBlank { handleKey }
                     )
@@ -259,6 +279,7 @@ class LoveRepository(
                     id = uid,
                     userId = uid,
                     myLoveId = validRoomId,
+                    username = resolvedUsername,
                     handle = handleDisplay,
                     handleKey = handleKey,
                     coupleId = validRoomId,
@@ -267,12 +288,16 @@ class LoveRepository(
                 return@withContext Result.success(refreshed)
             }
 
-            // Brand-new user registration: claim unique @Handle, provision personal room, then save users/{uid}
-            val (handleDisplay, handleKey) = ensureUserHandleRegistered(
+            // Brand-new user registration: claim unique @username, provision personal room, then save users/{uid}
+            val registeredIdentity = ensureUserIdentityRegistered(
                 uid = uid,
+                preferredUsername = null,
                 preferredHandle = null,
                 displayName = displayName
             )
+            val resolvedUsername = registeredIdentity.username
+            val handleDisplay = registeredIdentity.handleDisplay
+            val handleKey = registeredIdentity.handleKey
 
             val (validRoomId, _, _) = provisionFreePersonalRoom(
                 uid = uid,
@@ -283,7 +308,7 @@ class LoveRepository(
             path = userRef.path
             currentOp = OperationType.CREATE
             val nowMs = System.currentTimeMillis()
-            userRef.set(buildFreshUserPayload(uid, validRoomId, handleDisplay, handleKey, displayName, nowMs)).await()
+            userRef.set(buildFreshUserPayload(uid, validRoomId, resolvedUsername, handleDisplay, handleKey, displayName, nowMs)).await()
 
             currentOp = OperationType.GET
             val fresh = userRef.get().await().toObject(
@@ -291,6 +316,7 @@ class LoveRepository(
                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
             )?.let {
                 it.copy(
+                    username = it.username.ifBlank { resolvedUsername },
                     handle = it.handle.ifBlank { handleDisplay },
                     handleKey = it.handleKey.ifBlank { handleKey }
                 )
@@ -298,6 +324,7 @@ class LoveRepository(
                 id = uid,
                 userId = uid,
                 myLoveId = validRoomId,
+                username = resolvedUsername,
                 handle = handleDisplay,
                 handleKey = handleKey,
                 coupleId = validRoomId,
@@ -313,9 +340,16 @@ class LoveRepository(
         }
     }
 
+    private data class RegisteredUserIdentity(
+        val username: String,
+        val handleDisplay: String,
+        val handleKey: String
+    )
+
     private fun buildFreshUserPayload(
         uid: String,
         roomId: String,
+        username: String,
         handleDisplay: String,
         handleKey: String,
         displayName: String,
@@ -323,6 +357,7 @@ class LoveRepository(
     ): Map<String, Any> = mapOf(
         "userId" to uid,
         "myLoveId" to roomId,
+        "username" to username,
         "handle" to handleDisplay,
         "handleKey" to handleKey,
         "coupleId" to roomId,
@@ -335,55 +370,60 @@ class LoveRepository(
         "updatedAt" to FieldValue.serverTimestamp()
     )
 
-    private suspend fun ensureUserHandleRegistered(
+    private suspend fun ensureUserIdentityRegistered(
         uid: String,
+        preferredUsername: String?,
         preferredHandle: String?,
         displayName: String
-    ): Pair<String, String> {
-        val formattedPreferred = preferredHandle?.takeIf { it.isNotBlank() }?.let { HandleHelper.formatHandleDisplay(it) }
-        val preferredKey = formattedPreferred?.let { HandleHelper.normalizeHandleKey(it) }?.takeIf { it.length >= 3 }
-        val candidates = buildList {
-            if (formattedPreferred != null) add(formattedPreferred)
-            add(HandleHelper.buildDefaultHandleCandidate(displayName, uid, 0))
-            add(HandleHelper.buildDefaultHandleCandidate(displayName, uid, 1))
-            add(HandleHelper.buildDefaultHandleCandidate(displayName, uid, 2))
-            val fallbackSuffix = UUID.randomUUID().toString().replace("-", "").take(4)
-            add("@Amor$fallbackSuffix")
-        }.distinct()
+    ): RegisteredUserIdentity {
+        val cleanDisplayName = displayName.ifBlank { "Tú" }.take(60)
+        val normalizedPreferred = preferredUsername?.let { UsernameHelper.sanitizeFallback(it) }
+            ?.takeIf { UsernameHelper.isValidFormat(it) }
 
-        for (candidate in candidates) {
-            val key = HandleHelper.normalizeHandleKey(candidate)
-            if (key.length < 3) continue
-            val ref = db.collection("userHandles").document(key)
+        val usernameCandidates = buildList {
+            if (normalizedPreferred != null) add(normalizedPreferred)
+            add(UsernameHelper.sanitizeFallback(HandleHelper.buildDefaultHandleCandidate(displayName, uid, 0)))
+            add(UsernameHelper.sanitizeFallback(HandleHelper.buildDefaultHandleCandidate(displayName, uid, 1)))
+            add(UsernameHelper.sanitizeFallback(HandleHelper.buildDefaultHandleCandidate(displayName, uid, 2)))
+            val fallbackSuffix = UUID.randomUUID().toString().replace("-", "").take(6).lowercase()
+            add("amor$fallbackSuffix")
+        }.filter { UsernameHelper.isValidFormat(it) }.distinct()
+
+        var claimedUsername = normalizedPreferred
+            ?: usernameCandidates.firstOrNull()
+            ?: "amor${uid.take(6).lowercase()}"
+
+        for (candidate in usernameCandidates) {
+            val unameRef = db.collection("usernames").document(candidate)
             val snap = try {
-                ref.get().await()
+                unameRef.get().await()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (formattedPreferred != null && preferredKey != null && key == preferredKey) {
-                    return formattedPreferred to preferredKey
+                if (normalizedPreferred != null && candidate == normalizedPreferred) {
+                    claimedUsername = candidate
+                    break
                 }
                 continue
             }
             if (snap.exists()) {
-                val ownerUid = snap.getString("ownerUid")
+                val ownerUid = snap.getString("uid")
                 if (ownerUid == uid) {
-                    val existingDisplay = snap.getString("handle")?.ifBlank { candidate } ?: candidate
-                    return existingDisplay to key
+                    claimedUsername = candidate
+                    break
                 }
             } else {
                 try {
-                    ref.set(
+                    unameRef.set(
                         mapOf(
-                            "ownerUid" to uid,
-                            "handle" to candidate,
-                            "handleKey" to key,
-                            "displayName" to displayName.ifBlank { "Tú" }.take(60),
-                            "createdAt" to FieldValue.serverTimestamp(),
+                            "uid" to uid,
+                            "username" to candidate,
+                            "displayName" to cleanDisplayName,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     ).await()
-                    return candidate to key
+                    claimedUsername = candidate
+                    break
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: FirebaseFirestoreException) {
@@ -392,11 +432,35 @@ class LoveRepository(
                 }
             }
         }
-        if (formattedPreferred != null && preferredKey != null) {
-            return formattedPreferred to preferredKey
+
+        val handleDisplay = "@$claimedUsername"
+        val legacyKeyCandidate = HandleHelper.normalizeHandleKey(claimedUsername).takeIf { it.length >= 3 }
+        if (legacyKeyCandidate != null) {
+            runCatching {
+                val legacyRef = db.collection("userHandles").document(legacyKeyCandidate)
+                val legacySnap = legacyRef.get().await()
+                if (!legacySnap.exists()) {
+                    legacyRef.set(
+                        mapOf(
+                            "ownerUid" to uid,
+                            "handle" to handleDisplay,
+                            "handleKey" to legacyKeyCandidate,
+                            "displayName" to cleanDisplayName,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
         }
-        val fallbackHandle = HandleHelper.buildDefaultHandleCandidate(displayName, uid, 0)
-        return fallbackHandle to HandleHelper.normalizeHandleKey(fallbackHandle)
+        val effectiveLegacyKey = legacyKeyCandidate
+            ?: HandleHelper.normalizeHandleKey(preferredHandle ?: "amor${uid.take(6).lowercase()}")
+
+        return RegisteredUserIdentity(
+            username = claimedUsername,
+            handleDisplay = handleDisplay,
+            handleKey = effectiveLegacyKey
+        )
     }
 
     private suspend fun findFirstAcceptedOutgoingRequest(uid: String): FriendshipRequestDoc? {
@@ -572,21 +636,208 @@ class LoveRepository(
         }
     }
 
-    suspend fun searchUserByHandle(rawHandle: String): Result<UserHandleDoc?> {
-        val key = HandleHelper.normalizeHandleKey(rawHandle)
-        if (key.length < 3) {
-            return Result.failure(IllegalArgumentException("Escribe al menos 3 caracteres del ID (ej. @Jefferson26)."))
+    suspend fun checkUsernameAvailability(rawInput: String): Result<UsernameAvailabilityState> =
+        withContext(Dispatchers.IO) {
+            val validationError = UsernameHelper.validationError(rawInput)
+            if (validationError != null) {
+                return@withContext Result.success(UsernameAvailabilityState.Invalid(validationError))
+            }
+            val normalized = UsernameHelper.normalize(rawInput)
+            val path = "usernames/$normalized"
+            return@withContext try {
+                val uid = requireUserId()
+                val snap = db.collection("usernames").document(normalized).get().await()
+                val state = when {
+                    !snap.exists() -> UsernameAvailabilityState.Available(normalized)
+                    snap.getString("uid") == uid -> UsernameAvailabilityState.SameAsCurrent(normalized)
+                    else -> UsernameAvailabilityState.Taken(normalized)
+                }
+                Result.success(state)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                handleFirestoreError(e, OperationType.GET, path)
+                Result.success(
+                    UsernameAvailabilityState.Error(
+                        formatFirestoreErrorForUser(e, "Sin conexión para comprobar disponibilidad.")
+                    )
+                )
+            }
         }
-        val path = "userHandles/$key"
+
+    suspend fun changeUsernameAtomically(
+        rawInput: String,
+        fallbackDisplayName: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val validationError = UsernameHelper.validationError(rawInput)
+        if (validationError != null) {
+            return@withContext Result.failure(IllegalArgumentException(validationError))
+        }
+        val newUsername = UsernameHelper.normalize(rawInput)
+        val newHandleDisplay = "@$newUsername"
+        val newLegacyKey = HandleHelper.normalizeHandleKey(newUsername).takeIf { it.length >= 3 }
+        var path = "usernames/$newUsername"
+        var currentOp = OperationType.WRITE
+
+        return@withContext try {
+            val uid = requireUserId()
+            val userRef = db.collection("users").document(uid)
+            val newUsernameRef = db.collection("usernames").document(newUsername)
+
+            var oldLegacyKeyToRemove: String? = null
+            var resolvedDisplayName = fallbackDisplayName.trim().take(60).ifBlank { "Tú" }
+
+            db.runTransaction { transaction ->
+                // 1. All reads MUST occur before any writes in a Firestore transaction
+                val userSnap = transaction.get(userRef)
+                if (!userSnap.exists()) {
+                    throw IllegalStateException("Tu perfil aún no está listo. Intenta en unos segundos.")
+                }
+                val currentStoredUsername = UsernameHelper.normalize(
+                    userSnap.getString("username").orEmpty()
+                        .ifBlank { userSnap.getString("handle").orEmpty() }
+                )
+                val oldHandleKey = userSnap.getString("handleKey").orEmpty()
+                if (oldHandleKey.isNotBlank() && oldHandleKey != newLegacyKey) {
+                    oldLegacyKeyToRemove = oldHandleKey
+                }
+                val snapBoyfriendName = userSnap.getString("boyfriendName").orEmpty().trim()
+                if (snapBoyfriendName.isNotBlank()) {
+                    resolvedDisplayName = snapBoyfriendName.take(60)
+                }
+
+                val targetSnap = transaction.get(newUsernameRef)
+                val oldUsernameRef = if (
+                    UsernameHelper.isValidFormat(currentStoredUsername) &&
+                    currentStoredUsername != newUsername
+                ) {
+                    db.collection("usernames").document(currentStoredUsername)
+                } else {
+                    null
+                }
+                val oldUsernameSnap = oldUsernameRef?.let { transaction.get(it) }
+
+                // 2. Verify uniqueness
+                if (targetSnap.exists()) {
+                    val ownerUid = targetSnap.getString("uid").orEmpty()
+                    if (ownerUid != uid) {
+                        throw IllegalStateException("El usuario @$newUsername ya está ocupado.")
+                    }
+                }
+
+                // 3. Atomic writes: claim new index, update user profile, delete previous index
+                transaction.set(
+                    newUsernameRef,
+                    mapOf(
+                        "uid" to uid,
+                        "username" to newUsername,
+                        "displayName" to resolvedDisplayName,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                val userUpdates = mutableMapOf<String, Any>(
+                    "username" to newUsername,
+                    "handle" to newHandleDisplay,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (!newLegacyKey.isNullOrBlank()) {
+                    userUpdates["handleKey"] = newLegacyKey
+                }
+                transaction.update(userRef, userUpdates)
+
+                if (oldUsernameRef != null && oldUsernameSnap != null &&
+                    oldUsernameSnap.exists() && oldUsernameSnap.getString("uid") == uid
+                ) {
+                    transaction.delete(oldUsernameRef)
+                }
+                null
+            }.await()
+
+            // Best-effort sync of legacy userHandles lookup without risking transaction failure
+            if (!oldLegacyKeyToRemove.isNullOrBlank()) {
+                runCatching {
+                    val oldRef = db.collection("userHandles").document(oldLegacyKeyToRemove!!)
+                    val oldSnap = oldRef.get().await()
+                    if (oldSnap.exists() && oldSnap.getString("ownerUid") == uid) {
+                        oldRef.delete().await()
+                    }
+                }
+            }
+            if (!newLegacyKey.isNullOrBlank()) {
+                runCatching {
+                    val legacyRef = db.collection("userHandles").document(newLegacyKey)
+                    val legacySnap = legacyRef.get().await()
+                    if (!legacySnap.exists() || legacySnap.getString("ownerUid") == uid) {
+                        legacyRef.set(
+                            mapOf(
+                                "ownerUid" to uid,
+                                "handle" to newHandleDisplay,
+                                "handleKey" to newLegacyKey,
+                                "displayName" to resolvedDisplayName,
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                    }
+                }
+            }
+
+            Result.success(newUsername)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, currentOp, path)
+            Result.failure(
+                if (e is IllegalStateException || e is IllegalArgumentException) e
+                else FirestoreOperationException(currentOp, path, e)
+            )
+        }
+    }
+
+    suspend fun searchUserByHandle(rawHandle: String): Result<UserHandleDoc?> {
+        val cleanUsername = UsernameHelper.normalize(rawHandle)
+        val legacyKey = HandleHelper.normalizeHandleKey(rawHandle)
+        if (!UsernameHelper.isValidFormat(cleanUsername) && legacyKey.length < 3) {
+            return Result.failure(
+                IllegalArgumentException("Escribe un @usuario válido (3 a 20 caracteres: a-z, 0-9, . o _).")
+            )
+        }
+        val path = if (UsernameHelper.isValidFormat(cleanUsername)) {
+            "usernames/$cleanUsername"
+        } else {
+            "userHandles/$legacyKey"
+        }
         return try {
             requireUserId()
-            val snap = db.collection("userHandles").document(key).get().await()
-            val doc = if (snap.exists()) {
-                snap.toObject(UserHandleDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            } else {
-                null
+            if (UsernameHelper.isValidFormat(cleanUsername)) {
+                val unameSnap = db.collection("usernames").document(cleanUsername).get().await()
+                if (unameSnap.exists()) {
+                    val ownerUid = unameSnap.getString("uid").orEmpty()
+                    if (ownerUid.isNotBlank()) {
+                        val uname = unameSnap.getString("username")?.ifBlank { cleanUsername } ?: cleanUsername
+                        val dName = unameSnap.getString("displayName")?.ifBlank { "@$uname" } ?: "@$uname"
+                        return Result.success(
+                            UserHandleDoc(
+                                id = unameSnap.id,
+                                ownerUid = ownerUid,
+                                handle = "@$uname",
+                                handleKey = uname,
+                                displayName = dName
+                            )
+                        )
+                    }
+                }
             }
-            Result.success(doc)
+            if (legacyKey.length >= 3) {
+                val snap = db.collection("userHandles").document(legacyKey).get().await()
+                if (snap.exists()) {
+                    return Result.success(
+                        snap.toObject(UserHandleDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    )
+                }
+            }
+            Result.success(null)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -621,9 +872,14 @@ class LoveRepository(
                 return Result.failure(IllegalStateException("Ya enviaste una solicitud pendiente a ${targetHandleDoc.handle}."))
             }
 
+            val cleanSenderHandle = UsernameHelper.normalize(senderHandle)
+                .takeIf { UsernameHelper.isValidFormat(it) }
+                ?.let { "@$it" }
+                ?: HandleHelper.formatHandleDisplay(senderHandle)
+
             val payload = mapOf(
                 "fromUid" to uid,
-                "fromHandle" to HandleHelper.formatHandleDisplay(senderHandle),
+                "fromHandle" to cleanSenderHandle,
                 "fromName" to senderName.trim().take(60).ifBlank { "Tu Amor" },
                 "toUid" to targetHandleDoc.ownerUid,
                 "toHandle" to targetHandleDoc.handle,
@@ -895,7 +1151,8 @@ class LoveRepository(
 
     suspend fun syncMyFcmToken(token: String): Result<Unit> = withContext(Dispatchers.IO) {
         val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return@withContext Result.success(Unit)
-        if (token.isBlank()) return@withContext Result.success(Unit)
+        val cleanToken = token.trim().take(512)
+        if (cleanToken.isBlank()) return@withContext Result.success(Unit)
         val path = "users/$uid"
         val userRef = db.collection("users").document(uid)
         return@withContext try {
@@ -903,9 +1160,12 @@ class LoveRepository(
             if (!snap.exists()) {
                 return@withContext Result.success(Unit)
             }
+            if (snap.getString("fcmToken") == cleanToken) {
+                return@withContext Result.success(Unit)
+            }
             userRef.update(
                 mapOf(
-                    "fcmToken" to token.take(512),
+                    "fcmToken" to cleanToken,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -913,7 +1173,7 @@ class LoveRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
+            Log.d(TAG, "FCM token sync skipped safely ($path): ${e.message}")
             Result.failure(FirestoreOperationException(OperationType.UPDATE, path, e))
         }
     }
@@ -1976,6 +2236,676 @@ class LoveRepository(
         } catch (e: Exception) {
             Log.w(TAG, "Wear background sync failed: ${e.message}")
             Result.failure(e)
+        }
+    }
+
+    fun observeCoupleCalls(coupleId: String, uid: String): Flow<List<CoupleCallDoc>> = flow {
+        if (coupleId.isBlank() || !isSessionActiveFor(uid)) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "couples/$coupleId/calls"
+        emitAll(
+            db.collection("couples").document(coupleId).collection("calls")
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(CoupleCallDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAtMillis }
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (!isSessionActiveFor(uid)) {
+                        emit(emptyList())
+                    } else {
+                        val root = fsErr ?: error
+                        handleFirestoreError(root, OperationType.LIST, path)
+                        emit(emptyList())
+                    }
+                }
+        )
+    }
+
+    fun observeCallDocument(coupleId: String, callId: String, uid: String): Flow<CoupleCallDoc?> = flow {
+        if (coupleId.isBlank() || callId.isBlank() || !isSessionActiveFor(uid)) {
+            emit(null)
+            return@flow
+        }
+        val path = "couples/$coupleId/calls/$callId"
+        emitAll(
+            db.collection("couples").document(coupleId).collection("calls").document(callId)
+                .snapshots()
+                .map { it.toObject(CoupleCallDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (!isSessionActiveFor(uid)) {
+                        emit(null)
+                    } else {
+                        val root = fsErr ?: error
+                        handleFirestoreError(root, OperationType.GET, path)
+                        emit(null)
+                    }
+                }
+        )
+    }
+
+    fun observeCallIceCandidates(coupleId: String, callId: String, uid: String): Flow<List<CallIceCandidateDoc>> = flow {
+        if (coupleId.isBlank() || callId.isBlank() || !isSessionActiveFor(uid)) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "couples/$coupleId/calls/$callId/iceCandidates"
+        emitAll(
+            db.collection("couples").document(coupleId)
+                .collection("calls").document(callId)
+                .collection("iceCandidates")
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(CallIceCandidateDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (!isSessionActiveFor(uid)) {
+                        emit(emptyList())
+                    } else {
+                        val root = fsErr ?: error
+                        handleFirestoreError(root, OperationType.LIST, path)
+                        emit(emptyList())
+                    }
+                }
+        )
+    }
+
+    suspend fun createOutgoingCall(
+        coupleId: String,
+        callerName: String,
+        calleeId: String,
+        calleeName: String,
+        memberUids: List<String>,
+        callType: CallType,
+        offerSdp: String? = null
+    ): Result<CoupleCallDoc> = withContext(Dispatchers.IO) {
+        val callId = "call_" + UUID.randomUUID().toString().replace("-", "").take(20)
+        val path = "couples/$coupleId/calls/$callId"
+        return@withContext try {
+            val uid = requireUserId()
+            require(coupleId.isNotBlank()) { "Sala no vinculada" }
+            require(calleeId.isNotBlank() && calleeId != uid) { "Falta vincular a tu pareja o amigo para llamar" }
+
+            val cleanMembers = listOf(uid, calleeId).distinct().take(2)
+            val safeCallerName = callerName.trim().take(60).ifBlank { "Tú" }
+            val safeCalleeName = calleeName.trim().take(60).ifBlank { "Tu Vínculo" }
+            val createdAtMillis = System.currentTimeMillis()
+            val cleanOffer = offerSdp?.trim()?.take(24_000)?.ifBlank { null }
+
+            val payload = mutableMapOf<String, Any?>(
+                "coupleId" to coupleId,
+                "callerId" to uid,
+                "callerName" to safeCallerName,
+                "calleeId" to calleeId,
+                "calleeName" to safeCalleeName,
+                "memberUids" to cleanMembers,
+                "callType" to callType.key,
+                "status" to CallStatus.RINGING.key,
+                "offerSdp" to cleanOffer,
+                "createdAtMillis" to createdAtMillis,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null } as Map<String, Any>
+
+            db.collection("couples").document(coupleId)
+                .collection("calls").document(callId)
+                .set(payload).await()
+
+            Result.success(
+                CoupleCallDoc(
+                    id = callId,
+                    coupleId = coupleId,
+                    callerId = uid,
+                    callerName = safeCallerName,
+                    calleeId = calleeId,
+                    calleeName = safeCalleeName,
+                    memberUids = cleanMembers,
+                    callType = callType.key,
+                    status = CallStatus.RINGING.key,
+                    offerSdp = cleanOffer,
+                    createdAtMillis = createdAtMillis
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(FirestoreOperationException(OperationType.CREATE, path, e))
+        }
+    }
+
+    suspend fun updateCallOfferSdp(coupleId: String, callId: String, offerSdp: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val path = "couples/$coupleId/calls/$callId"
+        return@withContext try {
+            requireUserId()
+            val cleanOffer = offerSdp.trim().take(24_000)
+            require(cleanOffer.isNotBlank()) { "Offer SDP vacío" }
+            db.collection("couples").document(coupleId)
+                .collection("calls").document(callId)
+                .update(
+                    mapOf(
+                        "offerSdp" to cleanOffer,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(FirestoreOperationException(OperationType.UPDATE, path, e))
+        }
+    }
+
+    suspend fun acceptIncomingCall(coupleId: String, callId: String, answerSdp: String? = null): Result<Unit> = withContext(Dispatchers.IO) {
+        val path = "couples/$coupleId/calls/$callId"
+        return@withContext try {
+            requireUserId()
+            val updates = mutableMapOf<String, Any?>(
+                "status" to CallStatus.CONNECTING.key,
+                "answerSdp" to answerSdp?.trim()?.take(24_000)?.ifBlank { null },
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null } as Map<String, Any>
+
+            db.collection("couples").document(coupleId)
+                .collection("calls").document(callId)
+                .update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(FirestoreOperationException(OperationType.UPDATE, path, e))
+        }
+    }
+
+    suspend fun updateCallAnswerAndConnecting(coupleId: String, callId: String, answerSdp: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val path = "couples/$coupleId/calls/$callId"
+        return@withContext try {
+            requireUserId()
+            val cleanAnswer = answerSdp.trim().take(24_000)
+            require(cleanAnswer.isNotBlank()) { "Answer SDP vacío" }
+            db.collection("couples").document(coupleId)
+                .collection("calls").document(callId)
+                .update(
+                    mapOf(
+                        "status" to CallStatus.CONNECTING.key,
+                        "answerSdp" to cleanAnswer,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(FirestoreOperationException(OperationType.UPDATE, path, e))
+        }
+    }
+
+    suspend fun markCallConnected(coupleId: String, callId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val path = "couples/$coupleId/calls/$callId"
+        return@withContext try {
+            requireUserId()
+            val callRef = db.collection("couples").document(coupleId)
+                .collection("calls").document(callId)
+            val snap = callRef.get().await()
+            val currentStatus = CallStatus.fromKey(snap.getString("status"))
+            if (!snap.exists() || currentStatus.isTerminal) {
+                return@withContext Result.success(Unit)
+            }
+            if (currentStatus == CallStatus.CONNECTED) {
+                return@withContext Result.success(Unit)
+            }
+            callRef.update(
+                mapOf(
+                    "status" to CallStatus.CONNECTED.key,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(FirestoreOperationException(OperationType.UPDATE, path, e))
+        }
+    }
+
+    suspend fun terminateCall(
+        coupleId: String,
+        callId: String,
+        targetStatus: CallStatus,
+        endedReason: String? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (coupleId.isBlank() || callId.isBlank()) return@withContext Result.success(Unit)
+        val path = "couples/$coupleId/calls/$callId"
+        return@withContext try {
+            val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return@withContext Result.success(Unit)
+            val safeStatus = if (targetStatus.isTerminal) targetStatus else CallStatus.ENDED
+            val callRef = db.collection("couples").document(coupleId)
+                .collection("calls").document(callId)
+            val snap = callRef.get().await()
+            if (!snap.exists()) return@withContext Result.success(Unit)
+            val existingStatus = CallStatus.fromKey(snap.getString("status"))
+            if (existingStatus.isTerminal) return@withContext Result.success(Unit)
+
+            val updates = mutableMapOf<String, Any?>(
+                "status" to safeStatus.key,
+                "endedByUid" to uid,
+                "endedReason" to endedReason?.trim()?.take(80)?.ifBlank { null },
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null } as Map<String, Any>
+
+            callRef.update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "Call termination already settled or skipped ($path): ${e.message}")
+            Result.success(Unit)
+        }
+    }
+
+    suspend fun sendCallIceCandidate(
+        coupleId: String,
+        callId: String,
+        memberUids: List<String>,
+        sdpMid: String,
+        sdpMLineIndex: Int,
+        sdpCandidate: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val candidateId = "ice_" + UUID.randomUUID().toString().replace("-", "").take(20)
+        val path = "couples/$coupleId/calls/$callId/iceCandidates/$candidateId"
+        return@withContext try {
+            val uid = requireUserId()
+            val cleanSdp = sdpCandidate.trim().take(2000)
+            require(cleanSdp.isNotBlank()) { "ICE candidate vacío" }
+            val payload = mapOf(
+                "coupleId" to coupleId,
+                "callId" to callId,
+                "senderUid" to uid,
+                "memberUids" to memberUids.ifEmpty { listOf(uid) }.distinct().take(2),
+                "sdpMid" to sdpMid.take(64),
+                "sdpMLineIndex" to sdpMLineIndex.coerceIn(0, 32),
+                "sdpCandidate" to cleanSdp,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("couples").document(coupleId)
+                .collection("calls").document(callId)
+                .collection("iceCandidates").document(candidateId)
+                .set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "ICE candidate send skipped ($path): ${e.message}")
+            Result.failure(FirestoreOperationException(OperationType.CREATE, path, e))
+        }
+    }
+
+    suspend fun cleanupCallIceCandidates(coupleId: String, callId: String) = withContext(Dispatchers.IO) {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return@withContext
+        if (coupleId.isBlank() || callId.isBlank()) return@withContext
+        runCatching {
+            val snap = db.collection("couples").document(coupleId)
+                .collection("calls").document(callId)
+                .collection("iceCandidates")
+                .whereArrayContains("memberUids", uid)
+                .get()
+                .await()
+            if (!snap.isEmpty) {
+                val batch = db.batch()
+                snap.documents.forEach { doc -> batch.delete(doc.reference) }
+                batch.commit().await()
+            }
+        }
+    }
+
+    // =========================================================================
+    // Sleep Tracker (/couples/{coupleId}/sleepLogs)
+    // =========================================================================
+
+    fun observeSleepLogs(coupleId: String, uid: String): Flow<List<SleepRecordDoc>> = flow {
+        if (coupleId.isBlank() || !isSessionActiveFor(uid)) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "couples/$coupleId/sleepLogs"
+        emitAll(
+            db.collection("couples").document(coupleId).collection("sleepLogs")
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(SleepRecordDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.loggedAtMillis }
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (!isSessionActiveFor(uid)) {
+                        emit(emptyList())
+                    } else {
+                        val root = fsErr ?: error
+                        handleFirestoreError(root, OperationType.LIST, path)
+                        emit(emptyList())
+                    }
+                }
+        )
+    }
+
+    suspend fun saveSleepRecord(
+        coupleId: String,
+        memberUids: List<String>,
+        authorName: String,
+        dayKey: String,
+        bedTimeMinutes: Int,
+        wakeTimeMinutes: Int,
+        note: String?
+    ): Result<SleepRecordDoc> = withContext(Dispatchers.IO) {
+        val cleanDayKey = dayKey.trim().replace(Regex("[^a-zA-Z0-9_-]"), "_").take(32).ifBlank {
+            CoupleContentRepository.currentDayKey()
+        }
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return@withContext Result.failure(IllegalStateException("Debes iniciar sesión con Google primero."))
+        val logId = "${cleanDayKey}_${uid.take(60)}"
+        val path = "couples/$coupleId/sleepLogs/$logId"
+        return@withContext try {
+            require(coupleId.isNotBlank()) { "Sala no vinculada" }
+            val safeBed = bedTimeMinutes.coerceIn(0, 1439)
+            val safeWake = wakeTimeMinutes.coerceIn(0, 1439)
+            val durationMinutes = SleepHelper.computeDurationMinutes(safeBed, safeWake)
+            val quality = SleepHelper.evaluateQuality(durationMinutes)
+            val cleanName = authorName.trim().take(60).ifBlank { "Tú" }
+            val cleanMembers = memberUids.ifEmpty { listOf(uid) }.let { list ->
+                if (uid in list) list else listOf(uid) + list
+            }.distinct().take(2)
+            val cleanNote = note?.trim()?.take(240)?.ifBlank { null }
+            val nowMs = System.currentTimeMillis()
+
+            val docRef = db.collection("couples").document(coupleId)
+                .collection("sleepLogs").document(logId)
+            val existing = docRef.get().await()
+
+            if (existing.exists()) {
+                val updates = mutableMapOf<String, Any?>(
+                    "authorName" to cleanName,
+                    "dayKey" to cleanDayKey,
+                    "bedTimeMinutes" to safeBed,
+                    "wakeTimeMinutes" to safeWake,
+                    "durationMinutes" to durationMinutes,
+                    "qualityKey" to quality.key,
+                    "note" to cleanNote,
+                    "loggedAtMillis" to nowMs,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.update(updates).await()
+            } else {
+                val payload = mutableMapOf<String, Any?>(
+                    "coupleId" to coupleId,
+                    "userId" to uid,
+                    "authorName" to cleanName,
+                    "memberUids" to cleanMembers,
+                    "dayKey" to cleanDayKey,
+                    "bedTimeMinutes" to safeBed,
+                    "wakeTimeMinutes" to safeWake,
+                    "durationMinutes" to durationMinutes,
+                    "qualityKey" to quality.key,
+                    "note" to cleanNote,
+                    "loggedAtMillis" to nowMs,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null } as Map<String, Any>
+                docRef.set(payload).await()
+            }
+
+            Result.success(
+                SleepRecordDoc(
+                    id = logId,
+                    coupleId = coupleId,
+                    userId = uid,
+                    authorName = cleanName,
+                    memberUids = cleanMembers,
+                    dayKey = cleanDayKey,
+                    bedTimeMinutes = safeBed,
+                    wakeTimeMinutes = safeWake,
+                    durationMinutes = durationMinutes,
+                    qualityKey = quality.key,
+                    note = cleanNote,
+                    loggedAtMillis = nowMs
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(FirestoreOperationException(OperationType.WRITE, path, e))
+        }
+    }
+
+    suspend fun deleteSleepRecord(coupleId: String, logId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val path = "couples/$coupleId/sleepLogs/$logId"
+        return@withContext try {
+            requireUserId()
+            db.collection("couples").document(coupleId)
+                .collection("sleepLogs").document(logId)
+                .delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(FirestoreOperationException(OperationType.DELETE, path, e))
+        }
+    }
+
+    // =========================================================================
+    // Lightweight Friends Space (/friendConnections & /notes)
+    // =========================================================================
+
+    fun observeFriendConnections(uid: String): Flow<List<FriendConnectionDoc>> = flow {
+        if (!isSessionActiveFor(uid)) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "friendConnections"
+        emitAll(
+            db.collection("friendConnections")
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(FriendConnectionDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.lastInteractionMillis }
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (!isSessionActiveFor(uid)) {
+                        emit(emptyList())
+                    } else {
+                        val root = fsErr ?: error
+                        handleFirestoreError(root, OperationType.LIST, path)
+                        emit(emptyList())
+                    }
+                }
+        )
+    }
+
+    suspend fun addFriendConnection(
+        friendName: String,
+        emoji: String,
+        handleOrEmpty: String? = null
+    ): Result<FriendConnectionDoc> = withContext(Dispatchers.IO) {
+        val connId = "fr_" + UUID.randomUUID().toString().replace("-", "").take(20)
+        val path = "friendConnections/$connId"
+        return@withContext try {
+            val uid = requireUserId()
+            val cleanHandleRaw = handleOrEmpty?.trim().orEmpty()
+            var resolvedFriendUid: String? = null
+            var resolvedHandle: String? = null
+            var resolvedName = friendName.trim().take(60)
+
+            if (cleanHandleRaw.isNotBlank()) {
+                val searchRes = searchUserByHandle(cleanHandleRaw)
+                if (searchRes.isFailure) {
+                    return@withContext Result.failure(
+                        searchRes.exceptionOrNull()
+                            ?: IllegalArgumentException("Escribe un @usuario válido (3 a 20 caracteres).")
+                    )
+                }
+                val found = searchRes.getOrNull()
+                if (found == null || found.ownerUid.isBlank()) {
+                    return@withContext Result.failure(
+                        IllegalArgumentException("No encontramos el usuario ${UsernameHelper.formatWithAt(cleanHandleRaw)}. También puedes agregarlo solo con su nombre.")
+                    )
+                }
+                if (found.ownerUid == uid) {
+                    return@withContext Result.failure(IllegalArgumentException("Ese es tu propio @usuario."))
+                }
+                resolvedFriendUid = found.ownerUid
+                resolvedHandle = found.handle
+                if (resolvedName.isBlank()) {
+                    resolvedName = found.displayName.take(60)
+                }
+            }
+
+            require(resolvedName.isNotBlank()) { "Escribe el nombre de tu amistad." }
+            val safeEmoji = emoji.trim().take(16).ifBlank { "🤝" }
+            val members = if (resolvedFriendUid != null) listOf(uid, resolvedFriendUid).distinct() else listOf(uid)
+            val nowMs = System.currentTimeMillis()
+
+            val payload = mutableMapOf<String, Any?>(
+                "ownerUid" to uid,
+                "memberUids" to members,
+                "friendUid" to resolvedFriendUid,
+                "friendHandle" to resolvedHandle,
+                "friendName" to resolvedName,
+                "emoji" to safeEmoji,
+                "lastInteractionMillis" to nowMs,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null } as Map<String, Any>
+
+            db.collection("friendConnections").document(connId).set(payload).await()
+            Result.success(
+                FriendConnectionDoc(
+                    id = connId,
+                    ownerUid = uid,
+                    memberUids = members,
+                    friendUid = resolvedFriendUid,
+                    friendHandle = resolvedHandle,
+                    friendName = resolvedName,
+                    emoji = safeEmoji,
+                    lastInteractionMillis = nowMs
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(FirestoreOperationException(OperationType.CREATE, path, e))
+        }
+    }
+
+    suspend fun removeFriendConnection(connectionId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val path = "friendConnections/$connectionId"
+        return@withContext try {
+            requireUserId()
+            db.collection("friendConnections").document(connectionId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(FirestoreOperationException(OperationType.DELETE, path, e))
+        }
+    }
+
+    fun observeFriendNotes(connectionId: String, uid: String): Flow<List<FriendNoteDoc>> = flow {
+        if (connectionId.isBlank() || !isSessionActiveFor(uid)) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "friendConnections/$connectionId/notes"
+        emitAll(
+            db.collection("friendConnections").document(connectionId).collection("notes")
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(FriendNoteDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAtMillis }
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (!isSessionActiveFor(uid)) {
+                        emit(emptyList())
+                    } else {
+                        val root = fsErr ?: error
+                        handleFirestoreError(root, OperationType.LIST, path)
+                        emit(emptyList())
+                    }
+                }
+        )
+    }
+
+    suspend fun sendFriendNoteOrReaction(
+        connection: FriendConnectionDoc,
+        senderName: String,
+        noteType: String,
+        emoji: String,
+        text: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val noteId = "fn_" + UUID.randomUUID().toString().replace("-", "").take(20)
+        val path = "friendConnections/${connection.id}/notes/$noteId"
+        return@withContext try {
+            val uid = requireUserId()
+            val members = connection.memberUids.ifEmpty { listOf(uid) }.distinct().take(2)
+            val safeType = if (noteType in listOf("note", "greeting", "reaction")) noteType else "note"
+            val safeEmoji = emoji.trim().take(16).ifBlank { "👋" }
+            val safeText = text.trim().take(280).ifBlank { safeEmoji }
+            val cleanSender = senderName.trim().take(60).ifBlank { "Tú" }
+            val nowMs = System.currentTimeMillis()
+
+            val notePayload = mapOf(
+                "connectionId" to connection.id,
+                "senderUid" to uid,
+                "senderName" to cleanSender,
+                "memberUids" to members,
+                "noteType" to safeType,
+                "emoji" to safeEmoji,
+                "text" to safeText,
+                "createdAtMillis" to nowMs,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val connRef = db.collection("friendConnections").document(connection.id)
+            connRef.collection("notes").document(noteId).set(notePayload).await()
+            connRef.update(
+                mapOf(
+                    "lastNoteText" to safeText.take(240),
+                    "lastReactionEmoji" to safeEmoji,
+                    "lastInteractionMillis" to nowMs,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(FirestoreOperationException(OperationType.CREATE, path, e))
         }
     }
 }

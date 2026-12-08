@@ -39,7 +39,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Call
@@ -51,6 +53,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -106,9 +109,11 @@ import com.example.amordiario.ai.configureAppCheck
 import com.example.amordiario.auth.AuthSessionState
 import com.example.amordiario.auth.authSessionFlow
 import com.example.amordiario.auth.signOut
+import com.example.amordiario.call.CallType
 import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.data.AppFontPreset
 import com.example.amordiario.data.BondMode
+import com.example.amordiario.data.ColorAccentPreset
 import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
@@ -116,8 +121,8 @@ import com.example.amordiario.data.LovePreferences
 import com.example.amordiario.data.LoveRepository
 import com.example.amordiario.data.PetLifecycleHelper
 import com.example.amordiario.notifications.LoveNotificationManager
+import com.example.amordiario.ui.AiUiState
 import com.example.amordiario.ui.LoveViewModel
-import com.example.amordiario.ui.components.ActiveCallSession
 import com.example.amordiario.ui.components.AmorEntrySplashOverlay
 import com.example.amordiario.ui.components.AuthScreen
 import com.example.amordiario.ui.components.CupidoAiDialog
@@ -125,17 +130,19 @@ import com.example.amordiario.ui.components.FloatingHeartsEffect
 import com.example.amordiario.ui.components.FriendRequestDialog
 import com.example.amordiario.ui.components.InAppCallScreen
 import com.example.amordiario.ui.components.NoteItStudioDialog
+import com.example.amordiario.ui.components.OnboardingTutorialOverlay
 import com.example.amordiario.ui.components.RomanticBackground
+import com.example.amordiario.ui.components.SleepTrackerPanel
 import com.example.amordiario.ui.components.VideoCallDialog
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorControlShape
 import com.example.amordiario.ui.components.amorSubcardShape
-import com.example.amordiario.ui.components.buildCoupleVideoRoomUrl
 import com.example.amordiario.ui.components.isPipBoyTerminalTheme
 import com.example.amordiario.ui.components.liquidGlassChrome
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
 import com.example.amordiario.ui.screens.CoupleChatScreen
 import com.example.amordiario.ui.screens.CoupleGamesScreen
+import com.example.amordiario.ui.screens.FriendsSpaceScreen
 import com.example.amordiario.ui.screens.HomeScreen
 import com.example.amordiario.ui.screens.LongDistanceScreen
 import com.example.amordiario.ui.screens.OurLoveHubScreen
@@ -191,10 +198,12 @@ class MainActivity : ComponentActivity() {
     private val openRequestsTrigger = mutableStateOf(false)
     private val openTabTrigger = mutableStateOf<NavDestination?>(null)
     private val openHubTabTrigger = mutableStateOf<Int?>(null)
+    private val openCallIdTrigger = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         handleIncomingIntent(intent)
 
         val preferences = LovePreferences(applicationContext)
@@ -208,9 +217,10 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 withContext(Dispatchers.IO) {
-                    configureAppCheck(applicationContext, intent)
                     runCatching { Firebase.auth.currentUser }
                     runCatching { preferences.themePresetFlow.first() }
+                    runCatching { preferences.colorAccentPresetFlow.first() }
+                    runCatching { preferences.quietModeEnabledFlow.first() }
                     runCatching { preferences.fontPresetFlow.first() }
                     runCatching { preferences.bgAnimationsEnabledFlow.first() }
                 }
@@ -219,6 +229,12 @@ class MainActivity : ComponentActivity() {
 
             val themePreset by preferences.themePresetFlow.collectAsStateWithLifecycle(
                 initialValue = AmorThemePreset.ROSE_CLASSIC
+            )
+            val colorAccent by preferences.colorAccentPresetFlow.collectAsStateWithLifecycle(
+                initialValue = ColorAccentPreset.THEME_DEFAULT
+            )
+            val quietModeEnabled by preferences.quietModeEnabledFlow.collectAsStateWithLifecycle(
+                initialValue = false
             )
             val fontPreset by preferences.fontPresetFlow.collectAsStateWithLifecycle(
                 initialValue = AppFontPreset.THEME_DEFAULT
@@ -249,6 +265,7 @@ class MainActivity : ComponentActivity() {
             val openRequests by openRequestsTrigger
             val openTab by openTabTrigger
             val openHubTab by openHubTabTrigger
+            val openCallId by openCallIdTrigger
 
             LaunchedEffect(startupReady, authSession) {
                 if (startupReady && authSession == AuthSessionState.Unauthenticated) {
@@ -258,12 +275,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            AmorDiarioTheme(themePreset = themePreset, fontPreset = fontPreset) {
+            AmorDiarioTheme(
+                themePreset = themePreset,
+                fontPreset = fontPreset,
+                colorAccent = colorAccent,
+                quietMode = quietModeEnabled
+            ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (startupReady) {
                         when (val session = authSession) {
                             AuthSessionState.Loading -> {
-                                RomanticBackground(themePreset = themePreset) {
+                                RomanticBackground(
+                                    themePreset = themePreset,
+                                    colorAccent = colorAccent,
+                                    quietMode = quietModeEnabled
+                                ) {
                                     Box(
                                         modifier = Modifier.fillMaxSize(),
                                         contentAlignment = Alignment.Center
@@ -295,12 +321,15 @@ class MainActivity : ComponentActivity() {
                                         user = session.user,
                                         preferences = preferences,
                                         themePreset = themePreset,
+                                        colorAccent = colorAccent,
+                                        quietModeEnabled = quietModeEnabled,
                                         fontPreset = fontPreset,
                                         isWideLayout = isWideLayout,
                                         pendingInviteHandle = pendingInvite,
                                         openRequestsFromIntent = openRequests,
                                         openTabFromIntent = openTab,
                                         openHubTabFromIntent = openHubTab,
+                                        openCallIdFromIntent = openCallId,
                                         onConsumedInviteIntent = {
                                             inviteHandleState.value = null
                                             openRequestsTrigger.value = false
@@ -308,6 +337,9 @@ class MainActivity : ComponentActivity() {
                                         onConsumedTabIntent = {
                                             openTabTrigger.value = null
                                             openHubTabTrigger.value = null
+                                        },
+                                        onConsumedCallIntent = {
+                                            openCallIdTrigger.value = null
                                         }
                                     )
                                 }
@@ -331,6 +363,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        configureAppCheck(this, intent)
         handleIncomingIntent(intent)
     }
 
@@ -348,6 +381,10 @@ class MainActivity : ComponentActivity() {
             }
             "our_love", "pareja" -> openTabTrigger.value = NavDestination.OUR_LOVE
         }
+        val openCallId = intent.getStringExtra(LoveNotificationManager.EXTRA_OPEN_CALL_ID)
+        if (!openCallId.isNullOrBlank()) {
+            openCallIdTrigger.value = openCallId.trim()
+        }
         val data: Uri? = intent.data
         val userParam = data?.getQueryParameter("user") ?: data?.getQueryParameter("handle")
         if (!userParam.isNullOrBlank()) {
@@ -361,14 +398,18 @@ private fun AuthenticatedAmorApp(
     user: FirebaseUser,
     preferences: LovePreferences,
     themePreset: AmorThemePreset,
+    colorAccent: ColorAccentPreset,
+    quietModeEnabled: Boolean,
     fontPreset: AppFontPreset,
     isWideLayout: Boolean,
     pendingInviteHandle: String?,
     openRequestsFromIntent: Boolean,
     openTabFromIntent: NavDestination?,
     openHubTabFromIntent: Int?,
+    openCallIdFromIntent: String?,
     onConsumedInviteIntent: () -> Unit,
-    onConsumedTabIntent: () -> Unit
+    onConsumedTabIntent: () -> Unit,
+    onConsumedCallIntent: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -379,6 +420,7 @@ private fun AuthenticatedAmorApp(
         factory = viewModelFactory {
             initializer {
                 LoveViewModel(
+                    appContext = context.applicationContext,
                     repository = LoveRepository(context.applicationContext),
                     preferences = preferences,
                     notificationManager = LoveNotificationManager(context.applicationContext),
@@ -415,11 +457,30 @@ private fun AuthenticatedAmorApp(
     val weatherLoading by viewModel.weatherLoading.collectAsStateWithLifecycle()
     val bgAnimationsEnabled by viewModel.bgAnimationsEnabled.collectAsStateWithLifecycle()
     val readReceiptsEnabled by viewModel.readReceiptsEnabled.collectAsStateWithLifecycle()
+    val useSystemRingtone by viewModel.useSystemRingtone.collectAsStateWithLifecycle()
+    val vibrationEnabled by viewModel.vibrationEnabled.collectAsStateWithLifecycle()
+    val notificationSoundsEnabled by viewModel.notificationSoundsEnabled.collectAsStateWithLifecycle()
+    val specialDateLabel by viewModel.specialDateLabel.collectAsStateWithLifecycle()
+    val specialDateMillis by viewModel.specialDateMillis.collectAsStateWithLifecycle()
+    val sleepLogs by viewModel.sleepLogs.collectAsStateWithLifecycle()
+    val friendConnections by viewModel.friendConnections.collectAsStateWithLifecycle()
+    val selectedFriendConnection by viewModel.selectedFriendConnection.collectAsStateWithLifecycle()
+    val selectedFriendNotes by viewModel.selectedFriendNotes.collectAsStateWithLifecycle()
+    val upcomingSpecialDates by viewModel.upcomingSpecialDates.collectAsStateWithLifecycle()
+    val gentleStreakSummary by viewModel.gentleStreakSummary.collectAsStateWithLifecycle()
     val bondMode by viewModel.bondMode.collectAsStateWithLifecycle()
+    val callUiState by viewModel.callUiState.collectAsStateWithLifecycle()
     val isInitializingAccount by viewModel.isInitializingAccount.collectAsStateWithLifecycle()
+    val isAccountInitialized by viewModel.isAccountInitialized.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val roomErrorMessage by viewModel.roomErrorMessage.collectAsStateWithLifecycle()
     val heartTrigger by viewModel.heartTrigger.collectAsStateWithLifecycle()
+    val usernameAvailability by viewModel.usernameAvailability.collectAsStateWithLifecycle()
+    val isSavingUsername by viewModel.isSavingUsername.collectAsStateWithLifecycle()
+    val usernameSaveError by viewModel.usernameSaveError.collectAsStateWithLifecycle()
+    val hasSeenTutorial by viewModel.hasSeenTutorial.collectAsStateWithLifecycle()
+    val hasDismissedHomeGuide by viewModel.hasDismissedHomeGuide.collectAsStateWithLifecycle()
+    val showTutorialModal by viewModel.showTutorialModal.collectAsStateWithLifecycle()
 
     val selfStatus = remember(coupleMembers, user.uid) {
         coupleMembers.firstOrNull { it.userId == user.uid }
@@ -431,19 +492,20 @@ private fun AuthenticatedAmorApp(
     var currentTab by remember { mutableStateOf(NavDestination.HOME) }
     var hubInitialTab by remember { mutableIntStateOf(0) }
     var showFriendRequests by remember { mutableStateOf(false) }
+    var showFriendsSpace by remember { mutableStateOf(false) }
+    var showSleepDialog by remember { mutableStateOf(false) }
     var initialInviteQuery by remember { mutableStateOf("") }
     var showNoteItDialog by remember { mutableStateOf(false) }
     var showVideoCallDialog by remember { mutableStateOf(false) }
     var showWidgetCenter by remember { mutableStateOf(false) }
-    var activeCallSession by remember { mutableStateOf<ActiveCallSession?>(null) }
-    var dismissedIncomingCallMsgId by remember { mutableStateOf<String?>(null) }
+    var pendingOutgoingCallType by remember { mutableStateOf<CallType?>(null) }
     var cupidoAiMode by remember { mutableStateOf<CupidoAiMode?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
     val soundManager = remember { GameSoundManager(context.applicationContext) }
-    LaunchedEffect(soundMuted) {
-        soundManager.setMuted(soundMuted)
+    LaunchedEffect(soundMuted, notificationSoundsEnabled, quietModeEnabled) {
+        soundManager.setMuted(soundMuted || !notificationSoundsEnabled || quietModeEnabled)
     }
     LaunchedEffect(viewModel) {
         viewModel.soundEvents.collect { effect ->
@@ -478,6 +540,54 @@ private fun AuthenticatedAmorApp(
         ActivityResultContracts.RequestPermission()
     ) { /* Permission response handled silently; in-app notifications work if granted */ }
 
+    LaunchedEffect(openCallIdFromIntent) {
+        val targetCallId = openCallIdFromIntent
+        if (!targetCallId.isNullOrBlank()) {
+            viewModel.notifyOpenedFromCallNotification(targetCallId)
+            onConsumedCallIntent()
+        }
+    }
+
+    val callPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val callType = pendingOutgoingCallType
+        pendingOutgoingCallType = null
+        if (callType != null) {
+            val micOk = results[Manifest.permission.RECORD_AUDIO] == true ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val camOk = callType == CallType.VOICE ||
+                results[Manifest.permission.CAMERA] == true ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            if (micOk && camOk) {
+                viewModel.startCall(callType)
+            } else {
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        "Activa permiso de micrófono${if (callType == CallType.VIDEO) " y cámara" else ""} para llamar."
+                    )
+                }
+            }
+        }
+    }
+
+    fun launchCallWithPermissions(callType: CallType) {
+        val required = if (callType == CallType.VIDEO) {
+            arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+        } else {
+            arrayOf(Manifest.permission.RECORD_AUDIO)
+        }
+        val granted = required.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
+        if (granted) {
+            viewModel.startCall(callType)
+        } else {
+            pendingOutgoingCallType = callType
+            callPermissionLauncher.launch(required)
+        }
+    }
+
     LaunchedEffect(notificationsEnabled) {
         if (notificationsEnabled &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -490,17 +600,8 @@ private fun AuthenticatedAmorApp(
         }
     }
 
-    // Retrieve latest Firebase Auth user metadata off the main thread without blocking offline startup
+    // Initialize user profile & couple room asynchronously when authenticated
     LaunchedEffect(user.uid) {
-        withContext(Dispatchers.IO) {
-            withTimeoutOrNull(4_000L) {
-                try {
-                    user.reload().await()
-                } catch (_: Exception) {
-                    // Non-fatal when offline or cached metadata is already sufficient
-                }
-            }
-        }
         viewModel.ensureInitializedIfNeeded()
     }
 
@@ -557,17 +658,6 @@ private fun AuthenticatedAmorApp(
     }
     val latestWhisper = remember(memories) {
         memories.firstOrNull { it.memoryType == "whisper" && !it.audioBase64.isNullOrBlank() }
-    }
-
-    val incomingCallMsg = remember(chatMessages, user.uid, dismissedIncomingCallMsgId) {
-        val nowMs = System.currentTimeMillis()
-        chatMessages.lastOrNull { msg ->
-            val msgTs = msg.createdAt?.toDate()?.time ?: nowMs
-            msg.senderUid != user.uid &&
-                msg.msgType in setOf("video_call", "voice_call", "call_invite") &&
-                msg.id != dismissedIncomingCallMsgId &&
-                (nowMs - msgTs) < 180_000L
-        }
     }
 
     fun formatWearPresenceLabel(partner: CoupleMemberStatusDoc?): String {
@@ -835,8 +925,17 @@ private fun AuthenticatedAmorApp(
 
     val distanceKm = remember(coupleMembers) { viewModel.computeDistanceKm() }
 
+    fun openCupidoAi(mode: CupidoAiMode) {
+        if (cupidoAiMode != mode && aiState !is AiUiState.Idle) {
+            viewModel.resetCupidoAi()
+        }
+        cupidoAiMode = mode
+    }
+
     fun pinSpecificWidget(option: AmorWidgetOption, customImageBase64: String? = null) {
-        syncWidgets(customImageBase64)
+        scope.launch(Dispatchers.IO) {
+            syncWidgets(customImageBase64)
+        }
         val providerClass = when (option) {
             AmorWidgetOption.GLANCE_COUPLE_DAYS -> CoupleDaysGlanceReceiver::class.java
             AmorWidgetOption.GLANCE_DISTANCE_MSG -> DistanceMessageGlanceReceiver::class.java
@@ -855,30 +954,6 @@ private fun AuthenticatedAmorApp(
         ).show()
     }
 
-    fun startInAppCall(roomUrl: String, audioOnly: Boolean, sendInviteMessage: Boolean) {
-        val prof = profile
-        val myName = prof?.boyfriendName ?: "Tú"
-        val partnerNick = prof?.girlfriendNickname?.ifBlank { prof.girlfriendName } ?: "Mi Amor"
-        val safeUrl = roomUrl.ifBlank { buildCoupleVideoRoomUrl(prof?.coupleId.orEmpty()) }
-        if (sendInviteMessage) {
-            viewModel.sendChatMessage(
-                text = if (audioOnly) {
-                    "📞 ¡$myName te está llamando por voz dentro de CoreLink! Toca para contestar 💞"
-                } else {
-                    "📹 ¡$myName abrió una videollamada dentro de CoreLink! Toca para entrar 💞"
-                },
-                stickerEmoji = if (audioOnly) "📞" else "📹",
-                msgType = if (audioOnly) "voice_call" else "video_call",
-                mediaUrl = safeUrl
-            )
-        }
-        activeCallSession = ActiveCallSession(
-            roomUrl = safeUrl,
-            audioOnly = audioOnly,
-            partnerName = partnerNick
-        )
-    }
-
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val hideNavForLandscapeChat = isLandscape && currentTab == NavDestination.CHAT
     val isGlassTheme = themePreset == AmorThemePreset.LIQUID_GLASS
@@ -889,7 +964,12 @@ private fun AuthenticatedAmorApp(
         else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.98f)
     }
 
-    RomanticBackground(themePreset = themePreset, animationsEnabled = bgAnimationsEnabled) {
+    RomanticBackground(
+        themePreset = themePreset,
+        colorAccent = colorAccent,
+        quietMode = quietModeEnabled,
+        animationsEnabled = bgAnimationsEnabled && !quietModeEnabled
+    ) {
         Box(modifier = Modifier.fillMaxSize()) {
             val useRail = isWideLayout
 
@@ -904,7 +984,10 @@ private fun AuthenticatedAmorApp(
                             bondMode = bondMode,
                             isGlassTheme = isGlassTheme,
                             isPipBoyTheme = isPipBoyTheme,
-                            onSelectTab = { currentTab = it }
+                            onSelectTab = { dest ->
+                                showFriendsSpace = false
+                                currentTab = dest
+                            }
                         )
                     }
                 }
@@ -932,8 +1015,11 @@ private fun AuthenticatedAmorApp(
                             NavDestination.entries.forEach { dest ->
                                 val itemLabel = dest.displayLabel(bondMode)
                                 NavigationRailItem(
-                                    selected = currentTab == dest,
-                                    onClick = { currentTab = dest },
+                                    selected = !showFriendsSpace && currentTab == dest,
+                                    onClick = {
+                                        showFriendsSpace = false
+                                        currentTab = dest
+                                    },
                                     icon = { Icon(dest.icon, contentDescription = itemLabel) },
                                     label = { Text(itemLabel, maxLines = 1) },
                                     modifier = Modifier.testTag("rail_${dest.name.lowercase()}")
@@ -981,9 +1067,13 @@ private fun AuthenticatedAmorApp(
                                     ) {
                                         TextButton(
                                             onClick = {
-                                                AmorWidgetProvider.clearSessionData(context)
                                                 viewModel.prepareSignOut()
-                                                signOut(credentialManager = credentialManager, scope = scope)
+                                                scope.launch {
+                                                    withContext(Dispatchers.IO) {
+                                                        AmorWidgetProvider.clearSessionData(context)
+                                                    }
+                                                    signOut(credentialManager = credentialManager, scope = scope)
+                                                }
                                             }
                                         ) {
                                             Text("Cambiar cuenta")
@@ -999,70 +1089,6 @@ private fun AuthenticatedAmorApp(
                             }
                         }
 
-                        AnimatedVisibility(visible = incomingCallMsg != null && activeCallSession == null) {
-                            val callMsg = incomingCallMsg
-                            if (callMsg != null) {
-                                val isAudioOnly = callMsg.msgType == "voice_call" || callMsg.msgType == "call_invite"
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    tonalElevation = 6.dp,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                    shape = amorSubcardShape()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isAudioOnly) Icons.Default.Call else Icons.Default.Videocam,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Column {
-                                                Text(
-                                                    text = if (isAudioOnly) "📞 Llamada entrante de ${callMsg.senderName}" else "📹 Videollamada de ${callMsg.senderName}",
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                                Text(
-                                                    text = "Toca Contestar para unirte dentro de la app",
-                                                    style = MaterialTheme.typography.bodySmall
-                                                )
-                                            }
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            TextButton(onClick = { dismissedIncomingCallMsgId = callMsg.id }) {
-                                                Text("Omitir")
-                                            }
-                                            Button(
-                                                onClick = {
-                                                    dismissedIncomingCallMsgId = callMsg.id
-                                                    startInAppCall(
-                                                        roomUrl = callMsg.mediaUrl.orEmpty(),
-                                                        audioOnly = isAudioOnly,
-                                                        sendInviteMessage = false
-                                                    )
-                                                },
-                                                shape = amorControlShape()
-                                            ) {
-                                                Text("Contestar")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             val currentProfile = profile
                             val myName = currentProfile?.boyfriendName ?: "Tú"
@@ -1070,6 +1096,30 @@ private fun AuthenticatedAmorApp(
                                 ?.ifBlank { currentProfile.girlfriendName }
                                 ?: "Mi Amor"
 
+                            val lastReadSelf = selfStatus?.lastReadChatMillis ?: 0L
+                            val latestPartnerMsgMillis = chatMessages.lastOrNull { it.senderUid != user.uid }?.createdAt?.toDate()?.time ?: 0L
+                            val hasUnreadPartnerMsg = latestPartnerMsgMillis > lastReadSelf
+
+                            if (showFriendsSpace) {
+                                FriendsSpaceScreen(
+                                    friends = friendConnections,
+                                    selectedFriend = selectedFriendConnection,
+                                    notes = selectedFriendNotes,
+                                    currentUserId = user.uid,
+                                    isOnline = checkNetworkOnline(context),
+                                    onSelectFriend = { viewModel.selectFriendConnection(it) },
+                                    onAddFriend = { name, emoji, handle ->
+                                        viewModel.addFriendConnection(name, emoji, handle)
+                                    },
+                                    onSendQuickAction = { conn, noteType, emoji, text ->
+                                        viewModel.sendFriendQuickAction(conn, noteType, emoji, text)
+                                    },
+                                    onRemoveFriend = { connId ->
+                                        viewModel.removeFriendConnection(connId)
+                                    },
+                                    onBack = { showFriendsSpace = false }
+                                )
+                            } else {
                             AnimatedContent(
                                 targetState = currentTab,
                                 transitionSpec = {
@@ -1093,24 +1143,20 @@ private fun AuthenticatedAmorApp(
                                     distanceKm = distanceKm,
                                     myWeather = myWeather,
                                     partnerWeather = partnerWeather,
-                                    weatherLoading = weatherLoading,
                                     latestNoteIt = latestNoteIt,
                                     themePreset = themePreset,
                                     bondMode = bondMode,
                                     isWideLayout = isWideLayout,
                                     isAccountLoading = isInitializingAccount,
                                     accountErrorMessage = roomErrorMessage,
-                                    onChangeBondMode = { viewModel.setBondMode(it) },
                                     onOpenFriendRequests = { showFriendRequests = true },
                                     onToggleRelationshipMode = { nextMode -> viewModel.updateRelationshipMode(nextMode) },
-                                    onOpenCupidoAi = { cupidoAiMode = CupidoAiMode.LOVE_LETTER },
-                                    onOpenMoviesAi = { cupidoAiMode = CupidoAiMode.MOVIES_SERIES },
-                                    onOpenSmartAi = { cupidoAiMode = CupidoAiMode.SMART_COACH },
+                                    onOpenCupidoAi = { openCupidoAi(CupidoAiMode.LOVE_LETTER) },
+                                    onOpenMoviesAi = { openCupidoAi(CupidoAiMode.MOVIES_SERIES) },
                                     onOpenNoteItStudio = { showNoteItDialog = true },
                                     onOpenVideoCall = { showVideoCallDialog = true },
                                     onPinHomeWidget = { showWidgetCenter = true },
                                     onRefreshWeather = { viewModel.refreshRealWeather() },
-                                    onSearchCityWeather = { query -> viewModel.searchCityWeather(query) },
                                     onLogDailyMood = { emoji, label, note, slot ->
                                         viewModel.updateMyMood(emoji, label, note, slot)
                                     },
@@ -1138,24 +1184,6 @@ private fun AuthenticatedAmorApp(
                                             emoji = letter.emoji
                                         )
                                     },
-                                    onUpdatePet = { species, petName, outfit, hDelta, eDelta, hungerDelta, fedNow, bonusXpDelta, forcedStatus, resetLifecycle, feedback ->
-                                        viewModel.updatePet(
-                                            species = species,
-                                            petName = petName,
-                                            outfit = outfit,
-                                            happinessDelta = hDelta,
-                                            energyDelta = eDelta,
-                                            hungerDelta = hungerDelta,
-                                            fedNow = fedNow,
-                                            bonusXpDelta = bonusXpDelta,
-                                            forcedStatus = forcedStatus,
-                                            resetLifecycle = resetLifecycle,
-                                            feedbackMessage = feedback
-                                        )
-                                    },
-                                    onPurchaseOrEquipOutfit = { outfit ->
-                                        viewModel.purchaseOrEquipPetOutfit(outfit)
-                                    },
                                     onSubmitBlindAnswer = { dayKey, qId, qText, answerText ->
                                         viewModel.submitBlindQuestionAnswer(dayKey, qId, qText, answerText)
                                     },
@@ -1171,7 +1199,18 @@ private fun AuthenticatedAmorApp(
                                     onOpenHubTab = { tabIndex ->
                                         hubInitialTab = tabIndex
                                         currentTab = NavDestination.OUR_LOVE
-                                    }
+                                    },
+                                    sleepLogs = sleepLogs,
+                                    upcomingSpecialDates = upcomingSpecialDates,
+                                    gentleStreak = gentleStreakSummary,
+                                    friendCount = friendConnections.size,
+                                    showQuickGuide = hasDismissedHomeGuide == false,
+                                    onDismissQuickGuide = { viewModel.dismissHomeQuickGuide() },
+                                    onSelectQuickMood = { emoji, label ->
+                                        viewModel.selectQuickMood(emoji, label)
+                                    },
+                                    onOpenFriendsSpace = { showFriendsSpace = true },
+                                    onOpenSleepLogger = { showSleepDialog = true }
                                 )
 
                                 NavDestination.DISTANCE -> LongDistanceScreen(
@@ -1197,7 +1236,7 @@ private fun AuthenticatedAmorApp(
                                         AmorHaptics.performHeartbeatPulse(context)
                                         viewModel.sendVirtualHug()
                                     },
-                                    onOpenDistanceDateAi = { cupidoAiMode = CupidoAiMode.DISTANCE_DATE },
+                                    onOpenDistanceDateAi = { openCupidoAi(CupidoAiMode.DISTANCE_DATE) },
                                     onDiscoverPlaces = { category -> viewModel.discoverCouplePlaces(category) },
                                     onSavePlanToMemory = { title, body ->
                                         viewModel.saveMemory("plan", title, body, emoji = "✈️")
@@ -1257,11 +1296,11 @@ private fun AuthenticatedAmorApp(
                                     onPinNoteItWidget = { b64 ->
                                         pinSpecificWidget(AmorWidgetOption.NOTEIT_FRAME, customImageBase64 = b64)
                                     },
-                                    onOpenCupidoAi = { cupidoAiMode = CupidoAiMode.LOVE_LETTER },
+                                    onOpenCupidoAi = { openCupidoAi(CupidoAiMode.LOVE_LETTER) },
                                     onOpenNoteItStudio = { showNoteItDialog = true },
                                     onOpenVideoCall = { showVideoCallDialog = true },
-                                    onJoinInAppCall = { roomUrl, audioOnly ->
-                                        startInAppCall(roomUrl = roomUrl, audioOnly = audioOnly, sendInviteMessage = false)
+                                    onStartCall = { audioOnly ->
+                                        launchCallWithPermissions(if (audioOnly) CallType.VOICE else CallType.VIDEO)
                                     },
                                     bondMode = bondMode,
                                     isWideLayout = isWideLayout,
@@ -1316,7 +1355,7 @@ private fun AuthenticatedAmorApp(
                                         )
                                         currentTab = NavDestination.CHAT
                                     },
-                                    onOpenKaraokeAi = { cupidoAiMode = CupidoAiMode.KARAOKE_DUET },
+                                    onOpenKaraokeAi = { openCupidoAi(CupidoAiMode.KARAOKE_DUET) },
                                     onCompleteWorkout = { title, summary, emoji ->
                                         viewModel.saveMemory("fitness", title, summary, emoji = emoji)
                                         viewModel.triggerHearts()
@@ -1394,7 +1433,9 @@ private fun AuthenticatedAmorApp(
                                             msgType = "noteit",
                                             imageBase64 = imageB64
                                         )
-                                        syncWidgets(imageB64)
+                                        scope.launch(Dispatchers.IO) {
+                                            syncWidgets(imageB64)
+                                        }
                                         currentTab = NavDestination.CHAT
                                     },
                                     onSaveNoteItToGallery = { title, caption, imageB64 ->
@@ -1439,6 +1480,18 @@ private fun AuthenticatedAmorApp(
                                     },
                                     onPurchaseOrEquipOutfit = { outfit ->
                                         viewModel.purchaseOrEquipPetOutfit(outfit)
+                                    },
+                                    sleepLogs = sleepLogs,
+                                    hasUnreadNoteOrMessage = hasUnreadPartnerMsg,
+                                    partnerMoodEmoji = partnerStatus?.moodEmoji,
+                                    onPetGesture = { gesture, line ->
+                                        viewModel.interactWithPet(gesture, line)
+                                    },
+                                    onSaveSleep = { bedMin, wakeMin, note ->
+                                        viewModel.saveSleepRecord(bedMin, wakeMin, note)
+                                    },
+                                    onDeleteSleep = { logId ->
+                                        viewModel.deleteSleepRecord(logId)
                                     }
                                 )
 
@@ -1447,21 +1500,30 @@ private fun AuthenticatedAmorApp(
                                     coupleRoom = coupleRoom,
                                     selfStatus = selfStatus,
                                     themePreset = themePreset,
+                                    colorAccent = colorAccent,
+                                    quietModeEnabled = quietModeEnabled,
                                     fontPreset = fontPreset,
                                     bondMode = bondMode,
                                     relationshipMode = coupleRoom?.relationshipMode ?: "distance",
                                     soundMuted = soundMuted,
+                                    useSystemRingtone = useSystemRingtone,
+                                    vibrationEnabled = vibrationEnabled,
+                                    notificationSoundsEnabled = notificationSoundsEnabled,
                                     bgAnimationsEnabled = bgAnimationsEnabled,
                                     readReceiptsEnabled = readReceiptsEnabled,
                                     notificationsEnabled = notificationsEnabled,
                                     notifHour = notifHour,
                                     notifMinute = notifMinute,
+                                    specialDateLabel = specialDateLabel,
+                                    specialDateMillis = specialDateMillis,
                                     userEmail = user.email,
                                     isWideLayout = isWideLayout,
                                     isAccountLoading = isInitializingAccount,
                                     accountErrorMessage = roomErrorMessage,
                                     onOpenFriendRequests = { showFriendRequests = true },
                                     onSelectThemePreset = { viewModel.setThemePreset(it) },
+                                    onSelectColorAccent = { viewModel.setColorAccentPreset(it) },
+                                    onToggleQuietMode = { viewModel.setQuietModeEnabled(it) },
                                     onSelectFontPreset = { viewModel.setFontPreset(it) },
                                     onChangeBondMode = { viewModel.setBondMode(it) },
                                     onChangeRelationshipMode = { viewModel.updateRelationshipMode(it) },
@@ -1479,12 +1541,24 @@ private fun AuthenticatedAmorApp(
                                         currentTab = NavDestination.OUR_LOVE
                                     },
                                     onToggleSoundMuted = { viewModel.setSoundMuted(it) },
+                                    onToggleUseSystemRingtone = { viewModel.setUseSystemRingtone(it) },
+                                    onToggleVibrationEnabled = { viewModel.setVibrationEnabled(it) },
+                                    onToggleNotificationSounds = { viewModel.setNotificationSoundsEnabled(it) },
                                     onToggleBgAnimations = { viewModel.setBgAnimationsEnabled(it) },
                                     onToggleReadReceipts = { viewModel.setReadReceiptsEnabled(it) },
                                     onUpdateAvatar = { b64, url -> viewModel.updateMyAvatar(b64, url) },
                                     onRetryAccountSetup = { viewModel.retryAccountAndRoomSetup() },
+                                    usernameAvailability = usernameAvailability,
+                                    isSavingUsername = isSavingUsername,
+                                    usernameSaveError = usernameSaveError,
+                                    onUsernameInputChanged = { viewModel.onUsernameInputChanged(it) },
+                                    onSaveNewUsername = { viewModel.saveNewUsername(it) },
+                                    onReplayTutorial = { viewModel.openTutorial() },
                                     onSaveProfile = { myNameP, partnerNameP, nickP, annivP, reunionP ->
                                         viewModel.updateProfile(myNameP, partnerNameP, nickP, annivP, reunionP)
+                                    },
+                                    onSaveSpecialDate = { label, millis ->
+                                        viewModel.saveSpecialDate(label, millis)
                                     },
                                     onSaveNotifications = { enabled, hour, minute ->
                                         viewModel.updateNotificationSettings(enabled, hour, minute)
@@ -1503,20 +1577,25 @@ private fun AuthenticatedAmorApp(
                                         }
                                     },
                                     onSignOut = {
-                                        AmorWidgetProvider.clearSessionData(context)
                                         viewModel.prepareSignOut()
-                                        signOut(credentialManager = credentialManager, scope = scope)
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                AmorWidgetProvider.clearSessionData(context)
+                                            }
+                                            signOut(credentialManager = credentialManager, scope = scope)
+                                        }
                                     }
                                 )
                             }
                             }
+                            }
 
-                            if (currentTab in setOf(
+                            if (!showFriendsSpace && currentTab in setOf(
                                     NavDestination.HOME,
                                     NavDestination.DISTANCE,
                                     NavDestination.GAMES,
                                     NavDestination.OUR_LOVE
-                                ) && activeCallSession == null
+                                ) && !callUiState.isActive
                             ) {
                                 val isPipBoy = isPipBoyTerminalTheme()
                                 val varkaShape = if (isPipBoy) RoundedCornerShape(10.dp) else RoundedCornerShape(999.dp)
@@ -1531,7 +1610,7 @@ private fun AuthenticatedAmorApp(
                                     else -> MaterialTheme.colorScheme.onPrimaryContainer
                                 }
                                 Surface(
-                                    onClick = { cupidoAiMode = CupidoAiMode.SMART_COACH },
+                                    onClick = { openCupidoAi(CupidoAiMode.SMART_COACH) },
                                     shape = varkaShape,
                                     color = varkaBg,
                                     contentColor = varkaContent,
@@ -1580,7 +1659,7 @@ private fun AuthenticatedAmorApp(
 
     if (showFriendRequests) {
         FriendRequestDialog(
-            myHandle = profile?.handle.orEmpty(),
+            myHandle = profile?.effectiveHandleDisplay().orEmpty(),
             memberCount = coupleRoom?.memberUids?.size ?: 1,
             partnerDisplayName = profile?.girlfriendName ?: "Mi Amor",
             currentMode = coupleRoom?.relationshipMode ?: "distance",
@@ -1622,7 +1701,9 @@ private fun AuthenticatedAmorApp(
                     emoji = "🎨",
                     imageBase64 = imageB64
                 )
-                syncWidgets(imageB64)
+                scope.launch(Dispatchers.IO) {
+                    syncWidgets(imageB64)
+                }
                 showNoteItDialog = false
                 currentTab = NavDestination.CHAT
             },
@@ -1645,18 +1726,13 @@ private fun AuthenticatedAmorApp(
 
     if (showVideoCallDialog) {
         val activeProf = profile
-        val myName = activeProf?.boyfriendName ?: "Tú"
-        val partnerName = activeProf?.girlfriendNickname?.ifBlank { activeProf.girlfriendName } ?: "Mi Amor"
+        val partnerName = partnerStatus?.displayName?.ifBlank { null }
+            ?: activeProf?.girlfriendNickname?.ifBlank { activeProf.girlfriendName }
+            ?: "Tu Vínculo"
         VideoCallDialog(
-            coupleId = activeProf?.coupleId.orEmpty(),
-            myName = myName,
             partnerName = partnerName,
-            onStartInAppVideoCall = { roomUrl ->
-                startInAppCall(roomUrl = roomUrl, audioOnly = false, sendInviteMessage = true)
-            },
-            onStartInAppVoiceCall = { roomUrl ->
-                startInAppCall(roomUrl = roomUrl, audioOnly = true, sendInviteMessage = true)
-            },
+            onStartInAppVideoCall = { launchCallWithPermissions(CallType.VIDEO) },
+            onStartInAppVoiceCall = { launchCallWithPermissions(CallType.VOICE) },
             onDismiss = { showVideoCallDialog = false }
         )
     }
@@ -1671,11 +1747,21 @@ private fun AuthenticatedAmorApp(
         )
     }
 
-    activeCallSession?.let { callSession ->
+    if (callUiState.isActive) {
         InAppCallScreen(
-            session = callSession,
-            myName = profile?.boyfriendName ?: "Tú",
-            onHangUp = { activeCallSession = null }
+            state = callUiState,
+            onAcceptCall = { viewModel.acceptIncomingCall() },
+            onDeclineCall = { viewModel.declineIncomingCall() },
+            onHangUp = { viewModel.hangUpCall() },
+            onStopRingtoneImmediate = { viewModel.stopIncomingRingtoneImmediate() },
+            onToggleMute = { viewModel.toggleCallMute() },
+            onToggleSpeaker = { viewModel.toggleCallSpeaker() },
+            onToggleCamera = { viewModel.toggleCallCamera() },
+            onSwitchCamera = { viewModel.switchCallCamera() },
+            onAttachLocalRenderer = { viewModel.attachLocalVideoRenderer(it) },
+            onDetachLocalRenderer = { viewModel.detachLocalVideoRenderer(it) },
+            onAttachRemoteRenderer = { viewModel.attachRemoteVideoRenderer(it) },
+            onDetachRemoteRenderer = { viewModel.detachRemoteVideoRenderer(it) }
         )
     }
 
@@ -1685,6 +1771,9 @@ private fun AuthenticatedAmorApp(
             aiState = aiState,
             initialMode = activeMode,
             bondMode = bondMode,
+            onModeSelected = { selectedMode ->
+                cupidoAiMode = selectedMode
+            },
             onAskAi = { mode, ctx ->
                 cupidoAiMode = mode
                 viewModel.askCupidoAi(mode, ctx)
@@ -1713,9 +1802,63 @@ private fun AuthenticatedAmorApp(
                 viewModel.saveMemory(memType, title, body, emoji = activeMode.emoji)
             },
             onReset = { viewModel.resetCupidoAi() },
-            onDismiss = { cupidoAiMode = null }
+            onDismiss = {
+                viewModel.resetCupidoAi()
+                cupidoAiMode = null
+            }
         )
     }
+
+    if (showSleepDialog) {
+        val activeProf = profile
+        val myName = activeProf?.boyfriendName ?: "Tú"
+        val partnerNick = activeProf?.girlfriendNickname
+            ?.ifBlank { activeProf.girlfriendName }
+            ?: "Tu Pareja"
+        AlertDialog(
+            onDismissRequest = { showSleepDialog = false },
+            title = { Text("Registro de Sueño 🌙", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    SleepTrackerPanel(
+                        sleepLogs = sleepLogs,
+                        currentUserId = user.uid,
+                        myName = myName,
+                        partnerName = partnerNick,
+                        onSaveSleep = { bedMin, wakeMin, note ->
+                            viewModel.saveSleepRecord(bedMin, wakeMin, note)
+                        },
+                        onDeleteSleep = { logId ->
+                            viewModel.deleteSleepRecord(logId)
+                        }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSleepDialog = false }) {
+                    Text("Cerrar")
+                }
+            }
+        )
+    }
+
+    if (!callUiState.isActive && (showTutorialModal || (isAccountInitialized && hasSeenTutorial == false))) {
+        OnboardingTutorialOverlay(
+            onComplete = { viewModel.completeTutorial() }
+        )
+    }
+}
+
+private fun checkNetworkOnline(context: android.content.Context): Boolean {
+    val cm = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        ?: return true
+    val network = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(network) ?: return false
+    return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
 
 @Composable

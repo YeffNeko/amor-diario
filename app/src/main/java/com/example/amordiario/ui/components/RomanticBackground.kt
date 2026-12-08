@@ -23,12 +23,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.amordiario.data.AmorThemePreset
+import com.example.amordiario.data.ColorAccentPreset
 import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
 fun RomanticBackground(
     themePreset: AmorThemePreset = AmorThemePreset.ROSE_CLASSIC,
+    colorAccent: ColorAccentPreset = ColorAccentPreset.THEME_DEFAULT,
+    quietMode: Boolean = false,
     isDark: Boolean = themePreset.isDark,
     animationsEnabled: Boolean = true,
     modifier: Modifier = Modifier,
@@ -40,26 +43,34 @@ fun RomanticBackground(
         themePreset
     }
 
-    val (targetTop, targetMid, targetBottom) = when (resolvedPreset) {
-        AmorThemePreset.STARRY_NIGHT -> Triple(Color(0xFF0E081F), Color(0xFF1F0C36), Color(0xFF140B24))
-        AmorThemePreset.LAVENDER -> Triple(Color(0xFFF6EEFF), Color(0xFFECE0FF), Color(0xFFFDF9FF))
-        AmorThemePreset.SUNSET -> Triple(Color(0xFFFFEFE6), Color(0xFFFFDDD0), Color(0xFFFFF8F2))
-        AmorThemePreset.MINT -> Triple(Color(0xFFE7F9F2), Color(0xFFD6F4EB), Color(0xFFF5FCFA))
-        AmorThemePreset.ROSE_CLASSIC -> Triple(Color(0xFFFAF6F8), Color(0xFFF5EEF2), Color(0xFFFAF7F9))
-        AmorThemePreset.FALLOUT_VAULT3 -> Triple(Color(0xFF020904), Color(0xFF041408), Color(0xFF020904))
-        AmorThemePreset.FALLOUT_VAULT4 -> Triple(Color(0xFF0B1422), Color(0xFF14253D), Color(0xFF0D1726))
-        AmorThemePreset.MINECRAFT_CRAFT -> Triple(Color(0xFFE2F5FF), Color(0xFFECFAE8), Color(0xFFF4EDE4))
-        AmorThemePreset.FORTNITE_PULSE -> Triple(Color(0xFF120729), Color(0xFF230E4D), Color(0xFF101233))
-        AmorThemePreset.CHAMPAGNE_WEDDING -> Triple(Color(0xFFFFFBF2), Color(0xFFFBF0DE), Color(0xFFFFF8F2))
-        AmorThemePreset.VINTAGE_LETTERS -> Triple(Color(0xFFFAF0E3), Color(0xFFF3E2CF), Color(0xFFFCF6EE))
-        AmorThemePreset.PASTEL_KITTIES -> Triple(Color(0xFFFFF0EE), Color(0xFFFFE4DF), Color(0xFFFFF9F7))
-        AmorThemePreset.COTTON_BUNNIES -> Triple(Color(0xFFEDF4FF), Color(0xFFFCE9F3), Color(0xFFF7FAFF))
-        AmorThemePreset.HONEY_BEARS -> Triple(Color(0xFFFFF4E0), Color(0xFFFCE6C4), Color(0xFFFFF9F0))
-        AmorThemePreset.BEACH_SUNSET -> Triple(Color(0xFFE2F9FC), Color(0xFFFFF0E0), Color(0xFFF2FBFD))
-        AmorThemePreset.AURORA_BOREALIS -> Triple(Color(0xFF05131F), Color(0xFF0B2536), Color(0xFF081421))
-        AmorThemePreset.CHERRY_GARDEN -> Triple(Color(0xFFFFEDF4), Color(0xFFFCE5EE), Color(0xFFFFF9FB))
-        AmorThemePreset.MOUNTAIN_CABIN -> Triple(Color(0xFF120F0D), Color(0xFF241B15), Color(0xFF14110F))
-        AmorThemePreset.LIQUID_GLASS -> Triple(Color(0xFF1648B8), Color(0xFF0284C7), Color(0xFF5B21B6))
+    val (targetTop, targetMid, targetBottom) = when {
+        colorAccent == ColorAccentPreset.NIGHT_TRANQUIL ->
+            Triple(Color(0xFF0C111D), Color(0xFF141C2E), Color(0xFF0E131F))
+        quietMode && !resolvedPreset.isDark ->
+            Triple(Color(0xFFF0F2F6), Color(0xFFEBEFF5), Color(0xFFF4F6FA))
+        quietMode && resolvedPreset.isDark ->
+            Triple(Color(0xFF0E121B), Color(0xFF151B28), Color(0xFF101520))
+        else -> when (resolvedPreset) {
+            AmorThemePreset.STARRY_NIGHT -> Triple(Color(0xFF0E081F), Color(0xFF1F0C36), Color(0xFF140B24))
+            AmorThemePreset.LAVENDER -> Triple(Color(0xFFF6EEFF), Color(0xFFECE0FF), Color(0xFFFDF9FF))
+            AmorThemePreset.SUNSET -> Triple(Color(0xFFFFEFE6), Color(0xFFFFDDD0), Color(0xFFFFF8F2))
+            AmorThemePreset.MINT -> Triple(Color(0xFFE7F9F2), Color(0xFFD6F4EB), Color(0xFFF5FCFA))
+            AmorThemePreset.ROSE_CLASSIC -> Triple(Color(0xFFFAF6F8), Color(0xFFF5EEF2), Color(0xFFFAF7F9))
+            AmorThemePreset.FALLOUT_VAULT3 -> Triple(Color(0xFF020904), Color(0xFF041408), Color(0xFF020904))
+            AmorThemePreset.FALLOUT_VAULT4 -> Triple(Color(0xFF0B1422), Color(0xFF14253D), Color(0xFF0D1726))
+            AmorThemePreset.MINECRAFT_CRAFT -> Triple(Color(0xFFE2F5FF), Color(0xFFECFAE8), Color(0xFFF4EDE4))
+            AmorThemePreset.FORTNITE_PULSE -> Triple(Color(0xFF120729), Color(0xFF230E4D), Color(0xFF101233))
+            AmorThemePreset.CHAMPAGNE_WEDDING -> Triple(Color(0xFFFFFBF2), Color(0xFFFBF0DE), Color(0xFFFFF8F2))
+            AmorThemePreset.VINTAGE_LETTERS -> Triple(Color(0xFFFAF0E3), Color(0xFFF3E2CF), Color(0xFFFCF6EE))
+            AmorThemePreset.PASTEL_KITTIES -> Triple(Color(0xFFFFF0EE), Color(0xFFFFE4DF), Color(0xFFFFF9F7))
+            AmorThemePreset.COTTON_BUNNIES -> Triple(Color(0xFFEDF4FF), Color(0xFFFCE9F3), Color(0xFFF7FAFF))
+            AmorThemePreset.HONEY_BEARS -> Triple(Color(0xFFFFF4E0), Color(0xFFFCE6C4), Color(0xFFFFF9F0))
+            AmorThemePreset.BEACH_SUNSET -> Triple(Color(0xFFE2F9FC), Color(0xFFFFF0E0), Color(0xFFF2FBFD))
+            AmorThemePreset.AURORA_BOREALIS -> Triple(Color(0xFF05131F), Color(0xFF0B2536), Color(0xFF081421))
+            AmorThemePreset.CHERRY_GARDEN -> Triple(Color(0xFFFFEDF4), Color(0xFFFCE5EE), Color(0xFFFFF9FB))
+            AmorThemePreset.MOUNTAIN_CABIN -> Triple(Color(0xFF120F0D), Color(0xFF241B15), Color(0xFF14110F))
+            AmorThemePreset.LIQUID_GLASS -> Triple(Color(0xFF1648B8), Color(0xFF0284C7), Color(0xFF5B21B6))
+        }
     }
 
     val topColor by animateColorAsState(targetValue = targetTop, animationSpec = tween(450), label = "bg_top")

@@ -8,6 +8,9 @@ import android.os.VibratorManager
 
 object AmorHaptics {
 
+    @Volatile
+    var enabled: Boolean = true
+
     @Suppress("DEPRECATION")
     private fun getVibrator(context: Context): Vibrator? {
         return try {
@@ -23,6 +26,7 @@ object AmorHaptics {
     }
 
     fun performSoftTap(context: Context) {
+        if (!enabled) return
         val vibrator = getVibrator(context) ?: return
         try {
             if (!vibrator.hasVibrator()) return
@@ -37,6 +41,7 @@ object AmorHaptics {
     }
 
     fun performWhisperFeedback(context: Context) {
+        if (!enabled) return
         val vibrator = getVibrator(context) ?: return
         try {
             if (!vibrator.hasVibrator()) return
@@ -46,6 +51,7 @@ object AmorHaptics {
     }
 
     fun performHeartbeatPulse(context: Context) {
+        if (!enabled) return
         val vibrator = getVibrator(context) ?: return
         try {
             if (!vibrator.hasVibrator()) return

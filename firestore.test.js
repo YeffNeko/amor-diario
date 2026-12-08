@@ -621,3 +621,447 @@ test("Pet clothing store, voice whispers, capsules, home_date, and blindQuestion
     })
   );
 });
+
+test("Real-time Couple Calls & ICE signaling enforce memberUids, valid transitions, terminal lock, and outsider isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const eveDb = testEnv.authenticatedContext(EVE_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+  const coupleId = "COUPLE-CALL-1";
+  const callId = "call_123456";
+
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).set({
+      ownerUid: ALICE_UID,
+      memberUids: [ALICE_UID, BOB_UID],
+      relationshipMode: "distance",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Self-call is rejected
+  await assertFails(
+    aliceDb.collection("couples").doc(coupleId).collection("calls").doc("call_self").set({
+      coupleId,
+      callerId: ALICE_UID,
+      callerName: "Alice",
+      calleeId: ALICE_UID,
+      calleeName: "Alice",
+      memberUids: [ALICE_UID, BOB_UID],
+      callType: "voice",
+      status: "RINGING",
+      createdAtMillis: Date.now() - 1000,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Alice creates a RINGING video call
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).collection("calls").doc(callId).set({
+      coupleId,
+      callerId: ALICE_UID,
+      callerName: "Alice",
+      calleeId: BOB_UID,
+      calleeName: "Bob",
+      memberUids: [ALICE_UID, BOB_UID],
+      callType: "video",
+      status: "RINGING",
+      createdAtMillis: Date.now() - 1000,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Caller attaches offerSdp while RINGING
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).collection("calls").doc(callId).update({
+      offerSdp: "v=0\r\no=- 123 2 IN IP4 127.0.0.1\r\n",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Outsider Eve cannot read, list, update, or add ICE candidates
+  await assertFails(eveDb.collection("couples").doc(coupleId).collection("calls").doc(callId).get());
+  await assertFails(eveDb.collection("couples").doc(coupleId).collection("calls").get());
+  await assertFails(
+    eveDb.collection("couples").doc(coupleId).collection("calls").where("memberUids", "array-contains", ALICE_UID).get()
+  );
+  await assertFails(
+    eveDb.collection("couples").doc(coupleId).collection("calls").doc(callId).update({
+      status: "ENDED",
+      endedByUid: EVE_UID,
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Callee Bob queries calls and accepts RINGING -> CONNECTING, then supplies answerSdp
+  await assertSucceeds(
+    bobDb.collection("couples").doc(coupleId).collection("calls").where("memberUids", "array-contains", BOB_UID).get()
+  );
+  await assertSucceeds(
+    bobDb.collection("couples").doc(coupleId).collection("calls").doc(callId).update({
+      status: "CONNECTING",
+      updatedAt: new Date(Date.now() - 350),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("couples").doc(coupleId).collection("calls").doc(callId).update({
+      status: "CONNECTING",
+      answerSdp: "v=0\r\no=- 456 2 IN IP4 127.0.0.1\r\n",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+
+  // Both exchange ICE candidates
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).collection("calls").doc(callId).collection("iceCandidates").doc("ice_a1").set({
+      coupleId,
+      callId,
+      senderUid: ALICE_UID,
+      memberUids: [ALICE_UID, BOB_UID],
+      sdpMid: "0",
+      sdpMLineIndex: 0,
+      sdpCandidate: "candidate:1 1 UDP 2122252543 192.168.1.2 54321 typ host",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("couples").doc(coupleId).collection("calls").doc(callId).collection("iceCandidates")
+      .where("memberUids", "array-contains", BOB_UID).get()
+  );
+  await assertFails(
+    eveDb.collection("couples").doc(coupleId).collection("calls").doc(callId).collection("iceCandidates").doc("ice_eve").set({
+      coupleId,
+      callId,
+      senderUid: EVE_UID,
+      memberUids: [ALICE_UID, BOB_UID],
+      sdpMid: "0",
+      sdpMLineIndex: 0,
+      sdpCandidate: "candidate:99",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Transition CONNECTING -> CONNECTED, then ENDED
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).collection("calls").doc(callId).update({
+      status: "CONNECTED",
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("couples").doc(coupleId).collection("calls").doc(callId).update({
+      status: "ENDED",
+      endedByUid: BOB_UID,
+      endedReason: "hangup",
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Terminal state lock: once ENDED, nobody can revert or mutate status
+  await assertFails(
+    aliceDb.collection("couples").doc(coupleId).collection("calls").doc(callId).update({
+      status: "RINGING",
+      endedByUid: ALICE_UID,
+      updatedAt: new Date(Date.now() - 50),
+    })
+  );
+});
+
+test("Couple Sleep Logs allow couple reads/own writes while blocking outsider and partner overwrites", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const eveDb = testEnv.authenticatedContext(EVE_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+  const coupleId = "COUPLE-SLEEP-1";
+  const logId = `2026-12-08_${ALICE_UID}`;
+
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).set({
+      ownerUid: ALICE_UID,
+      memberUids: [ALICE_UID, BOB_UID],
+      relationshipMode: "distance",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Alice logs overnight sleep (23:30 -> 07:15 = 465 mins)
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).collection("sleepLogs").doc(logId).set({
+      coupleId,
+      userId: ALICE_UID,
+      authorName: "Alice",
+      memberUids: [ALICE_UID, BOB_UID],
+      dayKey: "2026-12-08",
+      bedTimeMinutes: 1410,
+      wakeTimeMinutes: 435,
+      durationMinutes: 465,
+      qualityKey: "full",
+      note: "Dormí súper tranquila",
+      loggedAtMillis: Date.now() - 1500,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob can query and view Alice's sleep log
+  await assertSucceeds(
+    bobDb.collection("couples").doc(coupleId).collection("sleepLogs")
+      .where("memberUids", "array-contains", BOB_UID).get()
+  );
+
+  // Alice can update her own sleep log
+  await assertSucceeds(
+    aliceDb.collection("couples").doc(coupleId).collection("sleepLogs").doc(logId).update({
+      durationMinutes: 480,
+      wakeTimeMinutes: 450,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Bob cannot overwrite or delete Alice's sleep log
+  await assertFails(
+    bobDb.collection("couples").doc(coupleId).collection("sleepLogs").doc(logId).update({
+      durationMinutes: 300,
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  await assertFails(
+    bobDb.collection("couples").doc(coupleId).collection("sleepLogs").doc(logId).delete()
+  );
+
+  // Outsider Eve cannot read or write sleep logs
+  await assertFails(
+    eveDb.collection("couples").doc(coupleId).collection("sleepLogs").doc(logId).get()
+  );
+  await assertFails(
+    eveDb.collection("couples").doc(coupleId).collection("sleepLogs").doc("eve_log").set({
+      coupleId,
+      userId: EVE_UID,
+      authorName: "Eve",
+      memberUids: [ALICE_UID, BOB_UID, EVE_UID],
+      dayKey: "2026-12-08",
+      bedTimeMinutes: 1380,
+      wakeTimeMinutes: 420,
+      durationMinutes: 480,
+      qualityKey: "full",
+      loggedAtMillis: Date.now() - 1000,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Invalid duration (< 15 mins or > 1440 mins) rejected
+  await assertFails(
+    bobDb.collection("couples").doc(coupleId).collection("sleepLogs").doc("bad_sleep").set({
+      coupleId,
+      userId: BOB_UID,
+      authorName: "Bob",
+      memberUids: [ALICE_UID, BOB_UID],
+      dayKey: "2026-12-08",
+      bedTimeMinutes: 1380,
+      wakeTimeMinutes: 420,
+      durationMinutes: 1500,
+      qualityKey: "full",
+      loggedAtMillis: Date.now() - 1000,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});
+
+test("Lightweight Friends Space supports solo/linked friends, notes, and strict outsider isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const eveDb = testEnv.authenticatedContext(EVE_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+  const soloConnId = "friend_solo_1";
+  const linkedConnId = "friend_linked_1";
+
+  // Solo local friend contact (memberUids size 1)
+  await assertSucceeds(
+    aliceDb.collection("friendConnections").doc(soloConnId).set({
+      ownerUid: ALICE_UID,
+      memberUids: [ALICE_UID],
+      friendName: "Sofía",
+      emoji: "☕",
+      lastInteractionMillis: Date.now() - 1000,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Linked friend connection between Alice and Bob
+  await assertSucceeds(
+    aliceDb.collection("friendConnections").doc(linkedConnId).set({
+      ownerUid: ALICE_UID,
+      memberUids: [ALICE_UID, BOB_UID],
+      friendUid: BOB_UID,
+      friendHandle: "@bob26",
+      friendName: "Bob",
+      emoji: "🤝",
+      lastInteractionMillis: Date.now() - 1000,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Alice sends quick greeting note to Bob
+  await assertSucceeds(
+    aliceDb.collection("friendConnections").doc(linkedConnId).collection("notes").doc("note_1").set({
+      connectionId: linkedConnId,
+      senderUid: ALICE_UID,
+      senderName: "Alice",
+      memberUids: [ALICE_UID, BOB_UID],
+      noteType: "greeting",
+      emoji: "👋",
+      text: "¡Hola Bob! ¿Cómo va tu día?",
+      createdAtMillis: Date.now() - 800,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob reads friend connection and replies with reaction
+  await assertSucceeds(
+    bobDb.collection("friendConnections").where("memberUids", "array-contains", BOB_UID).get()
+  );
+  await assertSucceeds(
+    bobDb.collection("friendConnections").doc(linkedConnId).collection("notes").doc("note_2").set({
+      connectionId: linkedConnId,
+      senderUid: BOB_UID,
+      senderName: "Bob",
+      memberUids: [ALICE_UID, BOB_UID],
+      noteType: "reaction",
+      emoji: "⚡",
+      text: "¡Todo súper bien! Ánimo hoy",
+      createdAtMillis: Date.now() - 500,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Outsider Eve cannot read, list, or inject notes
+  await assertFails(eveDb.collection("friendConnections").doc(linkedConnId).get());
+  await assertFails(eveDb.collection("friendConnections").doc(soloConnId).get());
+  await assertFails(
+    eveDb.collection("friendConnections").where("memberUids", "array-contains", ALICE_UID).get()
+  );
+  await assertFails(
+    eveDb.collection("friendConnections").doc(linkedConnId).collection("notes").doc("note_eve").set({
+      connectionId: linkedConnId,
+      senderUid: EVE_UID,
+      senderName: "Eve",
+      memberUids: [ALICE_UID, BOB_UID],
+      noteType: "note",
+      emoji: "👀",
+      text: "Intrusa",
+      createdAtMillis: Date.now() - 300,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Sender can delete own note, cannot edit note
+  await assertFails(
+    aliceDb.collection("friendConnections").doc(linkedConnId).collection("notes").doc("note_1").update({
+      text: "Edited",
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("friendConnections").doc(linkedConnId).collection("notes").doc("note_1").delete()
+  );
+});
+
+test("Usernames index enforces format (a-z0-9._, 3..20), uniqueness, atomic swap, and forbids scraping", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  // Unauthenticated access denied
+  await assertFails(unauthDb.collection("usernames").doc("alice.26").get());
+
+  // Invalid usernames (too short, uppercase, spaces, >20 chars) denied
+  await assertFails(
+    aliceDb.collection("usernames").doc("ab").set({ uid: ALICE_UID, updatedAt: now })
+  );
+  await assertFails(
+    aliceDb.collection("usernames").doc("Alice.26").set({ uid: ALICE_UID, updatedAt: now })
+  );
+  await assertFails(
+    aliceDb.collection("usernames").doc("a".repeat(21)).set({ uid: ALICE_UID, updatedAt: now })
+  );
+
+  // Valid normalized username with dot & underscore succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      myLoveId: "AMOR-1001",
+      handle: "@alice.26_ok",
+      handleKey: "alice26_ok",
+      username: "alice.26_ok",
+      boyfriendName: "Alice",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("usernames").doc("alice.26_ok").set({
+      uid: ALICE_UID,
+      username: "alice.26_ok",
+      displayName: "Alice",
+      updatedAt: now,
+    })
+  );
+
+  // Bob can look up exact username, cannot list/scrape, cannot hijack or delete Alice's username
+  await assertSucceeds(bobDb.collection("usernames").doc("alice.26_ok").get());
+  await assertFails(bobDb.collection("usernames").get());
+  await assertFails(
+    bobDb.collection("usernames").doc("alice.26_ok").set({
+      uid: BOB_UID,
+      updatedAt: now,
+    })
+  );
+  await assertFails(bobDb.collection("usernames").doc("alice.26_ok").delete());
+
+  // Alice performs atomic swap via runTransaction from alice.26_ok -> alice_new.27
+  await assertSucceeds(
+    aliceDb.runTransaction(async (tx) => {
+      const userRef = aliceDb.collection("users").doc(ALICE_UID);
+      const oldRef = aliceDb.collection("usernames").doc("alice.26_ok");
+      const newRef = aliceDb.collection("usernames").doc("alice_new.27");
+
+      const userSnap = await tx.get(userRef);
+      const newSnap = await tx.get(newRef);
+      const oldSnap = await tx.get(oldRef);
+      if (newSnap.exists) throw new Error("Already exists");
+      if (!userSnap.exists) throw new Error("Missing profile");
+
+      const ts = new Date(Date.now() - 500);
+      tx.set(newRef, { uid: ALICE_UID, username: "alice_new.27", displayName: "Alice", updatedAt: ts });
+      tx.update(userRef, { username: "alice_new.27", handle: "@alice_new.27", updatedAt: ts });
+      if (oldSnap.exists) tx.delete(oldRef);
+    })
+  );
+
+  // Old username is freed so Bob can now claim it
+  await assertSucceeds(
+    bobDb.collection("usernames").doc("alice.26_ok").set({
+      uid: BOB_UID,
+      username: "alice.26_ok",
+      displayName: "Bob",
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+});
+
+
+

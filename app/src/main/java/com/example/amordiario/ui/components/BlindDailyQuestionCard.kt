@@ -120,6 +120,7 @@ fun BlindDailyQuestionCard(
                         )
                     }
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 Surface(
                     shape = if (isPipBoy) RoundedCornerShape(2.dp) else RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.primaryContainer
@@ -129,6 +130,8 @@ fun BlindDailyQuestionCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
@@ -238,7 +241,7 @@ fun BlindDailyQuestionCard(
                                 fontWeight = FontWeight.Bold
                             )
                             if (bothAnswered) {
-                                Text(partnerAnswer?.answerText.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                                Text(partnerAnswer.answerText, style = MaterialTheme.typography.bodyMedium)
                             } else {
                                 Box(
                                     modifier = Modifier
@@ -284,7 +287,7 @@ fun BlindDailyQuestionCard(
                                 onShareUnlockedToChat(
                                     "🔓 Pregunta Ciega del Día:\n\"${todayQuestion.question}\"\n\n" +
                                         "💖 $myName: ${myAnswer.answerText}\n" +
-                                        "💞 ${partnerAnswer?.authorName ?: partnerName}: ${partnerAnswer?.answerText}"
+                                        "💞 ${partnerAnswer.authorName}: ${partnerAnswer.answerText}"
                                 )
                             },
                             shape = amorControlShape(),

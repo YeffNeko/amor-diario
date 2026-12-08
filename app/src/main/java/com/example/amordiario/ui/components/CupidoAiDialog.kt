@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -40,8 +42,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.amordiario.ai.CupidoAiMode
@@ -54,6 +59,7 @@ fun CupidoAiDialog(
     aiState: AiUiState,
     initialMode: CupidoAiMode = CupidoAiMode.LOVE_LETTER,
     bondMode: BondMode = BondMode.COUPLE,
+    onModeSelected: (CupidoAiMode) -> Unit = {},
     onAskAi: (CupidoAiMode, String) -> Unit,
     onSendToChat: (String) -> Unit,
     onSaveToJar: (String, String) -> Unit,
@@ -61,10 +67,15 @@ fun CupidoAiDialog(
     onDismiss: () -> Unit
 ) {
     val isFriends = bondMode == BondMode.FRIENDS
+    val focusManager = LocalFocusManager.current
     var selectedMode by remember(initialMode) { mutableStateOf(initialMode) }
     var userContext by remember { mutableStateOf("") }
+    val dismissCleanly: () -> Unit = {
+        focusManager.clearFocus(force = true)
+        onDismiss()
+    }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = dismissCleanly) {
         Surface(
             shape = amorCardShape(),
             color = MaterialTheme.colorScheme.surface,
@@ -109,7 +120,7 @@ fun CupidoAiDialog(
                             )
                         }
                     }
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = dismissCleanly) {
                         Icon(Icons.Default.Close, contentDescription = "Cerrar Varka")
                     }
                 }
@@ -121,7 +132,10 @@ fun CupidoAiDialog(
                     CupidoAiMode.entries.forEach { mode ->
                         FilterChip(
                             selected = selectedMode == mode,
-                            onClick = { selectedMode = mode },
+                            onClick = {
+                                selectedMode = mode
+                                onModeSelected(mode)
+                            },
                             label = { Text("${mode.emoji} ${mode.label}") },
                             modifier = Modifier.testTag("ai_mode_${mode.name.lowercase()}")
                         )
@@ -150,9 +164,18 @@ fun CupidoAiDialog(
                     }
                 }
 
+                val isBusy = aiState is AiUiState.Loading || aiState is AiUiState.Streaming
+                val triggerGenerate: () -> Unit = {
+                    if (!isBusy) {
+                        focusManager.clearFocus(force = true)
+                        onAskAi(selectedMode, userContext.trim())
+                    }
+                }
+
                 OutlinedTextField(
                     value = userContext,
                     onValueChange = { userContext = it },
+                    enabled = true,
                     label = {
                         Text(
                             if (selectedMode == CupidoAiMode.MOVIES_SERIES) "Género, plataforma o película parecida"
@@ -172,6 +195,21 @@ fun CupidoAiDialog(
                             }
                         )
                     },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = triggerGenerate,
+                            enabled = !isBusy,
+                            modifier = Modifier.testTag("ai_quick_send_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "Enviar consulta a Varka",
+                                tint = if (!isBusy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { triggerGenerate() }),
                     minLines = 2,
                     maxLines = 3,
                     shape = amorControlShape(),
@@ -181,8 +219,8 @@ fun CupidoAiDialog(
                 )
 
                 Button(
-                    onClick = { onAskAi(selectedMode, userContext) },
-                    enabled = aiState !is AiUiState.Loading && aiState !is AiUiState.Streaming,
+                    onClick = triggerGenerate,
+                    enabled = !isBusy,
                     shape = amorControlShape(),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -192,12 +230,15 @@ fun CupidoAiDialog(
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (aiState is AiUiState.Loading || aiState is AiUiState.Streaming) {
+                        text = if (isBusy) {
                             "Inspirando a Varka..."
                         } else {
                             "Generar con Varka"
                         },
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -213,15 +254,24 @@ fun CupidoAiDialog(
                                 )
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(16.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
                                     Text(
                                         text = "Escribiendo algo especial para ustedes...",
-                                        style = MaterialTheme.typography.bodyMedium
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    OutlinedButton(
+                                        onClick = onReset,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Text("Cancelar", maxLines = 1, softWrap = false)
+                                    }
                                 }
                             }
                         }
@@ -244,14 +294,15 @@ fun CupidoAiDialog(
                                 mode = selectedMode,
                                 onSendToChat = {
                                     onSendToChat(state.text)
-                                    onDismiss()
+                                    dismissCleanly()
                                 },
                                 onSaveToJar = {
                                     onSaveToJar("${selectedMode.emoji} ${selectedMode.label}", state.text)
                                 },
                                 onRetry = {
+                                    focusManager.clearFocus(force = true)
                                     onReset()
-                                    onAskAi(selectedMode, userContext)
+                                    onAskAi(selectedMode, userContext.trim())
                                 }
                             )
                         }
@@ -273,10 +324,29 @@ fun CupidoAiDialog(
                                         color = MaterialTheme.colorScheme.onErrorContainer,
                                         style = MaterialTheme.typography.bodyMedium
                                     )
-                                    OutlinedButton(onClick = { onAskAi(selectedMode, userContext) }) {
-                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Reintentar")
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                focusManager.clearFocus(force = true)
+                                                onReset()
+                                                onAskAi(selectedMode, userContext.trim())
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                        ) {
+                                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Reintentar", maxLines = 1, softWrap = false)
+                                        }
+                                        OutlinedButton(
+                                            onClick = dismissCleanly,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                        ) {
+                                            Text("Cerrar", maxLines = 1, softWrap = false)
+                                        }
                                     }
                                 }
                             }
@@ -322,32 +392,48 @@ private fun AiResultCard(
             if (!isStreaming) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (onSendToChat != null) {
                         Button(
                             onClick = onSendToChat,
                             shape = amorControlShape(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 42.dp)
                                 .testTag("send_ai_to_chat_button")
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Filled.Send,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Al Chat 💌")
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                "Al Chat 💌",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                     if (onSaveToJar != null) {
                         OutlinedButton(
                             onClick = onSaveToJar,
                             shape = amorControlShape(),
-                            modifier = Modifier.testTag("save_ai_to_jar_button")
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .heightIn(min = 42.dp)
+                                .testTag("save_ai_to_jar_button")
                         ) {
-                            Text("Al Frasco 🍯")
+                            Text(
+                                "Al Frasco 🍯",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                     if (onRetry != null) {

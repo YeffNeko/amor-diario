@@ -1,47 +1,52 @@
 package com.example.amordiario.ui.components
 
 import android.Manifest
-import android.annotation.SuppressLint
-import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioManager
-import android.net.Uri
-import android.view.ViewGroup
-import android.webkit.PermissionRequest
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.OpenInNew
-import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.filled.VolumeDown
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -58,117 +63,145 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
+import com.example.amordiario.call.CallSessionUiState
+import com.example.amordiario.call.CallStatus
+import com.example.amordiario.call.CallType
+import com.example.amordiario.util.ImageAndDrawingCodec
 import kotlinx.coroutines.delay
+import org.webrtc.SurfaceViewRenderer
 import java.util.Locale
 
-data class ActiveCallSession(
-    val roomUrl: String,
-    val audioOnly: Boolean,
-    val partnerName: String
-)
-
-fun buildCoupleJitsiEmbedUrl(baseUrl: String, audioOnly: Boolean, displayName: String): String {
-    val cleanBase = baseUrl.substringBefore("#").ifBlank { "https://meet.jit.si/AmorDiarioSalaPareja" }
-    val encodedName = Uri.encode(displayName.ifBlank { "Mi Amor" })
-    return "$cleanBase#config.prejoinPageEnabled=false" +
-        "&config.disableDeepLinking=true" +
-        "&config.startWithVideoMuted=$audioOnly" +
-        "&config.startWithAudioMuted=false" +
-        "&userInfo.displayName=%22$encodedName%22"
-}
-
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun InAppCallScreen(
-    session: ActiveCallSession,
-    myName: String,
-    onHangUp: () -> Unit
+    state: CallSessionUiState,
+    onAcceptCall: () -> Unit,
+    onDeclineCall: () -> Unit,
+    onHangUp: () -> Unit,
+    onStopRingtoneImmediate: () -> Unit,
+    onToggleMute: () -> Unit,
+    onToggleSpeaker: () -> Unit,
+    onToggleCamera: () -> Unit,
+    onSwitchCamera: () -> Unit,
+    onAttachLocalRenderer: (SurfaceViewRenderer) -> Unit,
+    onDetachLocalRenderer: (SurfaceViewRenderer) -> Unit,
+    onAttachRemoteRenderer: (SurfaceViewRenderer) -> Unit,
+    onDetachRemoteRenderer: (SurfaceViewRenderer) -> Unit
 ) {
     val context = LocalContext.current
-    val audioManager = remember {
-        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    }
-
-    val requiredPerms = remember(session.audioOnly) {
-        if (session.audioOnly) {
-            arrayOf(Manifest.permission.RECORD_AUDIO)
+    val isVideo = state.callType == CallType.VIDEO
+    val requiredPerms = remember(isVideo) {
+        if (isVideo) {
+            arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
         } else {
-            arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+            arrayOf(Manifest.permission.RECORD_AUDIO)
         }
     }
 
-    var permissionsGranted by remember(session) {
-        mutableStateOf(
-            requiredPerms.all {
-                ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-            }
-        )
-    }
-    var permissionDenied by remember { mutableStateOf(false) }
-    var isMuted by remember { mutableStateOf(false) }
-    var isSpeakerOn by remember { mutableStateOf(!session.audioOnly) }
-    var pageLoaded by remember { mutableStateOf(false) }
-    var elapsedSec by remember { mutableIntStateOf(0) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var permissionDeniedPrompt by remember(state.callId) { mutableStateOf(false) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
+    val incomingPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
         val micOk = results[Manifest.permission.RECORD_AUDIO] == true ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val camOk = session.audioOnly ||
+        val camOk = !isVideo ||
             results[Manifest.permission.CAMERA] == true ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        permissionsGranted = micOk && camOk
-        permissionDenied = !permissionsGranted
-    }
-
-    LaunchedEffect(session) {
-        if (!permissionsGranted) {
-            permissionLauncher.launch(requiredPerms)
+        if (micOk && camOk) {
+            permissionDeniedPrompt = false
+            onAcceptCall()
+        } else {
+            permissionDeniedPrompt = true
         }
     }
 
-    LaunchedEffect(permissionsGranted) {
-        if (permissionsGranted) {
+    fun requestPermissionsAndAccept() {
+        onStopRingtoneImmediate()
+        val alreadyGranted = requiredPerms.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
+        if (alreadyGranted) {
+            permissionDeniedPrompt = false
+            onAcceptCall()
+        } else {
+            incomingPermLauncher.launch(requiredPerms)
+        }
+    }
+
+    var elapsedSeconds by remember(state.callId, state.connectedAtMillis) {
+        mutableIntStateOf(
+            if (state.connectedAtMillis > 0L) {
+                ((System.currentTimeMillis() - state.connectedAtMillis) / 1000L).toInt().coerceAtLeast(0)
+            } else {
+                0
+            }
+        )
+    }
+
+    LaunchedEffect(state.status, state.connectedAtMillis) {
+        if (state.status == CallStatus.CONNECTED) {
+            val baseTs = if (state.connectedAtMillis > 0L) state.connectedAtMillis else System.currentTimeMillis()
             while (true) {
-                delay(1000L)
-                elapsedSec++
+                elapsedSeconds = ((System.currentTimeMillis() - baseTs) / 1000L).toInt().coerceAtLeast(0)
+                delay(1_000L)
             }
         }
     }
 
-    DisposableEffect(Unit) {
-        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-        @Suppress("DEPRECATION")
-        audioManager.isSpeakerphoneOn = isSpeakerOn
-        onDispose {
-            audioManager.isMicrophoneMute = false
-            @Suppress("DEPRECATION")
-            audioManager.isSpeakerphoneOn = false
-            audioManager.mode = AudioManager.MODE_NORMAL
-            webViewRef?.apply {
-                stopLoading()
-                loadUrl("about:blank")
-                destroy()
-            }
-            webViewRef = null
-        }
+    val partnerAvatarBitmap = remember(state.partnerAvatarBase64) {
+        ImageAndDrawingCodec.decodeBase64ToBitmap(state.partnerAvatarBase64)?.asImageBitmap()
     }
 
-    val embedUrl = remember(session, myName) {
-        buildCoupleJitsiEmbedUrl(session.roomUrl, session.audioOnly, myName)
+    val infiniteTransition = rememberInfiniteTransition(label = "call_pulse")
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.18f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse_scale"
+    )
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse_alpha"
+    )
+
+    val bgBrush = remember(isVideo) {
+        if (isVideo) {
+            Brush.verticalGradient(
+                colors = listOf(Color(0xFF0A0D16), Color(0xFF131A2C), Color(0xFF090B12))
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(Color(0xFF1A0F24), Color(0xFF281338), Color(0xFF100918))
+            )
+        }
     }
 
     Dialog(
@@ -176,273 +209,395 @@ fun InAppCallScreen(
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             dismissOnBackPress = false,
-            dismissOnClickOutside = false
+            dismissOnClickOutside = false,
+            decorFitsSystemWindows = false
         )
     ) {
-        Surface(
-            color = Color(0xFF140D1C),
-            contentColor = Color.White,
-            modifier = Modifier.fillMaxSize()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(bgBrush)
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Top Call Status HUD
-                Surface(
-                    color = Color(0xFF211530),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFE91E63).copy(alpha = 0.25f))
-                            ) {
-                                Icon(
-                                    imageVector = if (session.audioOnly) Icons.Default.PhoneInTalk else Icons.Default.Videocam,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFF80AB)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "${if (session.audioOnly) "Llamada con" else "Videollamada con"} ${session.partnerName}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                val mins = elapsedSec / 60
-                                val secs = elapsedSec % 60
-                                Text(
-                                    text = if (permissionsGranted) {
-                                        "En sala privada · ${String.format(Locale.US, "%02d:%02d", mins, secs)}"
-                                    } else {
-                                        "Esperando permisos de audio/cámara..."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFF8BBD0)
-                                )
-                            }
-                        }
-
-                        FilledTonalIconButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.roomUrl)))
-                                }
-                            }
-                        ) {
-                            Icon(Icons.Default.OpenInNew, contentDescription = "Abrir en navegador externo")
-                        }
+            // Remote video canvas when active video call is connecting/connected
+            val showVideoStreams = isVideo && (state.status == CallStatus.CONNECTING || state.status == CallStatus.CONNECTED)
+            if (showVideoStreams) {
+                var remoteRendererRef by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
+                DisposableEffect(state.callId) {
+                    onDispose {
+                        remoteRendererRef?.let { onDetachRemoteRenderer(it) }
+                        remoteRendererRef = null
                     }
                 }
+                AndroidView(
+                    factory = { ctx ->
+                        SurfaceViewRenderer(ctx).also { renderer ->
+                            remoteRendererRef = renderer
+                            onAttachRemoteRenderer(renderer)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
 
-                // Main WebRTC Call Canvas
+                // Subtle scrim for legibility over remote video
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.46f),
+                                    Color.Transparent,
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.62f)
+                                )
+                            )
+                        )
+                )
+            }
+
+            // Main Safe Area HUD + Content
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            ) {
+                // Top Status Bar + Optional Local PiP
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
                 ) {
-                    if (!permissionsGranted) {
-                        Column(
-                            modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.White.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(if (session.audioOnly) "📞" else "📹", fontSize = 52.sp)
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = Color(0xFF7CF5B5),
+                                modifier = Modifier.size(14.dp)
+                            )
                             Text(
-                                text = if (permissionDenied) {
-                                    "Necesitamos permiso de micrófono${if (!session.audioOnly) " y cámara" else ""} para conectar la llamada dentro de CoreLink."
-                                } else {
-                                    "Preparando llamada segura con ${session.partnerName}..."
+                                text = when (state.status) {
+                                    CallStatus.CONNECTED -> {
+                                        val mins = elapsedSeconds / 60
+                                        val secs = elapsedSeconds % 60
+                                        String.format(Locale.US, "%s · %02d:%02d", state.callType.label, mins, secs)
+                                    }
+                                    CallStatus.CONNECTING -> "Conectando en vivo..."
+                                    CallStatus.RINGING -> if (state.isOutgoing) "Llamando..." else "Llamada entrante"
+                                    else -> state.callType.label
                                 },
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
                                 color = Color.White
                             )
-                            Button(
-                                onClick = { permissionLauncher.launch(requiredPerms) },
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Text("Permitir Audio / Cámara")
-                            }
-                            OutlinedButton(
-                                onClick = onHangUp,
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Text("Cancelar", color = Color.White)
+                        }
+                    }
+
+                    // Local Camera PiP preview
+                    if (showVideoStreams && state.isCameraEnabled) {
+                        var localRendererRef by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
+                        DisposableEffect(state.callId) {
+                            onDispose {
+                                localRendererRef?.let { onDetachLocalRenderer(it) }
+                                localRendererRef = null
                             }
                         }
-                    } else {
-                        AndroidView(
-                            factory = { ctx ->
-                                WebView(ctx).apply {
-                                    layoutParams = ViewGroup.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT
-                                    )
-                                    settings.javaScriptEnabled = true
-                                    settings.domStorageEnabled = true
-                                    settings.mediaPlaybackRequiresUserGesture = false
-                                    settings.useWideViewPort = true
-                                    settings.loadWithOverviewMode = true
-                                    webViewClient = object : WebViewClient() {
-                                        override fun shouldOverrideUrlLoading(
-                                            view: WebView?,
-                                            request: WebResourceRequest?
-                                        ): Boolean {
-                                            val url = request?.url?.toString().orEmpty()
-                                            return !(url.startsWith("https://meet.jit.si") || url.startsWith("about:"))
-                                        }
-
-                                        override fun onPageFinished(view: WebView?, url: String?) {
-                                            pageLoaded = true
-                                        }
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
+                            shadowElevation = 8.dp,
+                            modifier = Modifier.size(width = 104.dp, height = 146.dp)
+                        ) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    SurfaceViewRenderer(ctx).apply {
+                                        setZOrderMediaOverlay(true)
+                                    }.also { renderer ->
+                                        localRendererRef = renderer
+                                        onAttachLocalRenderer(renderer)
                                     }
-                                    webChromeClient = object : WebChromeClient() {
-                                        override fun onPermissionRequest(request: PermissionRequest?) {
-                                            request?.grant(request.resources)
-                                        }
-                                    }
-                                    webViewRef = this
-                                    loadUrl(embedUrl)
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                }
 
-                        if (!pageLoaded) {
+                // Center Avatar & Status (shown on Voice calls or before Video connects)
+                if (!showVideoStreams || !state.isMediaConnected) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(bottom = 64.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (state.status == CallStatus.RINGING || state.status == CallStatus.CONNECTING) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(152.dp)
+                                        .scale(pulseScale)
+                                        .alpha(pulseAlpha)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isVideo) Color(0xFF56CCF2) else Color(0xFFFF6B9D)
+                                        )
+                                )
+                            }
                             Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = Color(0xCC211530)
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.14f),
+                                border = BorderStroke(2.dp, Color.White.copy(alpha = 0.32f)),
+                                modifier = Modifier.size(124.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    when {
+                                        partnerAvatarBitmap != null -> {
+                                            Image(
+                                                bitmap = partnerAvatarBitmap,
+                                                contentDescription = state.partnerName,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clip(CircleShape)
+                                            )
+                                        }
+                                        !state.partnerPhotoUrl.isNullOrBlank() -> {
+                                            AsyncImage(
+                                                model = state.partnerPhotoUrl,
+                                                contentDescription = state.partnerName,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clip(CircleShape)
+                                            )
+                                        }
+                                        else -> {
+                                            val initials = state.partnerName
+                                                .trim()
+                                                .split(" ")
+                                                .filter { it.isNotBlank() }
+                                                .take(2)
+                                                .joinToString("") { it.first().uppercaseChar().toString() }
+                                                .ifBlank { "💞" }
+                                            Text(
+                                                text = initials,
+                                                fontSize = 36.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = state.partnerName,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = when {
+                                    permissionDeniedPrompt ->
+                                        "Activa micrófono${if (isVideo) " y cámara" else ""} para contestar"
+                                    state.status == CallStatus.CONNECTED -> {
+                                        val mins = elapsedSeconds / 60
+                                        val secs = elapsedSeconds % 60
+                                        String.format(Locale.US, "En llamada · %02d:%02d", mins, secs)
+                                    }
+                                    state.status == CallStatus.CONNECTING -> "Conectando audio y señal..."
+                                    state.isOutgoing -> "Timbrando..."
+                                    else -> "${state.callType.label} entrante en CoreLink"
+                                },
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = Color.White.copy(alpha = 0.78f),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = permissionDeniedPrompt,
+                            enter = fadeIn(),
+                            exit = fadeOut()
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = onDeclineCall,
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
+                                    shape = RoundedCornerShape(14.dp)
                                 ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(22.dp),
-                                        strokeWidth = 2.5.dp,
-                                        color = Color(0xFFFF80AB)
-                                    )
-                                    Text(
-                                        text = "Conectando sala en vivo...",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Medium
-                                    )
+                                    Text("Rechazar", color = Color.White)
+                                }
+                                Button(
+                                    onClick = { requestPermissionsAndAccept() },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954)),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Text("Permitir y Contestar", color = Color.White)
                                 }
                             }
                         }
                     }
                 }
 
-                // Bottom Call Controls Bar
+                // Bottom Controls Dock
                 Surface(
-                    color = Color(0xFF211530),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color(0xCC161322),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 16.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            FilledIconButton(
-                                onClick = {
-                                    isMuted = !isMuted
-                                    audioManager.isMicrophoneMute = isMuted
-                                },
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = if (isMuted) Color(0xFFFF5252) else Color(0xFF392752),
-                                    contentColor = Color.White
-                                ),
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .testTag("in_app_call_mute")
-                            ) {
-                                Icon(
-                                    imageVector = if (isMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                                    contentDescription = if (isMuted) "Activar micrófono" else "Silenciar micrófono"
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = if (isMuted) "Silenciado" else "Micrófono",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFE0CFE8)
+                    if (!state.isOutgoing && state.status == CallStatus.RINGING) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 18.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CallRoundControl(
+                                icon = Icons.Default.CallEnd,
+                                label = "Rechazar",
+                                containerColor = Color(0xFFE53935),
+                                iconTint = Color.White,
+                                sizeDp = 64,
+                                testTag = "in_app_call_decline",
+                                onClick = onDeclineCall
+                            )
+                            CallRoundControl(
+                                icon = if (isVideo) Icons.Default.Videocam else Icons.Default.Call,
+                                label = "Contestar",
+                                containerColor = Color(0xFF1DB954),
+                                iconTint = Color.White,
+                                sizeDp = 64,
+                                testTag = "in_app_call_accept",
+                                onClick = { requestPermissionsAndAccept() }
                             )
                         }
-
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            FilledIconButton(
-                                onClick = onHangUp,
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = Color(0xFFD50000),
-                                    contentColor = Color.White
-                                ),
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .testTag("in_app_call_hangup")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CallEnd,
-                                    contentDescription = "Colgar llamada",
-                                    modifier = Modifier.size(30.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Colgar",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFF8A80)
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CallRoundControl(
+                                icon = if (state.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                                label = if (state.isMuted) "Silencio" else "Micrófono",
+                                containerColor = if (state.isMuted) Color(0xFFE53935) else Color.White.copy(alpha = 0.16f),
+                                iconTint = Color.White,
+                                sizeDp = 52,
+                                testTag = "in_app_call_mute",
+                                onClick = onToggleMute
                             )
-                        }
 
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            FilledIconButton(
-                                onClick = {
-                                    isSpeakerOn = !isSpeakerOn
-                                    @Suppress("DEPRECATION")
-                                    audioManager.isSpeakerphoneOn = isSpeakerOn
-                                },
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = if (isSpeakerOn) Color(0xFFE91E63) else Color(0xFF392752),
-                                    contentColor = Color.White
-                                ),
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .testTag("in_app_call_speaker")
-                            ) {
-                                Icon(
-                                    imageVector = if (isSpeakerOn) Icons.Default.VolumeUp else Icons.Default.VolumeDown,
-                                    contentDescription = if (isSpeakerOn) "Desactivar altavoz" else "Activar altavoz"
+                            CallRoundControl(
+                                icon = if (state.isSpeakerOn) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeDown,
+                                label = if (state.isSpeakerOn) "Altavoz" else "Auricular",
+                                containerColor = if (state.isSpeakerOn) Color(0xFFFF5F9E) else Color.White.copy(alpha = 0.16f),
+                                iconTint = Color.White,
+                                sizeDp = 52,
+                                testTag = "in_app_call_speaker",
+                                onClick = onToggleSpeaker
+                            )
+
+                            if (isVideo) {
+                                CallRoundControl(
+                                    icon = if (state.isCameraEnabled) Icons.Default.Videocam else Icons.Default.VideocamOff,
+                                    label = if (state.isCameraEnabled) "Cámara" else "Sin cam",
+                                    containerColor = if (!state.isCameraEnabled) Color(0xFFE53935) else Color.White.copy(alpha = 0.16f),
+                                    iconTint = Color.White,
+                                    sizeDp = 52,
+                                    testTag = "in_app_call_toggle_camera",
+                                    onClick = onToggleCamera
+                                )
+                                CallRoundControl(
+                                    icon = Icons.Default.Cameraswitch,
+                                    label = "Voltear",
+                                    containerColor = Color.White.copy(alpha = 0.16f),
+                                    iconTint = Color.White,
+                                    sizeDp = 52,
+                                    testTag = "in_app_call_switch_camera",
+                                    onClick = onSwitchCamera
                                 )
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = if (isSpeakerOn) "Altavoz" else "Auricular",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFE0CFE8)
+
+                            CallRoundControl(
+                                icon = Icons.Default.CallEnd,
+                                label = if (state.status == CallStatus.RINGING) "Cancelar" else "Colgar",
+                                containerColor = Color(0xFFE53935),
+                                iconTint = Color.White,
+                                sizeDp = 60,
+                                testTag = "in_app_call_hangup",
+                                onClick = onHangUp
                             )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CallRoundControl(
+    icon: ImageVector,
+    label: String,
+    containerColor: Color,
+    iconTint: Color,
+    sizeDp: Int,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        FilledIconButton(
+            onClick = onClick,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = containerColor,
+                contentColor = iconTint
+            ),
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .testTag(testTag)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                modifier = Modifier.size((sizeDp * 0.46f).dp)
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.85f),
+            maxLines = 1
+        )
     }
 }

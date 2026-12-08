@@ -5,14 +5,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -66,6 +62,7 @@ import com.example.amordiario.ui.components.amorSubcardShape
 import com.example.amordiario.ui.components.isLiquidGlassTheme
 import com.example.amordiario.ui.components.isPipBoyTerminalTheme
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.amordiario.data.BlindQuestionAnswerDoc
@@ -77,18 +74,18 @@ import com.example.amordiario.data.CoupleRoomDoc
 import com.example.amordiario.data.CoupleWishlistItemDoc
 import com.example.amordiario.data.LoveCategory
 import com.example.amordiario.data.LoveMessage
-import com.example.amordiario.data.PetLifecycleHelper
+import com.example.amordiario.data.PetGestureType
 import com.example.amordiario.data.PetOutfit
-import com.example.amordiario.data.PetSpecies
+import com.example.amordiario.data.SleepRecordDoc
 import com.example.amordiario.data.UserProfileDoc
 import com.example.amordiario.ui.components.CouplePetCard
 import com.example.amordiario.ui.components.CoupleRecipesSection
 import com.example.amordiario.ui.components.CoupleWishlistSection
-import com.example.amordiario.ui.components.CustomPetCanvas
 import com.example.amordiario.ui.components.DatePlannerSection
 import com.example.amordiario.ui.components.HomeDateSection
 import com.example.amordiario.ui.components.MilestonesTimelineSection
 import com.example.amordiario.ui.components.NoteItDrawingStudio
+import com.example.amordiario.ui.components.SleepTrackerPanel
 import com.example.amordiario.ui.components.SupportCapsuleSection
 import com.example.amordiario.ui.components.VoiceWhispersSection
 import java.text.SimpleDateFormat
@@ -97,7 +94,6 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OurLoveHubScreen(
     currentUserId: String,
@@ -143,19 +139,25 @@ fun OurLoveHubScreen(
         feedbackMessage: String?
     ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _ -> },
     onPurchaseOrEquipOutfit: (PetOutfit) -> Unit = {},
+    sleepLogs: List<SleepRecordDoc> = emptyList(),
+    hasUnreadNoteOrMessage: Boolean = false,
+    partnerMoodEmoji: String? = null,
+    onPetGesture: (PetGestureType, String) -> Unit = { _, _ -> },
+    onSaveSleep: (bedMinutes: Int, wakeMinutes: Int, note: String?) -> Unit = { _, _, _ -> },
+    onDeleteSleep: (logId: String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 9)) }
+    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 10)) }
     val tabsScrollState = rememberScrollState()
     LaunchedEffect(initialTab) {
-        selectedTab = initialTab.coerceIn(0, 9)
+        selectedTab = initialTab.coerceIn(0, 10)
     }
     LaunchedEffect(selectedTab) {
         if (selectedTab <= 1) {
             tabsScrollState.animateScrollTo(0)
         } else if (tabsScrollState.maxValue > 0) {
-            val targetPx = (tabsScrollState.maxValue * (selectedTab / 9f)).toInt()
+            val targetPx = (tabsScrollState.maxValue * (selectedTab / 10f)).toInt()
             tabsScrollState.animateScrollTo(targetPx)
         }
     }
@@ -216,7 +218,8 @@ fun OurLoveHubScreen(
                     "Susurros 🎙️",
                     "Cápsulas 💊",
                     "Frasco 🍯",
-                    "Logros 🏆"
+                    "Logros 🏆",
+                    "Sueño 🌙"
                 )
                 Row(
                     modifier = Modifier
@@ -239,7 +242,7 @@ fun OurLoveHubScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 136.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (selectedTab) {
@@ -318,11 +321,18 @@ fun OurLoveHubScreen(
                                         }
                                         Button(
                                             onClick = { onSendLetterToChat(letter) },
-                                            shape = amorControlShape()
+                                            shape = amorControlShape(),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                            modifier = Modifier.heightIn(min = 42.dp)
                                         ) {
                                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Al Chat")
+                                            Text(
+                                                text = "Al Chat",
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                 }
@@ -371,29 +381,10 @@ fun OurLoveHubScreen(
                                 coupleRoom = coupleRoom,
                                 daysTogether = daysTogether,
                                 onUpdatePet = onUpdatePet,
+                                hasUnreadNoteOrMessage = hasUnreadNoteOrMessage,
+                                partnerMoodEmoji = partnerMoodEmoji,
+                                onPetGesture = onPetGesture,
                                 onPurchaseOrEquipOutfit = onPurchaseOrEquipOutfit
-                            )
-                        }
-
-                        item {
-                            PetHubQuickSelectorCard(
-                                coupleRoom = coupleRoom,
-                                daysTogether = daysTogether,
-                                onSavePetSelection = { species, petName, outfit ->
-                                    onUpdatePet(
-                                        species.key,
-                                        petName,
-                                        outfit.key,
-                                        5L,
-                                        0L,
-                                        0L,
-                                        false,
-                                        0L,
-                                        null,
-                                        false,
-                                        "¡Ahora cuidan a $petName (${species.displayName})! ${species.emoji}"
-                                    )
-                                }
                             )
                         }
                     }
@@ -563,6 +554,19 @@ fun OurLoveHubScreen(
                             )
                         }
                     }
+
+                    10 -> {
+                        item {
+                            SleepTrackerPanel(
+                                sleepLogs = sleepLogs,
+                                currentUserId = currentUserId,
+                                myName = myName,
+                                partnerName = partnerName,
+                                onSaveSleep = onSaveSleep,
+                                onDeleteSleep = onDeleteSleep
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -694,107 +698,6 @@ private fun MemoryCard(
             }
             IconButton(onClick = onDelete) {
                 Icon(Icons.Default.Delete, contentDescription = "Eliminar recuerdo")
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PetHubQuickSelectorCard(
-    coupleRoom: CoupleRoomDoc?,
-    daysTogether: Long,
-    onSavePetSelection: (species: PetSpecies, petName: String, outfit: PetOutfit) -> Unit
-) {
-    val computed = remember(coupleRoom, daysTogether) {
-        PetLifecycleHelper.compute(coupleRoom, daysTogether)
-    }
-    var selectedSpecies by remember(computed.species) { mutableStateOf(computed.species) }
-    var petNameInput by remember(computed.petName) { mutableStateOf(computed.petName) }
-
-    Card(
-        shape = amorCardShape(),
-        colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),
-        border = amorCardBorder(),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("hub_pet_selector_card")
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CustomPetCanvas(
-                    species = selectedSpecies,
-                    outfit = computed.outfit,
-                    stage = computed.stage,
-                    status = if (computed.status == "deceased") "active" else computed.status,
-                    sizeDp = 70.dp
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Cambiar de Mascota (${PetSpecies.entries.size} opciones)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "${selectedSpecies.emoji} ${selectedSpecies.displayName} · \"${selectedSpecies.soundLine}\"",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = petNameInput,
-                onValueChange = { petNameInput = it },
-                label = { Text("Nombre de tu mascota") },
-                singleLine = true,
-                shape = amorControlShape(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("hub_pet_name_input")
-            )
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                PetSpecies.entries.forEach { sp ->
-                    val isSelected = sp == selectedSpecies
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = {
-                            val previousDefault = selectedSpecies.displayName
-                            selectedSpecies = sp
-                            if (petNameInput.isBlank() || petNameInput.equals(previousDefault, ignoreCase = true)) {
-                                petNameInput = sp.displayName
-                            }
-                        },
-                        label = { Text("${sp.emoji} ${sp.displayName}") },
-                        border = if (isSelected) BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier.testTag("hub_pet_species_${sp.key}")
-                    )
-                }
-            }
-
-            Button(
-                onClick = {
-                    val finalName = petNameInput.trim().ifBlank { selectedSpecies.displayName }
-                    onSavePetSelection(selectedSpecies, finalName, computed.outfit)
-                },
-                shape = amorControlShape(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("hub_save_pet_button")
-            ) {
-                Text("Guardar Mascota ${selectedSpecies.emoji}", fontWeight = FontWeight.Bold)
             }
         }
     }

@@ -37,16 +37,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
@@ -55,17 +61,22 @@ import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -100,12 +111,15 @@ import coil.compose.AsyncImage
 import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.data.AppFontPreset
 import com.example.amordiario.data.BondMode
+import com.example.amordiario.data.ColorAccentPreset
 import com.example.amordiario.data.CoupleMemberStatusDoc
 import com.example.amordiario.data.CoupleRoomDoc
 import com.example.amordiario.data.PetLifecycleHelper
 import com.example.amordiario.data.PetSpecies
 import com.example.amordiario.data.ThemeCategory
 import com.example.amordiario.data.UserProfileDoc
+import com.example.amordiario.data.UsernameAvailabilityState
+import com.example.amordiario.data.UsernameHelper
 import com.example.amordiario.ui.components.APP_VERSION_LABEL
 import com.example.amordiario.ui.components.ContactSupportCard
 import com.example.amordiario.ui.components.CustomPetCanvas
@@ -138,32 +152,51 @@ fun SettingsScreen(
     coupleRoom: CoupleRoomDoc? = null,
     selfStatus: CoupleMemberStatusDoc? = null,
     themePreset: AmorThemePreset,
+    colorAccent: ColorAccentPreset = ColorAccentPreset.THEME_DEFAULT,
+    quietModeEnabled: Boolean = false,
     fontPreset: AppFontPreset = AppFontPreset.THEME_DEFAULT,
     bondMode: BondMode = BondMode.COUPLE,
     relationshipMode: String,
     soundMuted: Boolean,
+    useSystemRingtone: Boolean = true,
+    vibrationEnabled: Boolean = true,
+    notificationSoundsEnabled: Boolean = true,
     bgAnimationsEnabled: Boolean = true,
     readReceiptsEnabled: Boolean = true,
     notificationsEnabled: Boolean,
     notifHour: Int,
     notifMinute: Int,
+    specialDateLabel: String = "Cumpleaños especial",
+    specialDateMillis: Long = 0L,
     userEmail: String?,
     isWideLayout: Boolean = false,
     isAccountLoading: Boolean = false,
     accountErrorMessage: String? = null,
     onOpenFriendRequests: () -> Unit,
     onSelectThemePreset: (AmorThemePreset) -> Unit,
+    onSelectColorAccent: (ColorAccentPreset) -> Unit = {},
+    onToggleQuietMode: (Boolean) -> Unit = {},
     onSelectFontPreset: (AppFontPreset) -> Unit = {},
     onChangeBondMode: (BondMode) -> Unit = {},
     onChangeRelationshipMode: (String) -> Unit,
     onSavePetSelection: (speciesKey: String, petName: String, outfitKey: String) -> Unit = { _, _, _ -> },
     onOpenPetHub: () -> Unit = {},
     onToggleSoundMuted: (Boolean) -> Unit,
+    onToggleUseSystemRingtone: (Boolean) -> Unit = {},
+    onToggleVibrationEnabled: (Boolean) -> Unit = {},
+    onToggleNotificationSounds: (Boolean) -> Unit = {},
     onToggleBgAnimations: (Boolean) -> Unit = {},
     onToggleReadReceipts: (Boolean) -> Unit = {},
     onUpdateAvatar: (avatarBase64: String?, photoUrl: String?) -> Unit = { _, _ -> },
     onRetryAccountSetup: () -> Unit = {},
+    usernameAvailability: UsernameAvailabilityState = UsernameAvailabilityState.Idle,
+    isSavingUsername: Boolean = false,
+    usernameSaveError: String? = null,
+    onUsernameInputChanged: (String) -> Unit = {},
+    onSaveNewUsername: (String) -> Unit = {},
+    onReplayTutorial: () -> Unit = {},
     onSaveProfile: (String, String, String, Long, Long) -> Unit,
+    onSaveSpecialDate: (label: String, millis: Long) -> Unit = { _, _ -> },
     onSaveNotifications: (Boolean, Int, Int) -> Unit,
     onSendTestNotification: () -> Unit,
     onUpdateGpsLocation: (Double, Double, String) -> Unit,
@@ -189,12 +222,22 @@ fun SettingsScreen(
     var selectedThemeCategory by remember { mutableStateOf<ThemeCategory?>(null) }
     var showAnniversaryPicker by remember { mutableStateOf(false) }
     var showReunionPicker by remember { mutableStateOf(false) }
+    var showSpecialDateDialog by remember { mutableStateOf(false) }
+    var showSpecialDatePicker by remember { mutableStateOf(false) }
+    var draftSpecialLabel by remember(specialDateLabel) { mutableStateOf(specialDateLabel) }
+    var draftSpecialMillis by remember(specialDateMillis) {
+        mutableLongStateOf(
+            if (specialDateMillis > 0L) specialDateMillis
+            else System.currentTimeMillis() + 86_400_000L * 30L
+        )
+    }
     var legalDialogMode by remember { mutableStateOf<Boolean?>(null) }
     var gpsLoading by remember { mutableStateOf(false) }
     var gpsStatusNote by remember { mutableStateOf<String?>(null) }
 
     val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy", Locale("es", "ES")) }
-    val rawHandle = profile?.handle.orEmpty().trim()
+    val rawHandle = profile?.effectiveHandleDisplay().orEmpty().trim()
+    val currentNormalizedUsername = profile?.effectiveNormalizedUsername().orEmpty()
     val avatarBitmap = remember(selfStatus?.avatarBase64) {
         ImageAndDrawingCodec.decodeBase64ToBitmap(selfStatus?.avatarBase64)
     }
@@ -265,7 +308,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = if (isWideLayout) 1040.dp else 640.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
@@ -293,9 +336,15 @@ fun SettingsScreen(
                     ) {
                         SettingsIdentityCard(
                             rawHandle = rawHandle,
+                            currentNormalizedUsername = currentNormalizedUsername,
                             isAccountLoading = isAccountLoading,
                             accountErrorMessage = accountErrorMessage,
+                            usernameAvailability = usernameAvailability,
+                            isSavingUsername = isSavingUsername,
+                            usernameSaveError = usernameSaveError,
                             context = context,
+                            onUsernameInputChanged = onUsernameInputChanged,
+                            onSaveNewUsername = onSaveNewUsername,
                             onOpenFriendRequests = onOpenFriendRequests,
                             onRetryAccountSetup = onRetryAccountSetup,
                             modifier = Modifier.weight(1f)
@@ -318,9 +367,15 @@ fun SettingsScreen(
                         )
                         SettingsIdentityCard(
                             rawHandle = rawHandle,
+                            currentNormalizedUsername = currentNormalizedUsername,
                             isAccountLoading = isAccountLoading,
                             accountErrorMessage = accountErrorMessage,
+                            usernameAvailability = usernameAvailability,
+                            isSavingUsername = isSavingUsername,
+                            usernameSaveError = usernameSaveError,
                             context = context,
+                            onUsernameInputChanged = onUsernameInputChanged,
+                            onSaveNewUsername = onSaveNewUsername,
                             onOpenFriendRequests = onOpenFriendRequests,
                             onRetryAccountSetup = onRetryAccountSetup
                         )
@@ -484,6 +539,104 @@ fun SettingsScreen(
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Paleta y Acento de Color 🎨",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Activa: ${colorAccent.emoji} ${colorAccent.displayName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ColorAccentPreset.entries.forEach { accent ->
+                                    val selected = accent == colorAccent
+                                    Surface(
+                                        onClick = { onSelectColorAccent(accent) },
+                                        shape = amorSubcardShape(),
+                                        color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                        border = if (selected) {
+                                            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                                        } else {
+                                            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("color_accent_${accent.key}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(18.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(accent.swatchArgb))
+                                                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f), CircleShape)
+                                            )
+                                            Text(
+                                                text = "${accent.emoji} ${accent.displayName}",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = amorSubcardShape(),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                            border = amorCardBorder()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DarkMode,
+                                        contentDescription = "Modo Tranquilo",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text("Modo Tranquilo 🌙", fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = if (quietModeEnabled) "Colores suaves y silencio activo" else "Suaviza tonos y pausa alertas sonoras",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = quietModeEnabled,
+                                    onCheckedChange = onToggleQuietMode,
+                                    modifier = Modifier.testTag("settings_quiet_mode_switch")
+                                )
                             }
                         }
                     }
@@ -677,6 +830,26 @@ fun SettingsScreen(
                                     }
                                 }
                             }
+                            OutlinedButton(
+                                onClick = { showSpecialDateDialog = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_special_date_button"),
+                                shape = amorControlShape()
+                            ) {
+                                Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (specialDateMillis > 0L) {
+                                        "🎂 $specialDateLabel (${dateFormatter.format(Date(specialDateMillis))})"
+                                    } else {
+                                        "🎂 Agregar fecha especial (cumpleaños, etc.)"
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Button(
                                 onClick = {
                                     onSaveProfile(myName, partnerName, partnerNickname, anniversaryMillis, reunionMillis)
@@ -800,6 +973,105 @@ fun SettingsScreen(
                                     onCheckedChange = onToggleBgAnimations,
                                     modifier = Modifier.testTag("settings_bg_animations_switch")
                                 )
+                            }
+                        }
+
+                        Card(
+                            shape = amorSubcardShape(),
+                            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                            border = amorCardBorder()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                        Icon(
+                                            imageVector = Icons.Default.MusicNote,
+                                            contentDescription = "Tono de llamada del sistema",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text("Tono de llamada del sistema 📱", fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                text = if (useSystemRingtone) "Usa el tono predeterminado del teléfono" else "Usa tono suave integrado",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Switch(
+                                        checked = useSystemRingtone,
+                                        onCheckedChange = onToggleUseSystemRingtone,
+                                        modifier = Modifier.testTag("settings_system_ringtone_switch")
+                                    )
+                                }
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                        Icon(
+                                            imageVector = Icons.Default.Vibration,
+                                            contentDescription = "Vibración",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text("Vibración en alertas y mascota 📳", fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                text = if (vibrationEnabled) "Latidos, llamadas y mimos con háptica" else "Vibración desactivada",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Switch(
+                                        checked = vibrationEnabled,
+                                        onCheckedChange = onToggleVibrationEnabled,
+                                        modifier = Modifier.testTag("settings_vibration_switch")
+                                    )
+                                }
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                            contentDescription = "Sonidos de notificaciones",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text("Sonidos de notificaciones 🔔", fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                text = if (notificationSoundsEnabled) "Alertas audibles activas" else "Notificaciones en modo silencioso",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Switch(
+                                        checked = notificationSoundsEnabled,
+                                        onCheckedChange = onToggleNotificationSounds,
+                                        modifier = Modifier.testTag("settings_notification_sounds_switch")
+                                    )
+                                }
                             }
                         }
 
@@ -985,9 +1257,21 @@ fun SettingsScreen(
                 }
             }
 
-            // Support, Privacy & Sign Out
+            // Support, Tutorial, Privacy & Sign Out
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = onReplayTutorial,
+                        shape = amorControlShape(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_replay_tutorial_button")
+                    ) {
+                        Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Ver tutorial de bienvenida", fontWeight = FontWeight.SemiBold)
+                    }
                     ContactSupportCard()
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1088,6 +1372,67 @@ fun SettingsScreen(
         }
     }
 
+    if (showSpecialDateDialog) {
+        AlertDialog(
+            onDismissRequest = { showSpecialDateDialog = false },
+            title = { Text("Fecha especial 🎂", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = draftSpecialLabel,
+                        onValueChange = { draftSpecialLabel = it },
+                        label = { Text("Nombre (ej. Cumpleaños, Viaje)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedButton(
+                        onClick = { showSpecialDatePicker = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text("Elegir día: ${dateFormatter.format(Date(draftSpecialMillis))}")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveSpecialDate(
+                            draftSpecialLabel.trim().ifBlank { "Fecha especial" },
+                            draftSpecialMillis
+                        )
+                        showSpecialDateDialog = false
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Guardar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSpecialDateDialog = false }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    if (showSpecialDatePicker) {
+        val state = rememberDatePickerState(initialSelectedDateMillis = draftSpecialMillis)
+        DatePickerDialog(
+            onDismissRequest = { showSpecialDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { draftSpecialMillis = it }
+                    showSpecialDatePicker = false
+                }) { Text("Aceptar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSpecialDatePicker = false }) { Text("Cancelar") }
+            }
+        ) {
+            DatePicker(state = state)
+        }
+    }
+
     if (legalDialogMode != null) {
         PrivacyAndTermsDialog(
             initialTabIsTerms = legalDialogMode == true,
@@ -1099,9 +1444,15 @@ fun SettingsScreen(
 @Composable
 private fun SettingsIdentityCard(
     rawHandle: String,
+    currentNormalizedUsername: String,
     isAccountLoading: Boolean,
     accountErrorMessage: String?,
+    usernameAvailability: UsernameAvailabilityState,
+    isSavingUsername: Boolean,
+    usernameSaveError: String?,
     context: Context,
+    onUsernameInputChanged: (String) -> Unit,
+    onSaveNewUsername: (String) -> Unit,
     onOpenFriendRequests: () -> Unit,
     onRetryAccountSetup: () -> Unit,
     modifier: Modifier = Modifier
@@ -1113,6 +1464,13 @@ private fun SettingsIdentityCard(
         isAccountLoading -> "@Sincronizando..."
         else -> "No disponible"
     }
+    var usernameDraft by remember(currentNormalizedUsername) {
+        mutableStateOf(currentNormalizedUsername)
+    }
+    val normalizedPreview = remember(usernameDraft) {
+        UsernameHelper.normalize(usernameDraft)
+    }
+
     Card(
         shape = amorCardShape(),
         colors = amorCardColors(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)),
@@ -1129,7 +1487,7 @@ private fun SettingsIdentityCard(
                     Icon(Icons.Default.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
-                        Text("Tu ID de Usuario Único", style = MaterialTheme.typography.labelSmall)
+                        Text("Tu @usuario único", style = MaterialTheme.typography.labelSmall)
                         Text(
                             text = displayHandle,
                             style = MaterialTheme.typography.titleMedium,
@@ -1138,8 +1496,8 @@ private fun SettingsIdentityCard(
                         )
                         if (isError) {
                             Text(
-                                text = accountErrorMessage?.ifBlank { "No se pudo cargar tu @ID. Toca reintentar." }
-                                    ?: "No se pudo cargar tu @ID. Toca reintentar.",
+                                text = accountErrorMessage?.ifBlank { "No se pudo cargar tu @usuario. Toca reintentar." }
+                                    ?: "No se pudo cargar tu @usuario. Toca reintentar.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
@@ -1151,7 +1509,7 @@ private fun SettingsIdentityCard(
                         onClick = onRetryAccountSetup,
                         modifier = Modifier.testTag("settings_retry_handle_button")
                     ) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Reintentar cargar ID")
+                        Icon(Icons.Default.Refresh, contentDescription = "Reintentar cargar usuario")
                     }
                 } else {
                     IconButton(
@@ -1159,13 +1517,163 @@ private fun SettingsIdentityCard(
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText("AmorHandle", rawHandle))
-                            Toast.makeText(context, "ID copiado: $rawHandle", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Usuario copiado: $rawHandle", Toast.LENGTH_SHORT).show()
                         }
                     ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Copiar ID")
+                        Icon(Icons.Default.ContentCopy, contentDescription = "Copiar usuario")
                     }
                 }
             }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Cambiar @usuario",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Minúsculas, números, punto (.) y guion bajo (_) de 3 a 20 caracteres.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = usernameDraft,
+                    onValueChange = { incoming ->
+                        val cleaned = UsernameHelper.normalize(incoming)
+                        usernameDraft = cleaned
+                        onUsernameInputChanged(cleaned)
+                    },
+                    prefix = { Text("@", fontWeight = FontWeight.Bold) },
+                    label = { Text("Nuevo usuario") },
+                    placeholder = { Text("ejemplo.26") },
+                    singleLine = true,
+                    enabled = !isSavingUsername,
+                    shape = amorControlShape(),
+                    supportingText = {
+                        Text(
+                            text = if (normalizedPreview.isBlank()) {
+                                "Vista previa: @"
+                            } else {
+                                "Vista previa: @$normalizedPreview"
+                            },
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_username_input")
+                )
+
+                when (usernameAvailability) {
+                    UsernameAvailabilityState.Idle -> Unit
+                    is UsernameAvailabilityState.Checking -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = "Comprobando @${usernameAvailability.normalized}...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    is UsernameAvailabilityState.Available -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "@${usernameAvailability.normalized} está disponible",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    is UsernameAvailabilityState.SameAsCurrent -> {
+                        Text(
+                            text = "Este ya es tu @usuario actual.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    is UsernameAvailabilityState.Taken -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "@${usernameAvailability.normalized} ya está ocupado.",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                    is UsernameAvailabilityState.Invalid -> {
+                        Text(
+                            text = usernameAvailability.reason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    is UsernameAvailabilityState.Error -> {
+                        Text(
+                            text = usernameAvailability.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = !usernameSaveError.isNullOrBlank()) {
+                    Text(
+                        text = usernameSaveError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                Button(
+                    onClick = { onSaveNewUsername(usernameDraft) },
+                    enabled = !isSavingUsername &&
+                        usernameAvailability is UsernameAvailabilityState.Available,
+                    shape = amorControlShape(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_save_username_button")
+                ) {
+                    if (isSavingUsername) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Guardando...")
+                    } else {
+                        Text("Guardar @usuario", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
             OutlinedButton(
                 onClick = onOpenFriendRequests,
                 shape = amorControlShape(),
@@ -1213,7 +1721,14 @@ private fun SettingsModeCard(
                 FilterChip(
                     selected = bondMode == BondMode.COUPLE,
                     onClick = { onChangeBondMode(BondMode.COUPLE) },
-                    label = { Text("💖 Modo Pareja") },
+                    label = {
+                        Text(
+                            "💖 Modo Pareja",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("settings_bond_couple")
@@ -1221,7 +1736,14 @@ private fun SettingsModeCard(
                 FilterChip(
                     selected = bondMode == BondMode.FRIENDS,
                     onClick = { onChangeBondMode(BondMode.FRIENDS) },
-                    label = { Text("🤝 Modo Amigos") },
+                    label = {
+                        Text(
+                            "🤝 Modo Amigos",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("settings_bond_friends")
@@ -1234,7 +1756,14 @@ private fun SettingsModeCard(
                 FilterChip(
                     selected = relationshipMode != "nearby",
                     onClick = { onChangeRelationshipMode("distance") },
-                    label = { Text("🌍 A distancia") },
+                    label = {
+                        Text(
+                            "🌍 A distancia",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("settings_mode_distance")
@@ -1242,7 +1771,14 @@ private fun SettingsModeCard(
                 FilterChip(
                     selected = relationshipMode == "nearby",
                     onClick = { onChangeRelationshipMode("nearby") },
-                    label = { Text("🏡 Cercana") },
+                    label = {
+                        Text(
+                            "🏡 Cercana",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("settings_mode_nearby")
@@ -1460,22 +1996,35 @@ private fun SettingsPetPickerCard(
                         onSavePetSelection(selectedSpecies.key, finalName, computed.outfit.key)
                     },
                     shape = amorControlShape(),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .testTag("settings_save_pet_button")
                 ) {
-                    Text("Guardar ${selectedSpecies.emoji}", fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(
+                        text = "Guardar ${selectedSpecies.emoji}",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 OutlinedButton(
                     onClick = onOpenPetHub,
                     shape = amorControlShape(),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .testTag("settings_open_pet_hub_button")
                 ) {
-                    Text("Abrir en Pareja", maxLines = 1)
+                    Text(
+                        text = "Ver Mascota",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

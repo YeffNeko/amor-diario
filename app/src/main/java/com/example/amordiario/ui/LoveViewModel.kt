@@ -1,5 +1,6 @@
 package com.example.amordiario.ui
 
+import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -10,11 +11,23 @@ import com.example.amordiario.ai.GoogleMapsDiscoveryResult
 import com.example.amordiario.ai.GroundedMapPlace
 import com.example.amordiario.auth.AuthSessionState
 import com.example.amordiario.auth.authSessionFlow
+import com.example.amordiario.call.ActiveCallForegroundService
+import com.example.amordiario.call.CallAudioManagerController
+import com.example.amordiario.call.CallServiceActionBus
+import com.example.amordiario.call.CallSessionUiState
+import com.example.amordiario.call.CallStatus
+import com.example.amordiario.call.CallToneAndVibrationController
+import com.example.amordiario.call.CallType
+import com.example.amordiario.call.CoupleCallDoc
+import com.example.amordiario.call.WebRtcCallEngine
 import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.data.AppFontPreset
+import org.webrtc.SurfaceViewRenderer
+import java.util.Locale
 import com.example.amordiario.data.BlindQuestionAnswerDoc
 import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.BondModeHelper
+import com.example.amordiario.data.ColorAccentPreset
 import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
@@ -23,22 +36,35 @@ import com.example.amordiario.data.CoupleQuestion
 import com.example.amordiario.data.CoupleRecipeDoc
 import com.example.amordiario.data.CoupleRoomDoc
 import com.example.amordiario.data.CoupleWishlistItemDoc
+import com.example.amordiario.data.FriendConnectionDoc
+import com.example.amordiario.data.FriendNoteDoc
 import com.example.amordiario.data.FriendshipRequestDoc
+import com.example.amordiario.data.GentleStreakSummary
 import com.example.amordiario.data.HandleHelper
 import com.example.amordiario.data.LoveMessage
 import com.example.amordiario.data.LovePreferences
 import com.example.amordiario.data.LoveRepository
+import com.example.amordiario.data.PetGestureType
 import com.example.amordiario.data.PetLifecycleHelper
 import com.example.amordiario.data.PetOutfit
 import com.example.amordiario.data.RomanticSpotCategory
+import com.example.amordiario.data.SleepHelper
+import com.example.amordiario.data.SleepQualityLevel
+import com.example.amordiario.data.SleepRecordDoc
+import com.example.amordiario.data.SpecialDateItem
 import com.example.amordiario.data.UserHandleDoc
 import com.example.amordiario.data.UserProfileDoc
+import com.example.amordiario.data.UsernameAvailabilityState
+import com.example.amordiario.data.UsernameHelper
 import com.example.amordiario.data.formatFirestoreErrorForUser
 import com.example.amordiario.notifications.LoveNotificationManager
+import com.example.amordiario.util.AmorHaptics
 import com.example.amordiario.util.DistanceHelper
 import com.example.amordiario.util.GameSoundEffect
 import com.example.amordiario.util.RealWeatherData
 import com.example.amordiario.util.RealWeatherService
+import java.text.SimpleDateFormat
+import java.util.Date
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -93,6 +119,7 @@ sealed interface MapsDiscoveryState {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LoveViewModel(
+    private val appContext: Context,
     private val repository: LoveRepository,
     private val preferences: LovePreferences,
     private val notificationManager: LoveNotificationManager,
@@ -104,6 +131,8 @@ class LoveViewModel(
     companion object {
         private const val TAG = "LoveViewModel"
         private const val STOP_TIMEOUT_MS = 5000L
+        private const val CALL_RING_TIMEOUT_MS = 35_000L
+        private const val INCOMING_RING_STALE_WINDOW_MS = 42_000L
     }
 
     private val _statusBanner = MutableStateFlow<String?>(null)
@@ -158,9 +187,31 @@ class LoveViewModel(
     private val _searchHandleError = MutableStateFlow<String?>(null)
     val searchHandleError: StateFlow<String?> = _searchHandleError.asStateFlow()
 
+    // @username change & live availability check
+    private val _usernameAvailability = MutableStateFlow<UsernameAvailabilityState>(UsernameAvailabilityState.Idle)
+    val usernameAvailability: StateFlow<UsernameAvailabilityState> = _usernameAvailability.asStateFlow()
+
+    private val _isSavingUsername = MutableStateFlow(false)
+    val isSavingUsername: StateFlow<Boolean> = _isSavingUsername.asStateFlow()
+
+    private val _usernameSaveError = MutableStateFlow<String?>(null)
+    val usernameSaveError: StateFlow<String?> = _usernameSaveError.asStateFlow()
+
+    // Onboarding tutorial & home quick guide
+    private val _showTutorialModal = MutableStateFlow(false)
+    val showTutorialModal: StateFlow<Boolean> = _showTutorialModal.asStateFlow()
+
+    val isAccountInitialized: StateFlow<Boolean> = _isAccountInitialized.asStateFlow()
+
+    private var usernameCheckJob: Job? = null
     private var aiJob: Job? = null
     private var mapsJob: Job? = null
     private var weatherJob: Job? = null
+    private var fcmSyncJob: Job? = null
+    @Volatile
+    private var isFcmTokenSynced: Boolean = false
+    @Volatile
+    private var lastSyncedFcmToken: String = ""
 
     private var lastSentBatteryPct: Int? = null
     private var lastSentCharging: Boolean? = null
@@ -183,8 +234,32 @@ class LoveViewModel(
     private val _soundEvents = MutableSharedFlow<GameSoundEffect>(extraBufferCapacity = 16)
     val soundEvents: SharedFlow<GameSoundEffect> = _soundEvents.asSharedFlow()
 
+    private val _callUiState = MutableStateFlow(CallSessionUiState())
+    val callUiState: StateFlow<CallSessionUiState> = _callUiState.asStateFlow()
+
+    private val toneController = CallToneAndVibrationController(appContext.applicationContext)
+    private val audioController = CallAudioManagerController(appContext.applicationContext)
+    private var webRtcEngine: WebRtcCallEngine? = null
+    private var activeCallDocJob: Job? = null
+    private var activeCallIceJob: Job? = null
+    private var ringTimeoutJob: Job? = null
+    private var activeCallId: String? = null
+    private var appliedRemoteOfferCallId: String? = null
+    private var appliedRemoteAnswerCallId: String? = null
+    private val processedIceIds = mutableSetOf<String>()
+    private val endedCallIds = mutableSetOf<String>()
+    private var pendingLocalRenderer: SurfaceViewRenderer? = null
+    private var pendingRemoteRenderer: SurfaceViewRenderer? = null
+    private var hasLoggedConnectedSummaryForCallId: String? = null
+
     val themePreset: StateFlow<AmorThemePreset> = preferences.themePresetFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AmorThemePreset.ROSE_CLASSIC)
+
+    val colorAccent: StateFlow<ColorAccentPreset> = preferences.colorAccentPresetFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ColorAccentPreset.THEME_DEFAULT)
+
+    val quietModeEnabled: StateFlow<Boolean> = preferences.quietModeEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
     val fontPreset: StateFlow<AppFontPreset> = preferences.fontPresetFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AppFontPreset.THEME_DEFAULT)
@@ -194,6 +269,15 @@ class LoveViewModel(
 
     val soundMuted: StateFlow<Boolean> = preferences.soundMutedFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+
+    val useSystemRingtone: StateFlow<Boolean> = preferences.useSystemRingtoneFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
+
+    val vibrationEnabled: StateFlow<Boolean> = preferences.vibrationEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
+
+    val notificationSoundsEnabled: StateFlow<Boolean> = preferences.notificationSoundsEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
 
     val notificationsEnabled: StateFlow<Boolean> = preferences.notificationsEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
@@ -209,6 +293,18 @@ class LoveViewModel(
 
     val notifMinute: StateFlow<Int> = preferences.notifMinuteFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 0)
+
+    val specialDateLabel: StateFlow<String> = preferences.specialDateLabelFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), "Cumpleaños especial")
+
+    val specialDateMillis: StateFlow<Long> = preferences.specialDateMillisFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 0L)
+
+    val hasSeenTutorial: StateFlow<Boolean?> = preferences.hasSeenTutorialFlow(currentUserId)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val hasDismissedHomeGuide: StateFlow<Boolean?> = preferences.homeGuideDismissedFlow(currentUserId)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val canObserveFirestore: Flow<Boolean> = combine(
         auth.authSessionFlow(),
@@ -233,9 +329,13 @@ class LoveViewModel(
         _seededUserProfile
     ) { observed, seeded ->
         when {
-            observed != null && observed.handle.isNotBlank() -> observed
-            observed != null && seeded != null && seeded.handle.isNotBlank() ->
-                observed.copy(handle = seeded.handle, handleKey = seeded.handleKey)
+            observed != null && (observed.username.isNotBlank() || observed.handle.isNotBlank()) -> observed
+            observed != null && seeded != null && (seeded.username.isNotBlank() || seeded.handle.isNotBlank()) ->
+                observed.copy(
+                    username = seeded.username,
+                    handle = seeded.handle,
+                    handleKey = seeded.handleKey
+                )
             observed != null -> observed
             else -> seeded
         }
@@ -353,6 +453,97 @@ class LoveViewModel(
                 }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val coupleCalls: StateFlow<List<CoupleCallDoc>> = activeCoupleIdFlow
+        .flatMapLatest { coupleId ->
+            if (coupleId.isBlank()) flowOf(emptyList())
+            else repository.observeCoupleCalls(coupleId, currentUserId)
+                .catch { error ->
+                    Log.w(TAG, "observeCoupleCalls error: ${error.message}")
+                    emit(emptyList())
+                }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val sleepLogs: StateFlow<List<SleepRecordDoc>> = activeCoupleIdFlow
+        .flatMapLatest { coupleId ->
+            if (coupleId.isBlank()) flowOf(emptyList())
+            else repository.observeSleepLogs(coupleId, currentUserId)
+                .catch { error ->
+                    Log.w(TAG, "observeSleepLogs error: ${error.message}")
+                    emit(emptyList())
+                }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val friendConnections: StateFlow<List<FriendConnectionDoc>> = canObserveFirestore
+        .flatMapLatest { ready ->
+            if (!ready) flowOf(emptyList())
+            else repository.observeFriendConnections(currentUserId)
+                .catch { error ->
+                    Log.w(TAG, "observeFriendConnections error: ${error.message}")
+                    emit(emptyList())
+                }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    private val _selectedFriendConnectionId = MutableStateFlow<String?>(null)
+
+    val selectedFriendConnection: StateFlow<FriendConnectionDoc?> = combine(
+        friendConnections,
+        _selectedFriendConnectionId
+    ) { list, selectedId ->
+        list.firstOrNull { it.id == selectedId } ?: list.firstOrNull()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    val selectedFriendNotes: StateFlow<List<FriendNoteDoc>> = combine(
+        canObserveFirestore,
+        selectedFriendConnection.map { it?.id.orEmpty() }
+    ) { ready, connId ->
+        if (ready) connId else ""
+    }.distinctUntilChanged()
+        .flatMapLatest { connId ->
+            if (connId.isBlank()) flowOf(emptyList())
+            else repository.observeFriendNotes(connId, currentUserId)
+                .catch { error ->
+                    Log.w(TAG, "observeFriendNotes error: ${error.message}")
+                    emit(emptyList())
+                }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val upcomingSpecialDates: StateFlow<List<SpecialDateItem>> = combine(
+        userProfile,
+        coupleRoom,
+        specialDateLabel,
+        specialDateMillis
+    ) { profile, room, customLabel, customMillis ->
+        buildUpcomingSpecialDates(
+            anniversaryMillis = profile?.anniversaryMillis,
+            reunionMillis = room?.reunionMillis ?: profile?.reunionMillis,
+            customLabel = customLabel,
+            customMillis = customMillis
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val gentleStreakSummary: StateFlow<GentleStreakSummary> = combine(
+        preferences.gentleStreakDaysFlow,
+        chatMessages,
+        memories,
+        sleepLogs
+    ) { storedDays, messages, mems, sleeps ->
+        computeGentleStreakSummary(storedDays, messages, mems, sleeps)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        GentleStreakSummary(
+            activeDaysStreak = 0,
+            activeLast7Days = 0,
+            activeToday = false,
+            headline = "Racha amable 🌱",
+            supportiveSubtitle = "Cada detalle suma a su ritmo"
+        )
+    )
 
     init {
         viewModelScope.launch {
@@ -486,8 +677,8 @@ class LoveViewModel(
                             "letter" -> "💌 Te envió una dedicatoria"
                             "quiz" -> "✨ Compartió un duelo de preguntas"
                             "hug" -> "🫂 ¡Te envió un abrazo virtual!"
-                            "call_invite", "voice_call" -> "📞 ¡Te está llamando por voz en CoreLink!"
-                            "video_call" -> "📹 ¡Te invita a videollamada en CoreLink!"
+                            "call_invite", "voice_call" -> "📞 Actividad de llamada en CoreLink"
+                            "video_call" -> "📹 Actividad de videollamada en CoreLink"
                             "noteit" -> "🎨 Te envió un dibujo/foto NoteIt"
                             "karaoke" -> "🎤 Te invitó a cantar en Karaoke"
                             "plan" -> "🗓️ Te compartió un plan"
@@ -640,10 +831,52 @@ class LoveViewModel(
                 }
             }
         }
+
+        // Observe real-time incoming calls on /couples/{coupleId}/calls
+        viewModelScope.launch {
+            coupleCalls.collect { calls ->
+                handleIncomingCallsSnapshot(calls)
+            }
+        }
+
+        // Listen for hangup requests from active call notification
+        viewModelScope.launch {
+            CallServiceActionBus.hangupRequests.collect {
+                hangUpCall()
+            }
+        }
+
+        // Keep live ringtone, vibration, haptics, and notification preferences synced immediately
+        viewModelScope.launch {
+            combine(
+                preferences.useSystemRingtoneFlow,
+                preferences.vibrationEnabledFlow,
+                preferences.notificationSoundsEnabledFlow,
+                preferences.quietModeEnabledFlow,
+                preferences.soundMutedFlow
+            ) { sysRingtone, vibEnabled, notifSounds, quietMode, muted ->
+                listOf(sysRingtone, vibEnabled, notifSounds, quietMode, muted)
+            }.collect { flags ->
+                val sysRingtone = flags[0]
+                val vibEnabled = flags[1]
+                val notifSounds = flags[2]
+                val quietMode = flags[3]
+                val muted = flags[4]
+                toneController.useSystemRingtone = sysRingtone
+                toneController.vibrationEnabled = vibEnabled && !quietMode
+                toneController.silentMode = muted || quietMode
+                AmorHaptics.enabled = vibEnabled && !quietMode
+                notificationManager.syncAudioPreferences(
+                    soundsEnabled = notifSounds && !muted,
+                    vibEnabled = vibEnabled,
+                    quietMode = quietMode
+                )
+            }
+        }
     }
 
     private fun emitSound(effect: GameSoundEffect) {
-        if (!soundMuted.value) {
+        if (!soundMuted.value && notificationSoundsEnabled.value && !quietModeEnabled.value) {
             _soundEvents.tryEmit(effect)
         }
     }
@@ -658,6 +891,10 @@ class LoveViewModel(
         _searchHandleError.value = null
         _aiState.value = AiUiState.Idle
         _mapsDiscoveryState.value = MapsDiscoveryState.Idle
+        fcmSyncJob?.cancel()
+        fcmSyncJob = null
+        isFcmTokenSynced = false
+        lastSyncedFcmToken = ""
         seededMessagesCoupleId = null
         knownMessageIds = emptySet()
         seededMemoriesCoupleId = null
@@ -669,16 +906,17 @@ class LoveViewModel(
         lastPartnerHugMillis = null
         lastTypingWriteMillis = 0L
         lastReadSentMillis = 0L
+        teardownLocalCallResources(endedCallId = activeCallId)
     }
 
     fun ensureInitializedIfNeeded() {
         viewModelScope.launch {
-            if (auth.currentUser?.uid == currentUserId &&
-                !_isSigningOut.value &&
-                !_isAccountInitialized.value &&
-                !initMutex.isLocked
-            ) {
-                initializeSessionAndRoom(forceRefreshToken = false)
+            if (auth.currentUser?.uid == currentUserId && !_isSigningOut.value) {
+                if (!_isAccountInitialized.value && !initMutex.isLocked) {
+                    initializeSessionAndRoom(forceRefreshToken = false)
+                } else if (_isAccountInitialized.value && !isFcmTokenSynced && fcmSyncJob?.isActive != true) {
+                    syncFcmTokenSafely()
+                }
             }
         }
     }
@@ -731,12 +969,13 @@ class LoveViewModel(
     }
 
     private fun syncFcmTokenSafely() {
-        viewModelScope.launch(Dispatchers.IO) {
+        if (isFcmTokenSynced || fcmSyncJob?.isActive == true) return
+        fcmSyncJob = viewModelScope.launch(Dispatchers.IO) {
             if (!repository.isPlayServicesAvailable()) {
-                Log.d(TAG, "FCM registration bypassed: Google Play Services not active on this device.")
+                Log.d(TAG, "FCM registration skipped: Google Play Services unavailable.")
                 return@launch
             }
-            val backoffMs = longArrayOf(0L, 1_500L, 3_500L)
+            val backoffMs = longArrayOf(0L, 2_000L, 5_000L, 10_000L)
             for (waitMs in backoffMs) {
                 if (waitMs > 0L) delay(waitMs)
                 if (_isSigningOut.value || auth.currentUser?.uid != currentUserId) return@launch
@@ -745,8 +984,14 @@ class LoveViewModel(
                         FirebaseMessaging.getInstance().token.await()
                     }
                     if (!token.isNullOrBlank()) {
+                        if (token == lastSyncedFcmToken) {
+                            isFcmTokenSynced = true
+                            return@launch
+                        }
                         val writeResult = repository.syncMyFcmToken(token)
                         if (writeResult.isSuccess) {
+                            lastSyncedFcmToken = token
+                            isFcmTokenSynced = true
                             Log.d(TAG, "FCM token synced to Firestore")
                             return@launch
                         } else {
@@ -757,10 +1002,19 @@ class LoveViewModel(
                     throw e
                 } catch (e: Exception) {
                     val msg = e.message.orEmpty()
-                    if ("SERVICE_NOT_AVAILABLE" in msg || "MISSING_INSTANCEID_SERVICE" in msg) {
-                        Log.d(TAG, "FCM service unavailable on attempt ($msg)")
+                    val isRetryable = e is java.io.IOException ||
+                        "SERVICE_NOT_AVAILABLE" in msg ||
+                        "MISSING_INSTANCEID_SERVICE" in msg ||
+                        "FCM Registration failed" in msg ||
+                        "PHONE_REGISTRATION_ERROR" in msg ||
+                        "AUTHENTICATION_FAILED" in msg ||
+                        "TOO_MANY_REGISTRATIONS" in msg ||
+                        "INTERNAL_SERVER_ERROR" in msg ||
+                        "TIMEOUT" in msg
+                    if (isRetryable) {
+                        Log.d(TAG, "FCM token registration deferred for safe retry: $msg")
                     } else {
-                        Log.w(TAG, "FCM token registration issue: $msg")
+                        Log.d(TAG, "FCM token registration bypassed safely: $msg")
                         return@launch
                     }
                 }
@@ -812,6 +1066,67 @@ class LoveViewModel(
     fun setThemePreset(preset: AmorThemePreset) {
         viewModelScope.launch {
             preferences.setThemePreset(preset)
+        }
+    }
+
+    fun setColorAccentPreset(accent: ColorAccentPreset) {
+        viewModelScope.launch {
+            preferences.setColorAccentPreset(accent)
+            if (accent == ColorAccentPreset.NIGHT_TRANQUIL && !quietModeEnabled.value) {
+                preferences.setQuietModeEnabled(true)
+            }
+            _statusBanner.value = "Paleta: ${accent.emoji} ${accent.displayName}"
+        }
+    }
+
+    fun setQuietModeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setQuietModeEnabled(enabled)
+            _statusBanner.value = if (enabled) {
+                "Modo Tranquilo activado 🌙 (colores suaves y silencio)"
+            } else {
+                "Modo Tranquilo desactivado ✨"
+            }
+        }
+    }
+
+    fun setUseSystemRingtone(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setUseSystemRingtone(enabled)
+            _statusBanner.value = if (enabled) {
+                "Tono de llamada del sistema activado 📱"
+            } else {
+                "Tono suave integrado activado 🎶"
+            }
+        }
+    }
+
+    fun setVibrationEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setVibrationEnabled(enabled)
+            _statusBanner.value = if (enabled) {
+                "Vibración activada 📳"
+            } else {
+                "Vibración desactivada"
+            }
+        }
+    }
+
+    fun setNotificationSoundsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setNotificationSoundsEnabled(enabled)
+            _statusBanner.value = if (enabled) {
+                "Sonidos de notificaciones activados 🔔"
+            } else {
+                "Modo silencioso de notificaciones activado 🔕"
+            }
+        }
+    }
+
+    fun saveSpecialDate(label: String, millis: Long) {
+        viewModelScope.launch {
+            preferences.setSpecialDate(label, millis)
+            _statusBanner.value = "Fecha especial guardada: ${label.trim()} 🎉"
         }
     }
 
@@ -868,29 +1183,131 @@ class LoveViewModel(
         )
     }
 
+    fun onUsernameInputChanged(raw: String) {
+        _usernameSaveError.value = null
+        usernameCheckJob?.cancel()
+        val normalized = UsernameHelper.normalize(raw)
+        if (normalized.isBlank()) {
+            _usernameAvailability.value = UsernameAvailabilityState.Idle
+            return
+        }
+        val validationError = UsernameHelper.validationError(normalized)
+        if (validationError != null) {
+            _usernameAvailability.value = UsernameAvailabilityState.Invalid(validationError)
+            return
+        }
+        val currentNorm = userProfile.value?.effectiveNormalizedUsername().orEmpty()
+        if (normalized == currentNorm) {
+            _usernameAvailability.value = UsernameAvailabilityState.SameAsCurrent(normalized)
+            return
+        }
+        _usernameAvailability.value = UsernameAvailabilityState.Checking(normalized)
+        usernameCheckJob = viewModelScope.launch {
+            delay(450L)
+            val result = repository.checkUsernameAvailability(normalized)
+            _usernameAvailability.value = result.getOrElse { err ->
+                UsernameAvailabilityState.Error(
+                    formatFirestoreErrorForUser(err, "Sin conexión para validar disponibilidad.")
+                )
+            }
+        }
+    }
+
+    fun saveNewUsername(raw: String) {
+        val normalized = UsernameHelper.normalize(raw)
+        val validationError = UsernameHelper.validationError(normalized)
+        if (validationError != null) {
+            _usernameAvailability.value = UsernameAvailabilityState.Invalid(validationError)
+            _usernameSaveError.value = validationError
+            return
+        }
+        val currentNorm = userProfile.value?.effectiveNormalizedUsername().orEmpty()
+        if (normalized == currentNorm) {
+            _usernameAvailability.value = UsernameAvailabilityState.SameAsCurrent(normalized)
+            return
+        }
+        usernameCheckJob?.cancel()
+        viewModelScope.launch {
+            _isSavingUsername.value = true
+            _usernameSaveError.value = null
+            val fallbackName = userProfile.value?.boyfriendName ?: "Tú"
+            val result = repository.changeUsernameAtomically(normalized, fallbackName)
+            _isSavingUsername.value = false
+            if (result.isSuccess) {
+                val savedUsername = result.getOrThrow()
+                val savedHandle = "@$savedUsername"
+                val baseProfile = _seededUserProfile.value ?: userProfile.value
+                if (baseProfile != null) {
+                    _seededUserProfile.value = baseProfile.copy(
+                        username = savedUsername,
+                        handle = savedHandle,
+                        handleKey = HandleHelper.normalizeHandleKey(savedUsername).ifBlank { savedUsername }
+                    )
+                }
+                _usernameAvailability.value = UsernameAvailabilityState.SameAsCurrent(savedUsername)
+                _usernameSaveError.value = null
+                _statusBanner.value = "Tu @usuario ahora es $savedHandle ✨"
+            } else {
+                val err = result.exceptionOrNull()
+                val msg = when {
+                    err is IllegalStateException || err is IllegalArgumentException ->
+                        err.message ?: "No se pudo cambiar tu @usuario."
+                    err != null -> formatFirestoreErrorForUser(err, "No se pudo actualizar tu @usuario.")
+                    else -> "No se pudo actualizar tu @usuario."
+                }
+                _usernameSaveError.value = msg
+                if (msg.contains("ocupado", ignoreCase = true)) {
+                    _usernameAvailability.value = UsernameAvailabilityState.Taken(normalized)
+                }
+            }
+        }
+    }
+
+    fun openTutorial() {
+        _showTutorialModal.value = true
+    }
+
+    fun completeTutorial() {
+        _showTutorialModal.value = false
+        viewModelScope.launch {
+            preferences.markTutorialSeen(currentUserId)
+        }
+    }
+
+    fun dismissHomeQuickGuide() {
+        viewModelScope.launch {
+            preferences.dismissHomeGuide(currentUserId)
+        }
+    }
+
     fun searchUserByHandle(query: String) {
         viewModelScope.launch {
             _searchHandleLoading.value = true
             _searchHandleError.value = null
             _searchHandleResult.value = null
-            val formatted = HandleHelper.formatHandleDisplay(query)
-            val result = repository.searchUserByHandle(formatted)
+            val cleanUsername = UsernameHelper.normalize(query)
+            val displayQuery = if (cleanUsername.isNotBlank()) {
+                "@$cleanUsername"
+            } else {
+                HandleHelper.formatHandleDisplay(query)
+            }
+            val result = repository.searchUserByHandle(displayQuery)
             _searchHandleLoading.value = false
             if (result.isSuccess) {
                 val found = result.getOrNull()
                 if (found == null) {
-                    _searchHandleError.value = "No encontramos a nadie con el ID $formatted."
+                    _searchHandleError.value = "No encontramos a nadie con el usuario $displayQuery."
                 } else if (found.ownerUid == currentUserId) {
-                    _searchHandleError.value = "Ese es tu propio ID (${found.handle}). Busca el ID de tu pareja."
+                    _searchHandleError.value = "Ese es tu propio usuario (${found.handle}). Busca el de tu pareja."
                 } else {
                     _searchHandleResult.value = found
                 }
             } else {
                 val err = result.exceptionOrNull()
                 _searchHandleError.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "No pudimos buscar ese ID.")
+                    formatFirestoreErrorForUser(err, "No pudimos buscar ese @usuario.")
                 } else {
-                    "No pudimos buscar ese ID."
+                    "No pudimos buscar ese @usuario."
                 }
             }
         }
@@ -904,7 +1321,7 @@ class LoveViewModel(
     fun sendCoupleRequest(target: UserHandleDoc, mode: String) {
         viewModelScope.launch {
             val prof = userProfile.value
-            val senderHandle = prof?.handle?.ifBlank { "@Amor26" } ?: "@Amor26"
+            val senderHandle = prof?.effectiveHandleDisplay()?.ifBlank { "@amor26" } ?: "@amor26"
             val senderName = prof?.boyfriendName?.ifBlank { "Tú" } ?: "Tú"
             val res = repository.sendFriendshipRequest(
                 targetHandleDoc = target,
@@ -1375,6 +1792,7 @@ class LoveViewModel(
                 locationShared = selfStatus?.locationShared ?: false
             )
             if (result.isSuccess) {
+                recordGentleConnectionDay()
                 repository.saveMemory(
                     coupleId = coupleId,
                     memberUids = members,
@@ -1573,6 +1991,7 @@ class LoveViewModel(
                 replyToPreview = replyToPreview
             )
             if (result.isSuccess) {
+                recordGentleConnectionDay()
                 emitSound(
                     when (msgType) {
                         "hug" -> GameSoundEffect.HEARTBEAT
@@ -1974,5 +2393,913 @@ class LoveViewModel(
     fun resetCupidoAi() {
         aiJob?.cancel()
         _aiState.value = AiUiState.Idle
+    }
+
+    private fun handleIncomingCallsSnapshot(calls: List<CoupleCallDoc>) {
+        if (_isSigningOut.value || !_isAccountInitialized.value) return
+        val nowMs = System.currentTimeMillis()
+        for (call in calls) {
+            if (call.id.isBlank() || call.id in endedCallIds) continue
+            val status = call.parsedStatus
+            if (status == CallStatus.RINGING && call.calleeId == currentUserId) {
+                val ageMs = if (call.createdAtMillis > 0L) (nowMs - call.createdAtMillis).coerceAtLeast(0L) else 0L
+                if (ageMs > INCOMING_RING_STALE_WINDOW_MS) {
+                    endedCallIds.add(call.id)
+                    notificationManager.cancelIncomingCallNotification(call.id)
+                    viewModelScope.launch {
+                        repository.terminateCall(call.coupleId, call.id, CallStatus.MISSED, "stale_ring_cleanup")
+                    }
+                    continue
+                }
+                if (activeCallId == null) {
+                    engageIncomingCall(call)
+                    break
+                } else if (activeCallId != call.id) {
+                    endedCallIds.add(call.id)
+                    notificationManager.cancelIncomingCallNotification(call.id)
+                    viewModelScope.launch {
+                        repository.terminateCall(call.coupleId, call.id, CallStatus.DECLINED, "busy")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun engageIncomingCall(call: CoupleCallDoc) {
+        val partnerMember = coupleMembers.value.firstOrNull { it.userId == call.callerId }
+            ?: coupleMembers.value.firstOrNull { it.userId != currentUserId }
+        val partnerName = partnerMember?.displayName?.takeIf { it.isNotBlank() }
+            ?: call.callerName.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.girlfriendNickname?.takeIf { it.isNotBlank() }
+            ?: "Tu Vínculo"
+
+        activeCallId = call.id
+        appliedRemoteOfferCallId = null
+        appliedRemoteAnswerCallId = null
+        processedIceIds.clear()
+
+        val callType = call.parsedCallType
+        _callUiState.value = CallSessionUiState(
+            callId = call.id,
+            coupleId = call.coupleId,
+            callerId = call.callerId,
+            calleeId = call.calleeId,
+            partnerUid = call.callerId,
+            partnerName = partnerName,
+            partnerPhotoUrl = partnerMember?.photoUrl,
+            partnerAvatarBase64 = partnerMember?.avatarBase64,
+            callType = callType,
+            status = CallStatus.RINGING,
+            isOutgoing = false,
+            isMuted = false,
+            isSpeakerOn = (callType == CallType.VIDEO),
+            isFrontCamera = true,
+            isCameraEnabled = (callType == CallType.VIDEO),
+            isMediaConnected = false,
+            connectedAtMillis = 0L,
+            statusDetail = "${callType.label} entrante"
+        )
+
+        toneController.startIncomingRingtoneAndVibration()
+        startRingTimeoutWatcher(coupleId = call.coupleId, callId = call.id, timeoutMs = 40_000L, reason = "incoming_timeout")
+        startWatchingActiveCall(coupleId = call.coupleId, callId = call.id, memberUids = call.memberUids, isOutgoing = false)
+    }
+
+    fun startCall(callType: CallType) {
+        if (auth.currentUser?.uid != currentUserId || _isSigningOut.value) {
+            _statusBanner.value = "Inicia sesión para realizar llamadas."
+            return
+        }
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: run {
+                _statusBanner.value = "Tu sala aún se está preparando."
+                return
+            }
+        val partnerMember = coupleMembers.value.firstOrNull { it.userId != currentUserId && it.userId.isNotBlank() }
+        val partnerUid = partnerMember?.userId?.takeIf { it.isNotBlank() }
+            ?: coupleRoom.value?.memberUids?.firstOrNull { it != currentUserId && it.isNotBlank() }
+            ?: userProfile.value?.partnerUid?.takeIf { it.isNotBlank() }
+
+        if (partnerUid.isNullOrBlank() || partnerUid == currentUserId) {
+            _statusBanner.value = "Primero vincula a tu pareja o amigo para hacer llamadas en CoreLink."
+            return
+        }
+        if (activeCallId != null) {
+            _statusBanner.value = "Ya tienes una llamada activa."
+            return
+        }
+
+        val myName = userProfile.value?.boyfriendName?.takeIf { it.isNotBlank() } ?: "Tú"
+        val partnerName = partnerMember?.displayName?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.girlfriendNickname?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.girlfriendName?.takeIf { it.isNotBlank() }
+            ?: "Tu Vínculo"
+        val members = listOf(currentUserId, partnerUid).distinct()
+
+        appliedRemoteOfferCallId = null
+        appliedRemoteAnswerCallId = null
+        processedIceIds.clear()
+
+        viewModelScope.launch {
+            val isVideo = callType == CallType.VIDEO
+            val tempCallPlaceholder = "pending_${System.currentTimeMillis()}"
+            activeCallId = tempCallPlaceholder
+
+            _callUiState.value = CallSessionUiState(
+                callId = tempCallPlaceholder,
+                coupleId = coupleId,
+                callerId = currentUserId,
+                calleeId = partnerUid,
+                partnerUid = partnerUid,
+                partnerName = partnerName,
+                partnerPhotoUrl = partnerMember?.photoUrl,
+                partnerAvatarBase64 = partnerMember?.avatarBase64,
+                callType = callType,
+                status = CallStatus.RINGING,
+                isOutgoing = true,
+                isMuted = false,
+                isSpeakerOn = isVideo,
+                isFrontCamera = true,
+                isCameraEnabled = isVideo,
+                isMediaConnected = false,
+                connectedAtMillis = 0L,
+                statusDetail = "Llamando..."
+            )
+
+            audioController.configureForCall(speakerByDefault = isVideo)
+            ActiveCallForegroundService.start(appContext, partnerName, isVideo)
+            toneController.startOutgoingDialbackTone()
+
+            val createdRes = repository.createOutgoingCall(
+                coupleId = coupleId,
+                callerName = myName,
+                calleeId = partnerUid,
+                calleeName = partnerName,
+                memberUids = members,
+                callType = callType
+            )
+
+            val createdCall = createdRes.getOrNull()
+            if (createdCall == null) {
+                val err = createdRes.exceptionOrNull()
+                teardownLocalCallResources(endedCallId = tempCallPlaceholder)
+                _statusBanner.value = if (err != null) {
+                    formatFirestoreErrorForUser(err, "No se pudo iniciar la llamada.")
+                } else {
+                    "No se pudo iniciar la llamada."
+                }
+                return@launch
+            }
+
+            if (activeCallId != tempCallPlaceholder) {
+                repository.terminateCall(coupleId, createdCall.id, CallStatus.ENDED, "cancelled_before_start")
+                return@launch
+            }
+
+            activeCallId = createdCall.id
+            _callUiState.value = _callUiState.value.copy(callId = createdCall.id)
+
+            initWebRtcEngine(coupleId = coupleId, callId = createdCall.id, memberUids = members, isVideo = isVideo)
+            startWatchingActiveCall(coupleId = coupleId, callId = createdCall.id, memberUids = members, isOutgoing = true)
+            startRingTimeoutWatcher(coupleId = coupleId, callId = createdCall.id, timeoutMs = CALL_RING_TIMEOUT_MS, reason = "timeout_35s")
+
+            webRtcEngine?.createOffer(
+                onOfferCreated = { offerSdp ->
+                    viewModelScope.launch {
+                        if (activeCallId == createdCall.id) {
+                            repository.updateCallOfferSdp(coupleId, createdCall.id, offerSdp)
+                        }
+                    }
+                },
+                onError = { reason ->
+                    viewModelScope.launch {
+                        _statusBanner.value = reason
+                        hangUpCall()
+                    }
+                }
+            )
+        }
+    }
+
+    fun stopIncomingRingtoneImmediate() {
+        toneController.stopAll()
+    }
+
+    fun acceptIncomingCall() {
+        val current = _callUiState.value
+        val callId = current.callId.takeIf { it.isNotBlank() } ?: return
+        val coupleId = current.coupleId.takeIf { it.isNotBlank() } ?: return
+        if (current.isOutgoing || current.status != CallStatus.RINGING) return
+
+        toneController.stopAll()
+        ringTimeoutJob?.cancel()
+        ringTimeoutJob = null
+        notificationManager.cancelIncomingCallNotification(callId)
+
+        val isVideo = current.callType == CallType.VIDEO
+        val members = listOf(current.callerId, current.calleeId).filter { it.isNotBlank() }.distinct()
+
+        _callUiState.value = current.copy(
+            status = CallStatus.CONNECTING,
+            statusDetail = "Conectando..."
+        )
+
+        audioController.configureForCall(speakerByDefault = isVideo)
+        ActiveCallForegroundService.start(appContext, current.partnerName, isVideo)
+        initWebRtcEngine(coupleId = coupleId, callId = callId, memberUids = members, isVideo = isVideo)
+
+        viewModelScope.launch {
+            val acceptRes = repository.acceptIncomingCall(coupleId, callId)
+            if (acceptRes.isFailure) {
+                teardownLocalCallResources(endedCallId = callId)
+                _statusBanner.value = "La llamada ya no está disponible."
+                return@launch
+            }
+            val latestDoc = coupleCalls.value.firstOrNull { it.id == callId }
+            val offerSdp = latestDoc?.offerSdp
+            if (!offerSdp.isNullOrBlank() && appliedRemoteOfferCallId != callId) {
+                applyOfferAsCallee(coupleId = coupleId, callId = callId, offerSdp = offerSdp)
+            }
+        }
+    }
+
+    fun declineIncomingCall() {
+        val current = _callUiState.value
+        val callId = current.callId.takeIf { it.isNotBlank() } ?: return
+        val coupleId = current.coupleId
+        toneController.stopAll()
+        ringTimeoutJob?.cancel()
+        ringTimeoutJob = null
+        notificationManager.cancelIncomingCallNotification(callId)
+        teardownLocalCallResources(endedCallId = callId)
+
+        if (coupleId.isNotBlank() && !callId.startsWith("pending_")) {
+            viewModelScope.launch {
+                repository.terminateCall(coupleId, callId, CallStatus.DECLINED, "declined_by_callee")
+                repository.cleanupCallIceCandidates(coupleId, callId)
+            }
+        }
+    }
+
+    fun hangUpCall() {
+        val current = _callUiState.value
+        val callId = activeCallId ?: current.callId.takeIf { it.isNotBlank() }
+        val coupleId = current.coupleId
+        val wasConnected = current.status == CallStatus.CONNECTED || current.isMediaConnected
+        val connectedAt = current.connectedAtMillis
+        val callType = current.callType
+        val wasOutgoingRinging = current.isOutgoing && current.status == CallStatus.RINGING
+
+        toneController.stopAll()
+        ringTimeoutJob?.cancel()
+        ringTimeoutJob = null
+        if (!callId.isNullOrBlank()) {
+            notificationManager.cancelIncomingCallNotification(callId)
+        }
+        teardownLocalCallResources(endedCallId = callId)
+
+        if (!callId.isNullOrBlank() && coupleId.isNotBlank() && !callId.startsWith("pending_")) {
+            viewModelScope.launch {
+                val targetStatus = if (wasOutgoingRinging) CallStatus.ENDED else CallStatus.ENDED
+                val reason = if (wasOutgoingRinging) "cancelled_by_caller" else "hangup"
+                repository.terminateCall(coupleId, callId, targetStatus, reason)
+                repository.cleanupCallIceCandidates(coupleId, callId)
+
+                if (wasConnected && connectedAt > 0L && hasLoggedConnectedSummaryForCallId != callId) {
+                    hasLoggedConnectedSummaryForCallId = callId
+                    val durationSec = ((System.currentTimeMillis() - connectedAt) / 1000L).coerceAtLeast(1L)
+                    val mins = durationSec / 60L
+                    val secs = durationSec % 60L
+                    val formatted = String.format(Locale.US, "%02d:%02d", mins, secs)
+                    val emoji = if (callType == CallType.VIDEO) "📹" else "📞"
+                    val label = if (callType == CallType.VIDEO) "Videollamada" else "Llamada de voz"
+                    val myName = userProfile.value?.boyfriendName?.takeIf { it.isNotBlank() } ?: "Tú"
+                    val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+                    repository.sendChatMessage(
+                        coupleId = coupleId,
+                        memberUids = members,
+                        senderName = myName,
+                        messageText = "$emoji $label finalizada · Duración $formatted",
+                        stickerEmoji = emoji,
+                        msgType = "text"
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleCallMute() {
+        val nextMuted = !_callUiState.value.isMuted
+        _callUiState.value = _callUiState.value.copy(isMuted = nextMuted)
+        audioController.setMicMuted(nextMuted)
+        webRtcEngine?.setMicEnabled(!nextMuted)
+    }
+
+    fun toggleCallSpeaker() {
+        val nextSpeaker = !_callUiState.value.isSpeakerOn
+        _callUiState.value = _callUiState.value.copy(isSpeakerOn = nextSpeaker)
+        audioController.setSpeakerphoneOn(nextSpeaker)
+    }
+
+    fun toggleCallCamera() {
+        if (_callUiState.value.callType != CallType.VIDEO) return
+        val nextEnabled = !_callUiState.value.isCameraEnabled
+        _callUiState.value = _callUiState.value.copy(isCameraEnabled = nextEnabled)
+        webRtcEngine?.setCameraEnabled(nextEnabled)
+    }
+
+    fun switchCallCamera() {
+        if (_callUiState.value.callType != CallType.VIDEO) return
+        webRtcEngine?.switchCamera { isFront ->
+            _callUiState.value = _callUiState.value.copy(isFrontCamera = isFront)
+        }
+    }
+
+    fun attachLocalVideoRenderer(renderer: SurfaceViewRenderer) {
+        pendingLocalRenderer = renderer
+        webRtcEngine?.attachLocalRenderer(renderer, mirror = _callUiState.value.isFrontCamera)
+    }
+
+    fun detachLocalVideoRenderer(renderer: SurfaceViewRenderer) {
+        if (pendingLocalRenderer === renderer) pendingLocalRenderer = null
+        webRtcEngine?.detachLocalRenderer(renderer)
+    }
+
+    fun attachRemoteVideoRenderer(renderer: SurfaceViewRenderer) {
+        pendingRemoteRenderer = renderer
+        webRtcEngine?.attachRemoteRenderer(renderer)
+    }
+
+    fun detachRemoteVideoRenderer(renderer: SurfaceViewRenderer) {
+        if (pendingRemoteRenderer === renderer) pendingRemoteRenderer = null
+        webRtcEngine?.detachRemoteRenderer(renderer)
+    }
+
+    fun notifyOpenedFromCallNotification(callId: String) {
+        if (callId.isBlank()) return
+        notificationManager.cancelIncomingCallNotification(callId)
+        val match = coupleCalls.value.firstOrNull { it.id == callId }
+        if (match != null && match.parsedStatus == CallStatus.RINGING && match.calleeId == currentUserId && activeCallId == null) {
+            engageIncomingCall(match)
+        }
+    }
+
+    private fun initWebRtcEngine(
+        coupleId: String,
+        callId: String,
+        memberUids: List<String>,
+        isVideo: Boolean
+    ) {
+        webRtcEngine?.dispose()
+        val engine = WebRtcCallEngine(
+            context = appContext,
+            isVideoCall = isVideo,
+            onLocalIceCandidate = { sdpMid, sdpMLineIndex, sdpCandidate ->
+                viewModelScope.launch {
+                    if (activeCallId == callId) {
+                        repository.sendCallIceCandidate(
+                            coupleId = coupleId,
+                            callId = callId,
+                            memberUids = memberUids,
+                            sdpMid = sdpMid,
+                            sdpMLineIndex = sdpMLineIndex,
+                            sdpCandidate = sdpCandidate
+                        )
+                    }
+                }
+            },
+            onMediaConnected = {
+                viewModelScope.launch {
+                    if (activeCallId == callId) {
+                        toneController.stopAll()
+                        ringTimeoutJob?.cancel()
+                        ringTimeoutJob = null
+                        val current = _callUiState.value
+                        val connectedTs = if (current.connectedAtMillis > 0L) current.connectedAtMillis else System.currentTimeMillis()
+                        _callUiState.value = current.copy(
+                            status = CallStatus.CONNECTED,
+                            isMediaConnected = true,
+                            connectedAtMillis = connectedTs,
+                            statusDetail = "Conectado"
+                        )
+                        repository.markCallConnected(coupleId, callId)
+                    }
+                }
+            },
+            onMediaFailure = { reason ->
+                viewModelScope.launch {
+                    if (activeCallId == callId) {
+                        _statusBanner.value = reason
+                        hangUpCall()
+                    }
+                }
+            }
+        )
+        webRtcEngine = engine
+        pendingLocalRenderer?.let { engine.attachLocalRenderer(it, mirror = _callUiState.value.isFrontCamera) }
+        pendingRemoteRenderer?.let { engine.attachRemoteRenderer(it) }
+    }
+
+    private fun applyOfferAsCallee(coupleId: String, callId: String, offerSdp: String) {
+        val engine = webRtcEngine ?: return
+        appliedRemoteOfferCallId = callId
+        engine.applyRemoteOfferAndCreateAnswer(
+            offerSdp = offerSdp,
+            onAnswerCreated = { answerSdp ->
+                viewModelScope.launch {
+                    if (activeCallId == callId) {
+                        repository.updateCallAnswerAndConnecting(coupleId, callId, answerSdp)
+                    }
+                }
+            },
+            onError = { reason ->
+                viewModelScope.launch {
+                    if (activeCallId == callId) {
+                        _statusBanner.value = reason
+                        hangUpCall()
+                    }
+                }
+            }
+        )
+    }
+
+    private fun startWatchingActiveCall(
+        coupleId: String,
+        callId: String,
+        memberUids: List<String>,
+        isOutgoing: Boolean
+    ) {
+        activeCallDocJob?.cancel()
+        activeCallDocJob = viewModelScope.launch {
+            repository.observeCallDocument(coupleId, callId, currentUserId).collect { doc ->
+                if (activeCallId != callId) return@collect
+                if (doc == null) return@collect
+
+                val status = doc.parsedStatus
+                if (status.isTerminal) {
+                    toneController.stopAll()
+                    ringTimeoutJob?.cancel()
+                    ringTimeoutJob = null
+                    notificationManager.cancelIncomingCallNotification(callId)
+                    val endMsg = when (status) {
+                        CallStatus.DECLINED -> "Llamada rechazada"
+                        CallStatus.MISSED -> if (isOutgoing) "Sin respuesta" else "Llamada perdida"
+                        else -> "Llamada finalizada"
+                    }
+                    teardownLocalCallResources(endedCallId = callId)
+                    _statusBanner.value = endMsg
+                    return@collect
+                }
+
+                if (isOutgoing) {
+                    if (status == CallStatus.CONNECTING || status == CallStatus.CONNECTED) {
+                        toneController.stopAll()
+                        ringTimeoutJob?.cancel()
+                        ringTimeoutJob = null
+                        if (_callUiState.value.status == CallStatus.RINGING) {
+                            _callUiState.value = _callUiState.value.copy(
+                                status = status,
+                                statusDetail = if (status == CallStatus.CONNECTED) "Conectado" else "Conectando..."
+                            )
+                        }
+                    }
+                    val answerSdp = doc.answerSdp
+                    if (!answerSdp.isNullOrBlank() && appliedRemoteAnswerCallId != callId) {
+                        appliedRemoteAnswerCallId = callId
+                        toneController.stopAll()
+                        ringTimeoutJob?.cancel()
+                        ringTimeoutJob = null
+                        webRtcEngine?.applyRemoteAnswer(answerSdp) { reason ->
+                            viewModelScope.launch {
+                                _statusBanner.value = reason
+                                hangUpCall()
+                            }
+                        }
+                    }
+                } else {
+                    val offerSdp = doc.offerSdp
+                    if (!offerSdp.isNullOrBlank() &&
+                        status == CallStatus.CONNECTING &&
+                        webRtcEngine != null &&
+                        appliedRemoteOfferCallId != callId
+                    ) {
+                        applyOfferAsCallee(coupleId = coupleId, callId = callId, offerSdp = offerSdp)
+                    }
+                }
+            }
+        }
+
+        activeCallIceJob?.cancel()
+        activeCallIceJob = viewModelScope.launch {
+            repository.observeCallIceCandidates(coupleId, callId, currentUserId).collect { candidates ->
+                if (activeCallId != callId) return@collect
+                for (cand in candidates) {
+                    if (cand.senderUid != currentUserId && cand.id.isNotBlank() && processedIceIds.add(cand.id)) {
+                        webRtcEngine?.addRemoteIceCandidate(
+                            sdpMid = cand.sdpMid,
+                            sdpMLineIndex = cand.sdpMLineIndex,
+                            sdpCandidate = cand.sdpCandidate
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startRingTimeoutWatcher(
+        coupleId: String,
+        callId: String,
+        timeoutMs: Long,
+        reason: String
+    ) {
+        ringTimeoutJob?.cancel()
+        ringTimeoutJob = viewModelScope.launch {
+            delay(timeoutMs)
+            if (activeCallId == callId &&
+                (_callUiState.value.status == CallStatus.RINGING)
+            ) {
+                toneController.stopAll()
+                notificationManager.cancelIncomingCallNotification(callId)
+                val wasOutgoing = _callUiState.value.isOutgoing
+                teardownLocalCallResources(endedCallId = callId)
+                repository.terminateCall(coupleId, callId, CallStatus.MISSED, reason)
+                repository.cleanupCallIceCandidates(coupleId, callId)
+                _statusBanner.value = if (wasOutgoing) "No hubo respuesta (35s)" else "Llamada perdida"
+            }
+        }
+    }
+
+    private fun teardownLocalCallResources(endedCallId: String? = null) {
+        endedCallId?.takeIf { it.isNotBlank() }?.let { endedCallIds.add(it) }
+        activeCallId = null
+        appliedRemoteOfferCallId = null
+        appliedRemoteAnswerCallId = null
+        processedIceIds.clear()
+
+        ringTimeoutJob?.cancel()
+        ringTimeoutJob = null
+        activeCallDocJob?.cancel()
+        activeCallDocJob = null
+        activeCallIceJob?.cancel()
+        activeCallIceJob = null
+
+        toneController.stopAll()
+        audioController.restoreNormalAudio()
+        webRtcEngine?.dispose()
+        webRtcEngine = null
+        ActiveCallForegroundService.stop(appContext)
+        _callUiState.value = CallSessionUiState()
+    }
+
+    override fun onCleared() {
+        teardownLocalCallResources(endedCallId = activeCallId)
+        toneController.release()
+        super.onCleared()
+    }
+
+    // =========================================================================
+    // Gentle Streak, Upcoming Dates, Pet Gestures, Friends Space & Sleep Logs
+    // =========================================================================
+
+    private fun recordGentleConnectionDay() {
+        viewModelScope.launch {
+            preferences.recordGentleStreakDay(CoupleContentRepository.currentDayKey())
+        }
+    }
+
+    fun selectQuickMood(emoji: String, label: String) {
+        updateMyMood(emoji = emoji, label = label, note = null, timeSlot = null)
+    }
+
+    fun interactWithPet(gesture: PetGestureType, reactionMessage: String) {
+        recordGentleConnectionDay()
+        if (vibrationEnabled.value && !quietModeEnabled.value) {
+            when (gesture) {
+                PetGestureType.DOUBLE_TAP -> AmorHaptics.performHeartbeatPulse(appContext)
+                PetGestureType.LONG_PRESS -> AmorHaptics.performWhisperFeedback(appContext)
+                PetGestureType.TAP -> AmorHaptics.performSoftTap(appContext)
+            }
+        }
+        emitSound(
+            when (gesture) {
+                PetGestureType.DOUBLE_TAP -> GameSoundEffect.HEARTBEAT
+                PetGestureType.LONG_PRESS -> GameSoundEffect.WHISPER
+                PetGestureType.TAP -> GameSoundEffect.SUCCESS
+            }
+        )
+        val room = coupleRoom.value ?: return
+        val happinessGain = when (gesture) {
+            PetGestureType.DOUBLE_TAP -> 4L
+            PetGestureType.LONG_PRESS -> 5L
+            PetGestureType.TAP -> 2L
+        }
+        val xpGain = when (gesture) {
+            PetGestureType.DOUBLE_TAP -> 3L
+            PetGestureType.LONG_PRESS -> 4L
+            PetGestureType.TAP -> 2L
+        }
+        updatePet(
+            species = room.petSpecies,
+            petName = room.petName,
+            outfit = room.petOutfit,
+            happinessDelta = happinessGain,
+            energyDelta = 1L,
+            bonusXpDelta = xpGain,
+            feedbackMessage = null
+        )
+    }
+
+    fun addFriendConnection(name: String, emoji: String, handleOrEmpty: String?) {
+        viewModelScope.launch {
+            val res = repository.addFriendConnection(name, emoji, handleOrEmpty)
+            if (res.isSuccess) {
+                val created = res.getOrNull()
+                if (created != null) {
+                    _selectedFriendConnectionId.value = created.id
+                }
+                recordGentleConnectionDay()
+                emitSound(GameSoundEffect.SUCCESS)
+                _statusBanner.value = "¡${created?.friendName ?: "Amistad"} agregada al Espacio Amigos! 🤝"
+            } else {
+                val err = res.exceptionOrNull()
+                _statusBanner.value = if (err != null) {
+                    formatFirestoreErrorForUser(err, "No se pudo agregar a esa amistad.")
+                } else {
+                    "No se pudo agregar a esa amistad."
+                }
+            }
+        }
+    }
+
+    fun selectFriendConnection(connection: FriendConnectionDoc) {
+        _selectedFriendConnectionId.value = connection.id
+    }
+
+    fun sendFriendQuickAction(
+        connection: FriendConnectionDoc,
+        noteType: String,
+        emoji: String,
+        text: String
+    ) {
+        val myName = userProfile.value?.boyfriendName ?: "Tú"
+        viewModelScope.launch {
+            val res = repository.sendFriendNoteOrReaction(
+                connection = connection,
+                senderName = myName,
+                noteType = noteType,
+                emoji = emoji,
+                text = text
+            )
+            if (res.isSuccess) {
+                recordGentleConnectionDay()
+                emitSound(GameSoundEffect.MSG_SENT)
+                if (noteType != "note") {
+                    _statusBanner.value = "$emoji Enviado a ${connection.friendName}"
+                }
+            } else {
+                val err = res.exceptionOrNull()
+                _statusBanner.value = if (err != null) {
+                    formatFirestoreErrorForUser(err, "No se pudo enviar la nota.")
+                } else {
+                    "No se pudo enviar la nota."
+                }
+            }
+        }
+    }
+
+    fun removeFriendConnection(connectionId: String) {
+        viewModelScope.launch {
+            val res = repository.removeFriendConnection(connectionId)
+            if (res.isSuccess) {
+                if (_selectedFriendConnectionId.value == connectionId) {
+                    _selectedFriendConnectionId.value = null
+                }
+                _statusBanner.value = "Amistad quitada de tu lista."
+            } else {
+                val err = res.exceptionOrNull()
+                _statusBanner.value = if (err != null) {
+                    formatFirestoreErrorForUser(err, "No se pudo quitar la amistad.")
+                } else {
+                    "No se pudo quitar la amistad."
+                }
+            }
+        }
+    }
+
+    fun saveSleepRecord(bedMinutes: Int, wakeMinutes: Int, note: String?) {
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: run {
+                _statusBanner.value = "Tu sala aún se está conectando; intenta en un segundo."
+                return
+            }
+        val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+        val myName = userProfile.value?.boyfriendName ?: "Tú"
+        val dayKey = CoupleContentRepository.currentDayKey()
+
+        viewModelScope.launch {
+            val res = repository.saveSleepRecord(
+                coupleId = coupleId,
+                memberUids = members,
+                authorName = myName,
+                dayKey = dayKey,
+                bedTimeMinutes = bedMinutes,
+                wakeTimeMinutes = wakeMinutes,
+                note = note
+            )
+            if (res.isSuccess) {
+                val saved = res.getOrNull()
+                recordGentleConnectionDay()
+                emitSound(GameSoundEffect.SUCCESS)
+                val durationLabel = saved?.let { SleepHelper.formatDuration(it.durationMinutes) }.orEmpty()
+                val quality = saved?.let { SleepQualityLevel.fromKey(it.qualityKey) }
+                _statusBanner.value = if (quality != null) {
+                    "${quality.emoji} Descanso registrado: $durationLabel (${quality.label})"
+                } else {
+                    "Descanso registrado 🌙"
+                }
+            } else {
+                val err = res.exceptionOrNull()
+                _statusBanner.value = if (err != null) {
+                    formatFirestoreErrorForUser(err, "No se pudo guardar tu registro de sueño.")
+                } else {
+                    "No se pudo guardar tu registro de sueño."
+                }
+            }
+        }
+    }
+
+    fun deleteSleepRecord(logId: String) {
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        viewModelScope.launch {
+            val res = repository.deleteSleepRecord(coupleId, logId)
+            if (res.isSuccess) {
+                _statusBanner.value = "Registro de sueño eliminado."
+            } else {
+                val err = res.exceptionOrNull()
+                _statusBanner.value = if (err != null) {
+                    formatFirestoreErrorForUser(err, "No se pudo eliminar el registro.")
+                } else {
+                    "No se pudo eliminar el registro."
+                }
+            }
+        }
+    }
+
+    private fun buildUpcomingSpecialDates(
+        anniversaryMillis: Long?,
+        reunionMillis: Long?,
+        customLabel: String,
+        customMillis: Long
+    ): List<SpecialDateItem> {
+        val list = mutableListOf<SpecialDateItem>()
+        val dateFmt = SimpleDateFormat("dd MMM", Locale("es", "ES"))
+        val nowCal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val todayStart = nowCal.timeInMillis
+
+        fun nextAnnualOccurrenceMillis(originMillis: Long): Long {
+            val originCal = Calendar.getInstance().apply { timeInMillis = originMillis }
+            val nextCal = Calendar.getInstance().apply {
+                timeInMillis = todayStart
+                set(Calendar.MONTH, originCal.get(Calendar.MONTH))
+                set(Calendar.DAY_OF_MONTH, originCal.get(Calendar.DAY_OF_MONTH).coerceAtMost(getActualMaximum(Calendar.DAY_OF_MONTH)))
+            }
+            if (nextCal.timeInMillis < todayStart) {
+                nextCal.add(Calendar.YEAR, 1)
+            }
+            return nextCal.timeInMillis
+        }
+
+        if (anniversaryMillis != null && anniversaryMillis > 0L) {
+            val nextAnniv = nextAnnualOccurrenceMillis(anniversaryMillis)
+            val days = ((nextAnniv - todayStart) / 86_400_000L).coerceAtLeast(0L)
+            list.add(
+                SpecialDateItem(
+                    id = "anniversary",
+                    label = "Aniversario",
+                    emoji = "💍",
+                    daysRemaining = days,
+                    dateFormatted = dateFmt.format(Date(nextAnniv))
+                )
+            )
+        }
+
+        if (reunionMillis != null && reunionMillis >= todayStart) {
+            val reunionCal = Calendar.getInstance().apply {
+                timeInMillis = reunionMillis
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val days = ((reunionCal.timeInMillis - todayStart) / 86_400_000L).coerceAtLeast(0L)
+            list.add(
+                SpecialDateItem(
+                    id = "reunion",
+                    label = "Reencuentro",
+                    emoji = "✈️",
+                    daysRemaining = days,
+                    dateFormatted = dateFmt.format(Date(reunionMillis))
+                )
+            )
+        }
+
+        if (customMillis > 0L) {
+            val nextCustom = nextAnnualOccurrenceMillis(customMillis)
+            val days = ((nextCustom - todayStart) / 86_400_000L).coerceAtLeast(0L)
+            list.add(
+                SpecialDateItem(
+                    id = "custom_special",
+                    label = customLabel.ifBlank { "Fecha especial" },
+                    emoji = "🎂",
+                    daysRemaining = days,
+                    dateFormatted = dateFmt.format(Date(nextCustom))
+                )
+            )
+        }
+
+        return list.sortedBy { it.daysRemaining }
+    }
+
+    private fun computeGentleStreakSummary(
+        storedDays: Set<String>,
+        messages: List<CoupleChatMessageDoc>,
+        memories: List<CoupleMemoryDoc>,
+        sleeps: List<SleepRecordDoc>
+    ): GentleStreakSummary {
+        val activeDays = storedDays.toMutableSet()
+        messages.forEach { msg ->
+            if (msg.senderUid == currentUserId) {
+                msg.createdAt?.toDate()?.time?.let { activeDays.add(CoupleContentRepository.currentDayKey(it)) }
+            }
+        }
+        memories.forEach { mem ->
+            if (mem.authorUid == currentUserId) {
+                val ts = mem.eventTimestamp ?: mem.createdAt?.toDate()?.time
+                if (ts != null) activeDays.add(CoupleContentRepository.currentDayKey(ts))
+            }
+        }
+        sleeps.forEach { log ->
+            if (log.userId == currentUserId && log.dayKey.length == 10) {
+                activeDays.add(log.dayKey)
+            }
+        }
+
+        val cal = Calendar.getInstance()
+        val todayKey = CoupleContentRepository.currentDayKey(cal.timeInMillis)
+        val activeToday = todayKey in activeDays
+
+        var last7Count = 0
+        for (i in 0 until 7) {
+            val c = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -i) }
+            if (CoupleContentRepository.currentDayKey(c.timeInMillis) in activeDays) {
+                last7Count++
+            }
+        }
+
+        // Gentle consecutive streak: starts from today if active today, or yesterday if not yet today (never resets mid-day!)
+        var consecutive = 0
+        val cursor = Calendar.getInstance()
+        if (!activeToday) {
+            cursor.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        while (consecutive < 90) {
+            val key = CoupleContentRepository.currentDayKey(cursor.timeInMillis)
+            if (key in activeDays) {
+                consecutive++
+                cursor.add(Calendar.DAY_OF_YEAR, -1)
+            } else {
+                break
+            }
+        }
+
+        val headline = when {
+            consecutive >= 7 -> "Racha amable: $consecutive días 🌱✨"
+            consecutive >= 2 -> "Racha amable: $consecutive días 🌱"
+            activeToday -> "Conectados hoy 🌱"
+            else -> "Racha amable 🌱"
+        }
+        val subtitle = when {
+            activeToday && consecutive >= 2 -> "$last7Count de los últimos 7 días compartiendo con calma"
+            activeToday -> "Ya sumaste un detalle bonito hoy 💚"
+            last7Count > 0 -> "$last7Count días esta semana · Tómense su propio ritmo"
+            else -> "Un saludo, ánimo o abrazo ya cuenta hoy"
+        }
+
+        return GentleStreakSummary(
+            activeDaysStreak = consecutive,
+            activeLast7Days = last7Count,
+            activeToday = activeToday,
+            headline = headline,
+            supportiveSubtitle = subtitle
+        )
     }
 }

@@ -129,6 +129,193 @@ enum class AppFontPreset(
     }
 }
 
+enum class ColorAccentPreset(
+    val key: String,
+    val displayName: String,
+    val emoji: String,
+    val subtitle: String,
+    val swatchArgb: Long
+) {
+    THEME_DEFAULT("theme_default", "Original del tema", "✨", "Colores propios del tema activo", 0xFFE11D48),
+    WARM_ROSE("warm_rose", "Rosa Cálido", "🌹", "Acentos rosa y coral luminoso", 0xFFE11D48),
+    LAVENDER("lavender", "Lavanda", "💜", "Violeta floral y lila sereno", 0xFF7B43B8),
+    SERENE_BLUE("serene_blue", "Azul Sereno", "🌊", "Cielo tranquilo y azul cobalto", 0xFF0284C7),
+    SUNSET("sunset", "Atardecer", "🌅", "Terracota cálida y ámbar dorado", 0xFFC84B31),
+    NIGHT_TRANQUIL("night_tranquil", "Modo Noche / Tranquilo", "🌙", "Tonos nocturnos suaves de bajo estímulo", 0xFF5C6BC0);
+
+    companion object {
+        fun fromKey(raw: String?): ColorAccentPreset =
+            entries.firstOrNull { it.key == raw } ?: THEME_DEFAULT
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FriendConnectionDoc(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val memberUids: List<String> = emptyList(),
+    val friendUid: String? = null,
+    val friendHandle: String? = null,
+    val friendName: String = "",
+    val emoji: String = "🤝",
+    val lastNoteText: String? = null,
+    val lastReactionEmoji: String? = null,
+    val lastInteractionMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FriendNoteDoc(
+    @DocumentId val id: String = "",
+    val connectionId: String = "",
+    val senderUid: String = "",
+    val senderName: String = "",
+    val memberUids: List<String> = emptyList(),
+    val noteType: String = "note", // "note" | "greeting" | "reaction"
+    val emoji: String = "👋",
+    val text: String = "",
+    val createdAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+enum class SleepQualityLevel(
+    val key: String,
+    val label: String,
+    val emoji: String,
+    val gentleMessage: String
+) {
+    SHORT("short", "Descanso corto", "🌤️", "Dormiste poquito; tómate el día con calma."),
+    LIGHT("light", "Descanso equilibrado", "✨", "Buen descanso base para empezar el día."),
+    FULL("full", "Descanso completo", "🌙", "¡Sueño reparador y energía bien recargada!");
+
+    companion object {
+        fun fromKey(raw: String?): SleepQualityLevel =
+            entries.firstOrNull { it.key == raw } ?: LIGHT
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class SleepRecordDoc(
+    @DocumentId val id: String = "",
+    val coupleId: String = "",
+    val userId: String = "",
+    val authorName: String = "",
+    val memberUids: List<String> = emptyList(),
+    val dayKey: String = "",
+    val bedTimeMinutes: Int = 23 * 60,
+    val wakeTimeMinutes: Int = 7 * 60,
+    val durationMinutes: Int = 8 * 60,
+    val qualityKey: String = SleepQualityLevel.FULL.key,
+    val note: String? = null,
+    val loggedAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+object SleepHelper {
+    fun computeDurationMinutes(bedTimeMinutes: Int, wakeTimeMinutes: Int): Int {
+        val safeBed = bedTimeMinutes.coerceIn(0, 1439)
+        val safeWake = wakeTimeMinutes.coerceIn(0, 1439)
+        val diff = if (safeWake > safeBed) safeWake - safeBed else (1440 - safeBed) + safeWake
+        return diff.coerceIn(15, 1440)
+    }
+
+    fun evaluateQuality(durationMinutes: Int): SleepQualityLevel = when {
+        durationMinutes < 360 -> SleepQualityLevel.SHORT
+        durationMinutes < 450 -> SleepQualityLevel.LIGHT
+        else -> SleepQualityLevel.FULL
+    }
+
+    fun formatDuration(durationMinutes: Int): String {
+        val safe = durationMinutes.coerceAtLeast(0)
+        val h = safe / 60
+        val m = safe % 60
+        return if (m == 0) "${h}h" else "${h}h ${m}m"
+    }
+
+    fun formatClockMinutes(minutesOfDay: Int): String {
+        val safe = minutesOfDay.coerceIn(0, 1439)
+        val h = safe / 60
+        val m = safe % 60
+        return "%02d:%02d".format(h, m)
+    }
+}
+
+data class SpecialDateItem(
+    val id: String,
+    val label: String,
+    val emoji: String,
+    val daysRemaining: Long,
+    val dateFormatted: String
+)
+
+data class GentleStreakSummary(
+    val activeDaysStreak: Int,
+    val activeLast7Days: Int,
+    val activeToday: Boolean,
+    val headline: String,
+    val supportiveSubtitle: String
+)
+
+enum class PetGestureType {
+    TAP,
+    DOUBLE_TAP,
+    LONG_PRESS
+}
+
+object PetReactionHelper {
+    fun buildContextualBubble(
+        species: PetSpecies,
+        petName: String,
+        status: String,
+        happiness: Int,
+        hunger: Int,
+        gesture: PetGestureType?,
+        hasUnreadNoteOrMessage: Boolean,
+        partnerMoodEmoji: String?,
+        hourOfDay: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    ): String {
+        return when (gesture) {
+            PetGestureType.DOUBLE_TAP -> when {
+                status == "hungry" -> "¡Yay! Me alegraste, aunque mi pancita pide snack 🍓"
+                hasUnreadNoteOrMessage -> "¡Tienes un mensaje nuevo esperándote! 💌✨"
+                else -> "¡$petName da saltitos de pura felicidad por ustedes! 💖"
+            }
+            PetGestureType.LONG_PRESS -> when {
+                hourOfDay >= 22 || hourOfDay < 6 -> "Mimos nocturnos suaves... que descansen bonito 🌙🫂"
+                status == "hungry" -> "Qué apapacho tan rico... ¿me das un bocadito? 🍓"
+                else -> "Ronroneo de mimos recibido... me siento muy querido 🐾💕"
+            }
+            PetGestureType.TAP -> when {
+                status == "hungry" -> "¡Mi pancita suena! Dame un snack pronto 🍓"
+                hasUnreadNoteOrMessage -> "¡Psst! Hay una nota o mensajito por leer 💌"
+                hourOfDay in 6..11 -> "¡Buenos días! Hoy se siente un día lindo para conectar ☀️"
+                hourOfDay >= 22 || hourOfDay < 5 -> "Buenas noches... hora de descansar bajo las estrellas 🌙"
+                partnerMoodEmoji != null -> "${species.soundLine} ($partnerMoodEmoji cerca)"
+                else -> species.soundLine
+            }
+            null -> when {
+                status == "deceased" -> "Siempre vivirá en los recuerdos de su amor 🕊️"
+                status == "runaway" -> "Salió a buscar comida... ¡llámalo pronto!"
+                status == "hungry" -> "¡Mi pancita suena! Necesito un snack pronto 🍓"
+                hasUnreadNoteOrMessage -> "¡Tócame o abre el chat: hay cariño nuevo! 💌"
+                happiness >= 85 && hunger >= 70 -> when {
+                    hourOfDay in 6..11 -> "¡Buenos días! $petName amaneció lleno de alegría ☀️"
+                    hourOfDay >= 22 || hourOfDay < 5 -> "Hora tranquila de descanso junto a $petName 🌙"
+                    else -> species.soundLine
+                }
+                else -> species.soundLine
+            }
+        }
+    }
+}
+
+
 object HandleHelper {
     fun normalizeHandleKey(raw: String): String {
         val cleaned = raw.trim().removePrefix("@").lowercase()
@@ -155,12 +342,73 @@ object HandleHelper {
     }
 }
 
+object UsernameHelper {
+    private val VALID_REGEX = Regex("^[a-z0-9._]+$")
+
+    fun normalize(raw: String): String {
+        return raw.trim()
+            .dropWhile { it == '@' || it.isWhitespace() }
+            .replace(Regex("\\s+"), "")
+            .lowercase()
+    }
+
+    fun sanitizeInput(raw: String): String {
+        return raw
+            .dropWhile { it == '@' || it.isWhitespace() }
+            .replace(Regex("\\s+"), "")
+            .lowercase()
+            .take(20)
+    }
+
+    fun sanitizeFallback(raw: String): String {
+        return normalize(raw)
+            .replace(Regex("[^a-z0-9._]"), "")
+            .trim('.')
+            .take(20)
+    }
+
+    fun formatWithAt(raw: String): String {
+        val clean = normalize(raw)
+        return if (clean.isBlank()) "@" else "@$clean"
+    }
+
+    fun isValidFormat(normalized: String): Boolean {
+        return normalized.length in 3..20 &&
+            normalized != "." &&
+            normalized != ".." &&
+            VALID_REGEX.matches(normalized)
+    }
+
+    fun validationError(raw: String): String? {
+        val normalized = normalize(raw)
+        return when {
+            normalized.isBlank() -> "Escribe un nombre de usuario (3 a 20 caracteres)."
+            normalized == "." || normalized == ".." -> "No puedes usar '.' ni '..' como @usuario."
+            !VALID_REGEX.matches(normalized) -> "Solo se permiten letras a-z, números 0-9, punto (.) y guion bajo (_)."
+            normalized.length < 3 -> "Debe tener al menos 3 caracteres."
+            normalized.length > 20 -> "Máximo 20 caracteres permitidos."
+            else -> null
+        }
+    }
+}
+
+sealed interface UsernameAvailabilityState {
+    data object Idle : UsernameAvailabilityState
+    data class Invalid(val reason: String) : UsernameAvailabilityState
+    data class Checking(val normalized: String) : UsernameAvailabilityState
+    data class Available(val normalized: String) : UsernameAvailabilityState
+    data class Taken(val normalized: String) : UsernameAvailabilityState
+    data class SameAsCurrent(val normalized: String) : UsernameAvailabilityState
+    data class Error(val message: String) : UsernameAvailabilityState
+}
+
 @Keep
 @IgnoreExtraProperties
 data class UserProfileDoc(
     @DocumentId val id: String = "",
     val userId: String = "",
     val myLoveId: String = "",
+    val username: String = "",
     val handle: String = "",
     val handleKey: String = "",
     val coupleId: String = "",
@@ -175,7 +423,20 @@ data class UserProfileDoc(
     val reunionMillis: Long = System.currentTimeMillis() + 86_400_000L * 14L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun effectiveNormalizedUsername(): String {
+        val fromUsername = UsernameHelper.normalize(username)
+        if (UsernameHelper.isValidFormat(fromUsername)) return fromUsername
+        val fromHandle = UsernameHelper.normalize(handle)
+        if (UsernameHelper.isValidFormat(fromHandle)) return fromHandle
+        return HandleHelper.normalizeHandleKey(handleKey)
+    }
+
+    fun effectiveHandleDisplay(): String {
+        val norm = effectiveNormalizedUsername()
+        return if (norm.isNotBlank()) "@$norm" else handle
+    }
+}
 
 @Keep
 @IgnoreExtraProperties
