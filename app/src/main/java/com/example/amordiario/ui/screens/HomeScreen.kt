@@ -1,6 +1,7 @@
 package com.example.amordiario.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -64,11 +65,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.R
 import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.data.BlindQuestionAnswerDoc
 import com.example.amordiario.data.BondMode
@@ -94,6 +99,10 @@ import com.example.amordiario.ui.components.amorCardShape
 import com.example.amordiario.ui.components.amorControlShape
 import com.example.amordiario.ui.components.amorSubcardShape
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.util.AppSoundEffect
+import com.example.amordiario.util.LocalSoundManager
 import com.example.amordiario.util.RealWeatherData
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
@@ -146,8 +155,10 @@ fun HomeScreen(
     onSelectQuickMood: (emoji: String, label: String) -> Unit = { _, _ -> },
     onOpenFriendsSpace: () -> Unit = {},
     onOpenSleepLogger: () -> Unit = {},
+    autoSleepState: com.example.amordiario.data.AutoSleepTrackerState = com.example.amordiario.data.AutoSleepTrackerState(),
     modifier: Modifier = Modifier
 ) {
+    val soundManager = LocalSoundManager.current
     val isFriends = bondMode == BondMode.FRIENDS
     val isPipBoy = themePreset == AmorThemePreset.FALLOUT_VAULT3
     val isGlass = themePreset == AmorThemePreset.LIQUID_GLASS
@@ -511,13 +522,13 @@ fun HomeScreen(
                             Column(modifier = Modifier.weight(1.1f)) {
                                 Text(
                                     text = "$daysTogether",
-                                    style = MaterialTheme.typography.displayLarge,
+                                    style = MaterialTheme.typography.displayLarge.copy(fontFamily = AmorDisplayLetterFont),
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = if (isFriends) "días de amistad" else "días juntos",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = AmorMetaSnasmFont),
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -546,7 +557,7 @@ fun HomeScreen(
                                     )
                                     Text(
                                         text = if (isNearbyMode) "$pendingWishes" else "${daysToReunion}d",
-                                        style = MaterialTheme.typography.titleSmall,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = AmorMetaSnasmFont),
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -563,7 +574,7 @@ fun HomeScreen(
                                     )
                                     Text(
                                         text = if (isNearbyMode) "$pendingRecipes" else (distanceKm?.let { "${it.roundToInt()} km" } ?: "GPS"),
-                                        style = MaterialTheme.typography.titleSmall,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = AmorMetaSnasmFont),
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -797,7 +808,9 @@ fun HomeScreen(
                 myName = myName,
                 partnerName = partnerName,
                 isFriendsMode = isFriends,
-                onOpenSleepLogger = onOpenSleepLogger
+                onOpenSleepLogger = onOpenSleepLogger,
+                autoSleepEnabled = autoSleepState.enabled,
+                lastAutoSummary = autoSleepState.lastDetectedSummary
             )
 
             AmorGlassCard(
@@ -919,7 +932,10 @@ fun HomeScreen(
                         icon = { Icon(Icons.Default.Mail, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) },
                         title = if (isPipBoy) "DAILY_LOG" else if (isFriends) "Nota del día" else "Carta del día",
                         subtitle = featuredMessage.title,
-                        onClick = { openLetterModal = true },
+                        onClick = {
+                            soundManager?.play(AppSoundEffect.CARD_OPEN)
+                            openLetterModal = true
+                        },
                         isGlass = isGlass,
                         isPipBoy = isPipBoy,
                         modifier = Modifier
@@ -1009,33 +1025,35 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Monogram / Emblem Ring
+                        // Brand Logo Emblem
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(42.dp)
-                                .clip(if (isPipBoy) RoundedCornerShape(4.dp) else CircleShape)
+                                .size(44.dp)
+                                .clip(if (isPipBoy) RoundedCornerShape(6.dp) else RoundedCornerShape(14.dp))
                                 .background(
                                     when {
                                         isGlass -> Color.White.copy(alpha = 0.28f)
                                         isPipBoy -> Color(0xFF0A2410)
-                                        else -> MaterialTheme.colorScheme.primaryContainer
+                                        else -> Color(0xFF141126)
                                     }
                                 )
                                 .border(
                                     border = when {
                                         isGlass -> BorderStroke(1.2.dp, Color.White.copy(alpha = 0.85f))
                                         isPipBoy -> BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
-                                        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                                        else -> BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                                     },
-                                    shape = if (isPipBoy) RoundedCornerShape(4.dp) else CircleShape
+                                    shape = if (isPipBoy) RoundedCornerShape(6.dp) else RoundedCornerShape(14.dp)
                                 )
                         ) {
-                            Text(
-                                text = if (isPipBoy) ">" else myName.take(1).uppercase(),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (isGlass) Color.White else MaterialTheme.colorScheme.primary
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_launcher_logo),
+                                contentDescription = stringResource(R.string.app_name),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(if (isPipBoy) RoundedCornerShape(5.dp) else RoundedCornerShape(13.dp))
                             )
                         }
 
@@ -1044,8 +1062,8 @@ fun HomeScreen(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = if (isPipBoy) "CORELINK // HUD" else "CoreLink",
-                                style = MaterialTheme.typography.headlineMedium,
+                                text = if (isPipBoy) "AMOR DIARIO // HUD" else stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = AmorDisplayLetterFont),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = headerPrimaryInk,
                                 maxLines = 1,
@@ -1079,7 +1097,7 @@ fun HomeScreen(
                                 ) {
                                     Text(
                                         text = if (isPipBoy) bondMode.key.uppercase() else "${bondMode.emoji} ${bondMode.label}",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
                                         fontWeight = FontWeight.Bold,
                                         color = if (isGlass) Color.White else if (isPipBoy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimaryContainer,
                                         maxLines = 1,
@@ -1111,7 +1129,7 @@ fun HomeScreen(
                         ) {
                             Text(
                                 text = myHandle,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isGlass) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -1194,7 +1212,7 @@ fun HomeScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
-                                        text = if (isPipBoy) "QUICK_GUIDE // TIPS" else "Guía rápida de CoreLink ✨",
+                                        text = if (isPipBoy) "QUICK_GUIDE // TIPS" else stringResource(R.string.home_quick_guide_title),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -1207,14 +1225,14 @@ fun HomeScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Cerrar guía rápida",
+                                        contentDescription = stringResource(R.string.home_quick_guide_close_desc),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
 
                             Text(
-                                text = "• Toca la tarjeta Mascota (en Pareja) para cuidarla y ver gestos.\n• Usa el botón flotante Varka abajo a la derecha para pedir ideas o notas.",
+                                text = stringResource(R.string.home_quick_guide_body),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -1233,7 +1251,7 @@ fun HomeScreen(
                                 ) {
                                     Icon(Icons.Default.Pets, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Ir a Mascota", maxLines = 1)
+                                    Text(stringResource(R.string.home_quick_guide_pet_btn), maxLines = 1)
                                 }
                                 Button(
                                     onClick = onDismissQuickGuide,
@@ -1243,7 +1261,7 @@ fun HomeScreen(
                                         .heightIn(min = 48.dp)
                                         .testTag("home_quick_guide_dismiss_button")
                                 ) {
-                                    Text("Entendido", fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text(stringResource(R.string.home_quick_guide_ok_btn), fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
                             }
                         }
@@ -1387,16 +1405,28 @@ fun HomeScreen(
         val formattedSign = CoupleContentRepository.formatLoveText(featuredMessage.signOff, partnerName, myName)
 
         AlertDialog(
-            onDismissRequest = { openLetterModal = false },
+            onDismissRequest = {
+                soundManager?.play(AppSoundEffect.TAP)
+                openLetterModal = false
+            },
             shape = amorCardShape(),
             icon = { Text(featuredMessage.emoji, fontSize = 32.sp) },
-            title = { Text(featuredMessage.title, fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    featuredMessage.title,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontFamily = AmorDisplayLetterFont),
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(formattedBody, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        formattedBody,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontFamily = AmorDisplayLetterFont)
+                    )
                     Text(
                         text = formattedSign,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = AmorMetaSnasmFont),
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
                     )
@@ -1442,7 +1472,7 @@ fun HomeScreen(
                                 .heightIn(min = 42.dp)
                                 .testTag("letter_modal_another_button")
                         ) {
-                            Text("Otra", maxLines = 1, softWrap = false)
+                            Text("Otra", fontFamily = AmorMetaSnasmFont, maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = {
@@ -1458,16 +1488,19 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Default.Favorite, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Al Frasco", maxLines = 1, softWrap = false)
+                            Text("Al Frasco", fontFamily = AmorMetaSnasmFont, maxLines = 1, softWrap = false)
                         }
                         TextButton(
-                            onClick = { openLetterModal = false },
+                            onClick = {
+                                soundManager?.play(AppSoundEffect.TAP)
+                                openLetterModal = false
+                            },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .heightIn(min = 42.dp)
                                 .testTag("letter_modal_close_button")
                         ) {
-                            Text("Cerrar", maxLines = 1, softWrap = false)
+                            Text("Cerrar", fontFamily = AmorMetaSnasmFont, maxLines = 1, softWrap = false)
                         }
                     }
                 }

@@ -86,6 +86,9 @@ import coil.compose.AsyncImage
 import com.example.amordiario.call.CallSessionUiState
 import com.example.amordiario.call.CallStatus
 import com.example.amordiario.call.CallType
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.ui.theme.AmorReadableBodyFont
 import com.example.amordiario.util.ImageAndDrawingCodec
 import kotlinx.coroutines.delay
 import org.webrtc.SurfaceViewRenderer
@@ -298,6 +301,7 @@ fun InAppCallScreen(
                                     else -> state.callType.label
                                 },
                                 style = MaterialTheme.typography.labelMedium,
+                                fontFamily = AmorMetaSnasmFont,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White
                             )
@@ -411,6 +415,7 @@ fun InAppCallScreen(
                             Text(
                                 text = state.partnerName,
                                 style = MaterialTheme.typography.headlineMedium,
+                                fontFamily = AmorDisplayLetterFont,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 maxLines = 1,
@@ -431,6 +436,7 @@ fun InAppCallScreen(
                                     else -> "${state.callType.label} entrante en CoreLink"
                                 },
                                 style = MaterialTheme.typography.bodyLarge,
+                                fontFamily = AmorReadableBodyFont,
                                 color = Color.White.copy(alpha = 0.78f),
                                 textAlign = TextAlign.Center
                             )
@@ -596,6 +602,7 @@ private fun CallRoundControl(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
+            fontFamily = AmorMetaSnasmFont,
             color = Color.White.copy(alpha = 0.85f),
             maxLines = 1
         )

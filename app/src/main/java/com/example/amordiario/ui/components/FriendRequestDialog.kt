@@ -48,11 +48,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.amordiario.R
 import com.example.amordiario.data.FriendshipRequestDoc
 import com.example.amordiario.data.UserHandleDoc
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.util.AppSoundEffect
+import com.example.amordiario.util.LocalSoundManager
 
 @Composable
 fun FriendRequestDialog(
@@ -76,24 +82,34 @@ fun FriendRequestDialog(
     onRetryAccountSetup: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val soundManager = LocalSoundManager.current
     var query by remember(initialSearchHandle) { mutableStateOf(initialSearchHandle) }
     var selectedMode by remember(currentMode) {
         mutableStateOf(if (currentMode == "nearby") "nearby" else "distance")
     }
 
+    val chooserTitle = stringResource(R.string.connect_dialog_share_chooser_title)
+    val shareUnavailableMsg = stringResource(R.string.connect_dialog_share_unavailable)
+
     fun shareInviteLink() {
-        val cleanHandle = myHandle.ifBlank { "@CoreLink26" }
-        val webLink = "https://amordiario.app/invite?user=${android.net.Uri.encode(cleanHandle)}"
-        val appLink = "amordiario://invite?user=${android.net.Uri.encode(cleanHandle)}"
+        soundManager?.play(AppSoundEffect.OPEN_LINK)
+        val normalized = com.example.amordiario.data.UsernameHelper.normalize(myHandle)
+        val cleanHandle = if (normalized.isNotBlank()) "@$normalized" else myHandle.ifBlank { "@corelink26" }
+        val encodedUser = android.net.Uri.encode(cleanHandle.removePrefix("@"))
+        val appLink = "amordiario://invite?user=$encodedUser"
         val text = "✨ ¡Te invito a conectar tu mundo conmigo en CoreLink!\n\n" +
-            "Abre CoreLink y búscame con mi ID único: $cleanHandle\n" +
-            "Enlace directo: $webLink\n" +
-            "Abrir en app: $appLink"
+            "Abre CoreLink y búscame con mi @usuario único: $cleanHandle\n" +
+            "Abrir directo en CoreLink: $appLink"
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        context.startActivity(Intent.createChooser(shareIntent, "Invitar a CoreLink por enlace"))
+        try {
+            context.startActivity(Intent.createChooser(shareIntent, chooserTitle))
+        } catch (_: Exception) {
+            soundManager?.play(AppSoundEffect.ERROR)
+            Toast.makeText(context, shareUnavailableMsg, Toast.LENGTH_SHORT).show()
+        }
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -124,13 +140,16 @@ fun FriendRequestDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Conectar Vínculo ✨",
-                            style = MaterialTheme.typography.titleLarge,
+                            text = stringResource(R.string.connect_dialog_title),
+                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = AmorDisplayLetterFont),
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Cerrar")
+                    IconButton(onClick = {
+                        soundManager?.play(AppSoundEffect.TAP)
+                        onDismiss()
+                    }) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.varka_dialog_close))
                     }
                 }
 
@@ -150,19 +169,19 @@ fun FriendRequestDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Tu ID de Usuario Único",
+                                text = stringResource(R.string.connect_dialog_your_id_label),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             val needsRetry = myHandle.isBlank() && (!accountErrorMessage.isNullOrBlank() || !isAccountLoading)
                             val handleLabel = when {
                                 myHandle.isNotBlank() -> myHandle
-                                isAccountLoading -> "@Sincronizando..."
-                                else -> "No disponible (reintentar)"
+                                isAccountLoading -> stringResource(R.string.settings_identity_syncing)
+                                else -> stringResource(R.string.settings_identity_unavailable)
                             }
                             Text(
                                 text = handleLabel,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = AmorMetaSnasmFont),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (needsRetry) {
                                     MaterialTheme.colorScheme.error
@@ -172,20 +191,23 @@ fun FriendRequestDialog(
                             )
                             Text(
                                 text = when {
-                                    needsRetry -> accountErrorMessage?.ifBlank { "No se pudo cargar tu @ID." }
-                                        ?: "No se pudo cargar tu @ID."
+                                    needsRetry -> accountErrorMessage?.ifBlank { stringResource(R.string.settings_identity_load_error) }
+                                        ?: stringResource(R.string.settings_identity_load_error)
                                     memberCount >= 2 -> "Vinculado con $partnerDisplayName 💞"
-                                    else -> "Compártelo para recibir una solicitud"
+                                    else -> stringResource(R.string.connect_dialog_share_hint)
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (needsRetry) {
                                 TextButton(
-                                    onClick = onRetryAccountSetup,
+                                    onClick = {
+                                        soundManager?.play(AppSoundEffect.TAP)
+                                        onRetryAccountSetup()
+                                    },
                                     modifier = Modifier.testTag("dialog_retry_handle_button")
                                 ) {
-                                    Text("Reintentar carga de @ID")
+                                    Text("Reintentar carga de @ID", fontFamily = AmorMetaSnasmFont)
                                 }
                             }
                         }
@@ -193,20 +215,21 @@ fun FriendRequestDialog(
                             IconButton(
                                 enabled = myHandle.isNotBlank(),
                                 onClick = {
+                                    soundManager?.play(AppSoundEffect.COPY_LINK)
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     cm.setPrimaryClip(ClipData.newPlainText("AmorHandle", myHandle))
                                     Toast.makeText(context, "ID copiado: $myHandle", Toast.LENGTH_SHORT).show()
                                 },
                                 modifier = Modifier.testTag("copy_my_handle_button")
                             ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = "Copiar mi ID")
+                                Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.connect_dialog_copy_id_desc))
                             }
                             IconButton(
                                 enabled = myHandle.isNotBlank(),
                                 onClick = { shareInviteLink() },
                                 modifier = Modifier.testTag("share_invite_link_button")
                             ) {
-                                Icon(Icons.Default.Share, contentDescription = "Compartir enlace de invitación")
+                                Icon(Icons.Default.Share, contentDescription = stringResource(R.string.connect_dialog_share_link_desc))
                             }
                         }
                     }
@@ -246,12 +269,18 @@ fun FriendRequestDialog(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     FilterChip(
                                         selected = acceptMode == "distance",
-                                        onClick = { acceptMode = "distance" },
+                                        onClick = {
+                                            soundManager?.play(AppSoundEffect.CHIP_SELECT)
+                                            acceptMode = "distance"
+                                        },
                                         label = { Text("🌍 A distancia") }
                                     )
                                     FilterChip(
                                         selected = acceptMode == "nearby",
-                                        onClick = { acceptMode = "nearby" },
+                                        onClick = {
+                                            soundManager?.play(AppSoundEffect.CHIP_SELECT)
+                                            acceptMode = "nearby"
+                                        },
                                         label = { Text("🏡 Cercana") }
                                     )
                                 }
@@ -260,17 +289,23 @@ fun FriendRequestDialog(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     OutlinedButton(
-                                        onClick = { onRespondRequest(req, false, acceptMode) },
+                                        onClick = {
+                                            soundManager?.play(AppSoundEffect.FRIEND_REJECT)
+                                            onRespondRequest(req, false, acceptMode)
+                                        },
                                         shape = RoundedCornerShape(14.dp),
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 48.dp)
                                             .testTag("reject_request_${req.id}")
                                     ) {
-                                        Text("Rechazar")
+                                        Text("Rechazar", fontFamily = AmorMetaSnasmFont)
                                     }
                                     Button(
-                                        onClick = { onRespondRequest(req, true, acceptMode) },
+                                        onClick = {
+                                            soundManager?.play(AppSoundEffect.FRIEND_ACCEPT)
+                                            onRespondRequest(req, true, acceptMode)
+                                        },
                                         shape = RoundedCornerShape(14.dp),
                                         modifier = Modifier
                                             .weight(1f)
@@ -310,7 +345,10 @@ fun FriendRequestDialog(
                             .testTag("search_handle_input")
                     )
                     Button(
-                        onClick = { onSearchByHandle(query) },
+                        onClick = {
+                            soundManager?.play(AppSoundEffect.TAP)
+                            onSearchByHandle(query)
+                        },
                         enabled = !searchInProgress && query.trim().length >= 3,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
@@ -352,7 +390,7 @@ fun FriendRequestDialog(
                         ) {
                             Text(
                                 text = "${searchResult.displayName} (${searchResult.handle})",
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = AmorMetaSnasmFont),
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
@@ -363,17 +401,26 @@ fun FriendRequestDialog(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilterChip(
                                     selected = selectedMode == "distance",
-                                    onClick = { selectedMode = "distance" },
+                                    onClick = {
+                                        soundManager?.play(AppSoundEffect.CHIP_SELECT)
+                                        selectedMode = "distance"
+                                    },
                                     label = { Text("🌍 A distancia") }
                                 )
                                 FilterChip(
                                     selected = selectedMode == "nearby",
-                                    onClick = { selectedMode = "nearby" },
+                                    onClick = {
+                                        soundManager?.play(AppSoundEffect.CHIP_SELECT)
+                                        selectedMode = "nearby"
+                                    },
                                     label = { Text("🏡 Cercana") }
                                 )
                             }
                             Button(
-                                onClick = { onSendRequest(searchResult, selectedMode) },
+                                onClick = {
+                                    soundManager?.play(AppSoundEffect.TAP)
+                                    onSendRequest(searchResult, selectedMode)
+                                },
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -414,7 +461,7 @@ fun FriendRequestDialog(
                                     Text(
                                         text = "${req.toName} (${req.toHandle})",
                                         fontWeight = FontWeight.SemiBold,
-                                        style = MaterialTheme.typography.bodyMedium
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = AmorMetaSnasmFont)
                                     )
                                     Text(
                                         text = "Esperando confirmación · ${if (req.relationshipMode == "nearby") "Cercana" else "A distancia"}",
@@ -422,8 +469,11 @@ fun FriendRequestDialog(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                TextButton(onClick = { onCancelOutgoingRequest(req.id) }) {
-                                    Text("Cancelar")
+                                TextButton(onClick = {
+                                    soundManager?.play(AppSoundEffect.TAP)
+                                    onCancelOutgoingRequest(req.id)
+                                }) {
+                                    Text("Cancelar", fontFamily = AmorMetaSnasmFont)
                                 }
                             }
                         }
@@ -441,7 +491,7 @@ fun FriendRequestDialog(
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Invitar por enlace (si aún no tiene la app)")
+                    Text("Invitar por enlace (si aún no tiene la app)", fontFamily = AmorMetaSnasmFont)
                 }
             }
         }

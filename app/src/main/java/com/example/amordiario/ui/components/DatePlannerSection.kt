@@ -42,6 +42,10 @@ import com.example.amordiario.data.BondModeHelper
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.CoupleRoomDoc
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.ui.theme.AmorReadableBodyFont
+import com.example.amordiario.util.AppSoundEffect
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -54,6 +58,7 @@ fun DatePlannerSection(
     onSharePlanToChat: (String) -> Unit,
     onOpenAiPlanner: (tastesSummary: String) -> Unit
 ) {
+    val playSound = rememberPlaySound()
     val initialTastes = remember(coupleRoom?.coupleTastes) {
         BondModeHelper.cleanTastes(coupleRoom?.coupleTastes)
             .split(",")
@@ -89,6 +94,7 @@ fun DatePlannerSection(
         Text(
             text = "Planificador por Gustos 🗓️",
             style = MaterialTheme.typography.titleLarge,
+            fontFamily = AmorDisplayLetterFont,
             fontWeight = FontWeight.Bold
         )
         Text(
@@ -142,7 +148,10 @@ fun DatePlannerSection(
                 )
 
                 Button(
-                    onClick = { onSaveTastes(selectedTastes.joinToString(",")) },
+                    onClick = {
+                        playSound(AppSoundEffect.SUCCESS)
+                        onSaveTastes(selectedTastes.joinToString(","))
+                    },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -169,16 +178,19 @@ fun DatePlannerSection(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.EventAvailable, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(generatedPlanTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(generatedPlanTitle, style = MaterialTheme.typography.titleMedium, fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
                 }
-                Text(generatedPlanBody, style = MaterialTheme.typography.bodyMedium)
+                Text(generatedPlanBody, style = MaterialTheme.typography.bodyMedium, fontFamily = AmorReadableBodyFont)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
-                        onClick = { onSavePlan(generatedPlanTitle, generatedPlanBody) },
+                        onClick = {
+                            playSound(AppSoundEffect.SUCCESS)
+                            onSavePlan(generatedPlanTitle, generatedPlanBody)
+                        },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
@@ -189,18 +201,22 @@ fun DatePlannerSection(
                         Text("Agendar Cita")
                     }
                     OutlinedButton(
-                        onClick = { onSharePlanToChat("🗓️ $generatedPlanTitle\n\n$generatedPlanBody") },
+                        onClick = {
+                            playSound(AppSoundEffect.MSG_SENT)
+                            onSharePlanToChat("🗓️ $generatedPlanTitle\n\n$generatedPlanBody")
+                        },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Al Chat")
+                        Text("Al Chat", fontFamily = AmorMetaSnasmFont)
                     }
                 }
 
                 OutlinedButton(
                     onClick = {
+                        playSound(AppSoundEffect.AI_START)
                         onOpenAiPlanner(
                             "Comida: $selectedFood, Ambiente: $selectedVibe, Música: $selectedMusic, Presupuesto: $selectedBudget"
                         )
@@ -210,13 +226,18 @@ fun DatePlannerSection(
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Personalizar aún más con Varka ✨")
+                    Text("Personalizar aún más con Varka ✨", fontFamily = AmorMetaSnasmFont)
                 }
             }
         }
 
         if (savedPlans.isNotEmpty()) {
-            Text("Citas Agendadas (${savedPlans.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "Citas Agendadas (${savedPlans.size})",
+                style = MaterialTheme.typography.titleSmall,
+                fontFamily = AmorDisplayLetterFont,
+                fontWeight = FontWeight.Bold
+            )
             savedPlans.forEach { plan ->
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -230,10 +251,13 @@ fun DatePlannerSection(
                         verticalAlignment = Alignment.Top
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("🗓️ ${plan.title}", fontWeight = FontWeight.Bold)
-                            Text(plan.body, style = MaterialTheme.typography.bodySmall)
+                            Text("🗓️ ${plan.title}", fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
+                            Text(plan.body, style = MaterialTheme.typography.bodySmall, fontFamily = AmorReadableBodyFont)
                         }
-                        IconButton(onClick = { onDeletePlan(plan.id) }) {
+                        IconButton(onClick = {
+                            playSound(AppSoundEffect.TAP)
+                            onDeletePlan(plan.id)
+                        }) {
                             Icon(Icons.Default.Delete, contentDescription = "Eliminar plan")
                         }
                     }
@@ -251,8 +275,9 @@ private fun TasteGroup(
     selected: Set<String>,
     onToggle: (String) -> Unit
 ) {
+    val playSound = rememberPlaySound()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        Text(label, style = MaterialTheme.typography.labelLarge, fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.Bold)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -260,8 +285,11 @@ private fun TasteGroup(
             options.forEach { option ->
                 FilterChip(
                     selected = option in selected,
-                    onClick = { onToggle(option) },
-                    label = { Text(option, style = MaterialTheme.typography.labelSmall) }
+                    onClick = {
+                        playSound(AppSoundEffect.CHIP_SELECT)
+                        onToggle(option)
+                    },
+                    label = { Text(option, style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont) }
                 )
             }
         }

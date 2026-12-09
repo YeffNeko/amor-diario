@@ -33,6 +33,7 @@ class LovePreferences(private val context: Context) {
         val COLOR_ACCENT_PRESET = stringPreferencesKey("color_accent_preset")
         val QUIET_MODE_ENABLED = booleanPreferencesKey("quiet_mode_enabled")
         val SOUND_MUTED = booleanPreferencesKey("sound_muted")
+        val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val USE_SYSTEM_RINGTONE = booleanPreferencesKey("use_system_ringtone")
         val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
         val NOTIFICATION_SOUNDS_ENABLED = booleanPreferencesKey("notification_sounds_enabled")
@@ -45,11 +46,24 @@ class LovePreferences(private val context: Context) {
         val READ_RECEIPTS_ENABLED = booleanPreferencesKey("read_receipts_enabled")
         val BOND_MODE = stringPreferencesKey("bond_mode")
         val FONT_PRESET = stringPreferencesKey("font_preset")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
         val SPECIAL_DATE_LABEL = stringPreferencesKey("special_date_label")
         val SPECIAL_DATE_MILLIS = longPreferencesKey("special_date_millis")
         val GENTLE_STREAK_DAYS_CSV = stringPreferencesKey("gentle_streak_days_csv")
         val TUTORIAL_SEEN_UIDS = stringSetPreferencesKey("tutorial_seen_uids")
         val HOME_GUIDE_DISMISSED_UIDS = stringSetPreferencesKey("home_guide_dismissed_uids")
+        val AUTO_SLEEP_ENABLED = booleanPreferencesKey("auto_sleep_enabled")
+        val AUTO_SLEEP_WINDOW_START_MIN = intPreferencesKey("auto_sleep_window_start_min")
+        val AUTO_SLEEP_WINDOW_END_MIN = intPreferencesKey("auto_sleep_window_end_min")
+        val AUTO_SLEEP_CANDIDATE_BED_MS = longPreferencesKey("auto_sleep_candidate_bed_ms")
+        val AUTO_SLEEP_PENDING_WAKE_MS = longPreferencesKey("auto_sleep_pending_wake_ms")
+        val AUTO_SLEEP_LAST_ACTIVITY_MS = longPreferencesKey("auto_sleep_last_activity_ms")
+        val AUTO_SLEEP_LAST_SYNCED_DAY_KEY = stringPreferencesKey("auto_sleep_last_synced_day_key")
+        val AUTO_SLEEP_MANUAL_DAY_KEY = stringPreferencesKey("auto_sleep_manual_day_key")
+        val AUTO_SLEEP_PENDING_SYNC_DAY_KEY = stringPreferencesKey("auto_sleep_pending_sync_day_key")
+        val AUTO_SLEEP_PENDING_SYNC_BED_MIN = intPreferencesKey("auto_sleep_pending_sync_bed_min")
+        val AUTO_SLEEP_PENDING_SYNC_WAKE_MIN = intPreferencesKey("auto_sleep_pending_sync_wake_min")
+        val AUTO_SLEEP_LAST_SUMMARY = stringPreferencesKey("auto_sleep_last_summary")
     }
 
     val themePresetFlow: Flow<AmorThemePreset> = context.loveDataStore.data.map { prefs ->
@@ -68,9 +82,11 @@ class LovePreferences(private val context: Context) {
         prefs[Keys.QUIET_MODE_ENABLED] ?: false
     }
 
-    val soundMutedFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
-        prefs[Keys.SOUND_MUTED] ?: false
+    val soundEnabledFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.SOUND_ENABLED] ?: !(prefs[Keys.SOUND_MUTED] ?: false)
     }
+
+    val soundMutedFlow: Flow<Boolean> = soundEnabledFlow.map { !it }
 
     val useSystemRingtoneFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
         prefs[Keys.USE_SYSTEM_RINGTONE] ?: true
@@ -120,6 +136,10 @@ class LovePreferences(private val context: Context) {
         AppFontPreset.fromKey(prefs[Keys.FONT_PRESET])
     }
 
+    val appLanguageFlow: Flow<AppLanguage> = context.loveDataStore.data.map { prefs ->
+        AppLanguage.fromCode(prefs[Keys.APP_LANGUAGE])
+    }
+
     val specialDateLabelFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
         prefs[Keys.SPECIAL_DATE_LABEL] ?: "Cumpleaños especial"
     }
@@ -144,6 +164,33 @@ class LovePreferences(private val context: Context) {
     fun homeGuideDismissedFlow(uid: String): Flow<Boolean> = context.loveDataStore.data.map { prefs ->
         val cleanUid = uid.trim()
         cleanUid.isNotBlank() && (prefs[Keys.HOME_GUIDE_DISMISSED_UIDS]?.contains(cleanUid) == true)
+    }
+
+    val autoSleepStateFlow: Flow<AutoSleepTrackerState> = context.loveDataStore.data.map { prefs ->
+        mapAutoSleepState(prefs)
+    }
+
+    private fun mapAutoSleepState(prefs: Preferences): AutoSleepTrackerState {
+        return AutoSleepTrackerState(
+            enabled = prefs[Keys.AUTO_SLEEP_ENABLED] ?: true,
+            windowStartMinutes = (prefs[Keys.AUTO_SLEEP_WINDOW_START_MIN]
+                ?: SleepDetectionLogic.DEFAULT_WINDOW_START_MIN).coerceIn(0, 1439),
+            windowEndMinutes = (prefs[Keys.AUTO_SLEEP_WINDOW_END_MIN]
+                ?: SleepDetectionLogic.DEFAULT_WINDOW_END_MIN).coerceIn(0, 1439),
+            candidateBedMillis = (prefs[Keys.AUTO_SLEEP_CANDIDATE_BED_MS] ?: 0L).coerceAtLeast(0L),
+            pendingWakeMillis = (prefs[Keys.AUTO_SLEEP_PENDING_WAKE_MS] ?: 0L).coerceAtLeast(0L),
+            lastActivityMillis = (prefs[Keys.AUTO_SLEEP_LAST_ACTIVITY_MS] ?: 0L).coerceAtLeast(0L),
+            lastSyncedDayKey = prefs[Keys.AUTO_SLEEP_LAST_SYNCED_DAY_KEY] ?: "",
+            manualDayKey = prefs[Keys.AUTO_SLEEP_MANUAL_DAY_KEY] ?: "",
+            pendingSyncDayKey = prefs[Keys.AUTO_SLEEP_PENDING_SYNC_DAY_KEY] ?: "",
+            pendingSyncBedMinutes = prefs[Keys.AUTO_SLEEP_PENDING_SYNC_BED_MIN] ?: -1,
+            pendingSyncWakeMinutes = prefs[Keys.AUTO_SLEEP_PENDING_SYNC_WAKE_MIN] ?: -1,
+            lastDetectedSummary = prefs[Keys.AUTO_SLEEP_LAST_SUMMARY] ?: ""
+        )
+    }
+
+    suspend fun readAutoSleepState(): AutoSleepTrackerState {
+        return mapAutoSleepState(context.loveDataStore.data.first())
     }
 
     suspend fun readAudioSnapshot(): NotificationAudioSnapshot {
@@ -177,8 +224,15 @@ class LovePreferences(private val context: Context) {
         setThemePreset(if (enabled) AmorThemePreset.STARRY_NIGHT else AmorThemePreset.ROSE_CLASSIC)
     }
 
+    suspend fun setSoundEnabled(enabled: Boolean) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.SOUND_ENABLED] = enabled
+            prefs[Keys.SOUND_MUTED] = !enabled
+        }
+    }
+
     suspend fun setSoundMuted(muted: Boolean) {
-        context.loveDataStore.edit { it[Keys.SOUND_MUTED] = muted }
+        setSoundEnabled(!muted)
     }
 
     suspend fun setUseSystemRingtone(enabled: Boolean) {
@@ -225,6 +279,10 @@ class LovePreferences(private val context: Context) {
         context.loveDataStore.edit { it[Keys.FONT_PRESET] = preset.key }
     }
 
+    suspend fun setAppLanguage(language: AppLanguage) {
+        context.loveDataStore.edit { it[Keys.APP_LANGUAGE] = language.code }
+    }
+
     suspend fun setSpecialDate(label: String, millis: Long) {
         context.loveDataStore.edit { prefs ->
             prefs[Keys.SPECIAL_DATE_LABEL] = label.trim().take(40).ifBlank { "Fecha especial" }
@@ -261,6 +319,70 @@ class LovePreferences(private val context: Context) {
         context.loveDataStore.edit { prefs ->
             val updated = (prefs[Keys.HOME_GUIDE_DISMISSED_UIDS] ?: emptySet()) + cleanUid
             prefs[Keys.HOME_GUIDE_DISMISSED_UIDS] = updated
+        }
+    }
+
+    suspend fun writeAutoSleepState(state: AutoSleepTrackerState) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.AUTO_SLEEP_ENABLED] = state.enabled
+            prefs[Keys.AUTO_SLEEP_WINDOW_START_MIN] = state.windowStartMinutes.coerceIn(0, 1439)
+            prefs[Keys.AUTO_SLEEP_WINDOW_END_MIN] = state.windowEndMinutes.coerceIn(0, 1439)
+            prefs[Keys.AUTO_SLEEP_CANDIDATE_BED_MS] = state.candidateBedMillis.coerceAtLeast(0L)
+            prefs[Keys.AUTO_SLEEP_PENDING_WAKE_MS] = state.pendingWakeMillis.coerceAtLeast(0L)
+            prefs[Keys.AUTO_SLEEP_LAST_ACTIVITY_MS] = state.lastActivityMillis.coerceAtLeast(0L)
+            prefs[Keys.AUTO_SLEEP_LAST_SYNCED_DAY_KEY] = state.lastSyncedDayKey
+            prefs[Keys.AUTO_SLEEP_MANUAL_DAY_KEY] = state.manualDayKey
+            prefs[Keys.AUTO_SLEEP_PENDING_SYNC_DAY_KEY] = state.pendingSyncDayKey
+            prefs[Keys.AUTO_SLEEP_PENDING_SYNC_BED_MIN] = state.pendingSyncBedMinutes
+            prefs[Keys.AUTO_SLEEP_PENDING_SYNC_WAKE_MIN] = state.pendingSyncWakeMinutes
+            prefs[Keys.AUTO_SLEEP_LAST_SUMMARY] = state.lastDetectedSummary
+        }
+    }
+
+    suspend fun setAutoSleepEnabled(enabled: Boolean) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.AUTO_SLEEP_ENABLED] = enabled
+            if (!enabled) {
+                prefs[Keys.AUTO_SLEEP_CANDIDATE_BED_MS] = 0L
+                prefs[Keys.AUTO_SLEEP_PENDING_WAKE_MS] = 0L
+                prefs[Keys.AUTO_SLEEP_PENDING_SYNC_DAY_KEY] = ""
+                prefs[Keys.AUTO_SLEEP_PENDING_SYNC_BED_MIN] = -1
+                prefs[Keys.AUTO_SLEEP_PENDING_SYNC_WAKE_MIN] = -1
+            }
+        }
+    }
+
+    suspend fun setAutoSleepWindow(startMinutes: Int, endMinutes: Int) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.AUTO_SLEEP_WINDOW_START_MIN] = ((startMinutes % 1440) + 1440) % 1440
+            prefs[Keys.AUTO_SLEEP_WINDOW_END_MIN] = ((endMinutes % 1440) + 1440) % 1440
+        }
+    }
+
+    suspend fun markManualSleepDayKey(dayKey: String) {
+        val clean = dayKey.trim()
+        if (clean.isBlank()) return
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.AUTO_SLEEP_MANUAL_DAY_KEY] = clean
+            if (prefs[Keys.AUTO_SLEEP_PENDING_SYNC_DAY_KEY] == clean) {
+                prefs[Keys.AUTO_SLEEP_PENDING_SYNC_DAY_KEY] = ""
+                prefs[Keys.AUTO_SLEEP_PENDING_SYNC_BED_MIN] = -1
+                prefs[Keys.AUTO_SLEEP_PENDING_SYNC_WAKE_MIN] = -1
+            }
+        }
+    }
+
+    suspend fun markAutoSleepSynced(dayKey: String, summary: String) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.AUTO_SLEEP_LAST_SYNCED_DAY_KEY] = dayKey
+            if (summary.isNotBlank()) {
+                prefs[Keys.AUTO_SLEEP_LAST_SUMMARY] = summary
+            }
+            if (prefs[Keys.AUTO_SLEEP_PENDING_SYNC_DAY_KEY] == dayKey) {
+                prefs[Keys.AUTO_SLEEP_PENDING_SYNC_DAY_KEY] = ""
+                prefs[Keys.AUTO_SLEEP_PENDING_SYNC_BED_MIN] = -1
+                prefs[Keys.AUTO_SLEEP_PENDING_SYNC_WAKE_MIN] = -1
+            }
         }
     }
 }

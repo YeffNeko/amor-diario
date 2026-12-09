@@ -1,9 +1,12 @@
 package com.example.amordiario
 
 import android.Manifest
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -71,6 +74,7 @@ import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSiz
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -90,6 +94,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -112,6 +117,7 @@ import com.example.amordiario.auth.signOut
 import com.example.amordiario.call.CallType
 import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.data.AppFontPreset
+import com.example.amordiario.data.AppLanguage
 import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.ColorAccentPreset
 import com.example.amordiario.data.CoupleChatMessageDoc
@@ -120,6 +126,7 @@ import com.example.amordiario.data.CoupleMemberStatusDoc
 import com.example.amordiario.data.LovePreferences
 import com.example.amordiario.data.LoveRepository
 import com.example.amordiario.data.PetLifecycleHelper
+import com.example.amordiario.data.UsernameHelper
 import com.example.amordiario.notifications.LoveNotificationManager
 import com.example.amordiario.ui.AiUiState
 import com.example.amordiario.ui.LoveViewModel
@@ -148,10 +155,13 @@ import com.example.amordiario.ui.screens.LongDistanceScreen
 import com.example.amordiario.ui.screens.OurLoveHubScreen
 import com.example.amordiario.ui.screens.SettingsScreen
 import com.example.amordiario.ui.theme.AmorDiarioTheme
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import com.example.amordiario.util.AmorHaptics
+import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.BatteryMonitor
 import com.example.amordiario.util.GameSoundEffect
-import com.example.amordiario.util.GameSoundManager
+import com.example.amordiario.util.LocalSoundManager
+import com.example.amordiario.util.SoundManager
 import com.example.amordiario.wear.PhoneWearSyncManager
 import com.example.amordiario.wear.WearActionBus
 import com.example.amordiario.wear.WearSummaryPayload
@@ -180,21 +190,41 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
-private enum class NavDestination(val label: String, val icon: ImageVector) {
-    HOME("Inicio", Icons.Default.Home),
-    DISTANCE("Mapa", Icons.Default.Explore),
-    CHAT("Chat", Icons.Default.ChatBubble),
-    GAMES("Juegos", Icons.Default.SportsEsports),
-    OUR_LOVE("Pareja", Icons.Default.Favorite),
-    SETTINGS("Ajustes", Icons.Default.Settings);
+private enum class NavDestination(val icon: ImageVector) {
+    HOME(Icons.Default.Home),
+    DISTANCE(Icons.Default.Explore),
+    CHAT(Icons.Default.ChatBubble),
+    GAMES(Icons.Default.SportsEsports),
+    OUR_LOVE(Icons.Default.Favorite),
+    SETTINGS(Icons.Default.Settings);
 
-    fun displayLabel(bondMode: BondMode): String =
-        if (this == OUR_LOVE) bondMode.navTabLabel else label
+    @Composable
+    fun displayLabel(bondMode: BondMode): String = when (this) {
+        HOME -> stringResource(R.string.nav_home)
+        DISTANCE -> stringResource(R.string.nav_map)
+        CHAT -> stringResource(R.string.nav_chat)
+        GAMES -> stringResource(R.string.nav_games)
+        OUR_LOVE -> stringResource(
+            if (bondMode == BondMode.FRIENDS) R.string.nav_friends else R.string.nav_couple
+        )
+        SETTINGS -> stringResource(R.string.nav_settings)
+    }
+}
+
+private fun Context.withAppLocale(language: AppLanguage): Context {
+    val locale = Locale.forLanguageTag(language.code)
+    val config = Configuration(resources.configuration)
+    config.setLocale(locale)
+    val localized = createConfigurationContext(config)
+    return object : ContextWrapper(this) {
+        override fun getResources(): Resources = localized.resources
+    }
 }
 
 class MainActivity : ComponentActivity() {
 
     private val inviteHandleState = mutableStateOf<String?>(null)
+    private val openInviteLinkSoundTrigger = mutableStateOf(false)
     private val openRequestsTrigger = mutableStateOf(false)
     private val openTabTrigger = mutableStateOf<NavDestination?>(null)
     private val openHubTabTrigger = mutableStateOf<Int?>(null)
@@ -212,8 +242,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             val windowSizeClass = calculateWindowSizeClass(this@MainActivity)
             val isWideLayout = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
+            val rootScope = rememberCoroutineScope()
             var startupReady by remember { mutableStateOf(false) }
             var showEntrySplash by rememberSaveable { mutableStateOf(true) }
+            var welcomeChimePlayed by rememberSaveable { mutableStateOf(false) }
+
+            val soundManager = remember { SoundManager(applicationContext) }
+            DisposableEffect(Unit) {
+                onDispose { soundManager.release() }
+            }
 
             LaunchedEffect(Unit) {
                 withContext(Dispatchers.IO) {
@@ -223,6 +260,8 @@ class MainActivity : ComponentActivity() {
                     runCatching { preferences.quietModeEnabledFlow.first() }
                     runCatching { preferences.fontPresetFlow.first() }
                     runCatching { preferences.bgAnimationsEnabledFlow.first() }
+                    runCatching { preferences.soundEnabledFlow.first() }
+                    runCatching { preferences.appLanguageFlow.first() }
                 }
                 startupReady = true
             }
@@ -242,6 +281,38 @@ class MainActivity : ComponentActivity() {
             val splashAnimationsEnabled by preferences.bgAnimationsEnabledFlow.collectAsStateWithLifecycle(
                 initialValue = true
             )
+            val soundEnabled by preferences.soundEnabledFlow.collectAsStateWithLifecycle(
+                initialValue = true
+            )
+            val appLanguage by preferences.appLanguageFlow.collectAsStateWithLifecycle(
+                initialValue = AppLanguage.ES
+            )
+
+            LaunchedEffect(soundEnabled) {
+                soundManager.setSoundEnabled(soundEnabled)
+            }
+
+            LaunchedEffect(startupReady) {
+                if (startupReady && !welcomeChimePlayed) {
+                    welcomeChimePlayed = true
+                    soundManager.play(AppSoundEffect.WELCOME)
+                }
+            }
+
+            val openInviteSound by openInviteLinkSoundTrigger
+            LaunchedEffect(openInviteSound, startupReady) {
+                if (startupReady && openInviteSound) {
+                    soundManager.play(AppSoundEffect.OPEN_LINK)
+                    openInviteLinkSoundTrigger.value = false
+                }
+            }
+
+            val localizedContext = remember(appLanguage) {
+                this@MainActivity.withAppLocale(appLanguage)
+            }
+            val localizedConfig = remember(localizedContext) {
+                localizedContext.resources.configuration
+            }
 
             val authSessionFlow = remember(startupReady) {
                 if (startupReady) Firebase.auth.authSessionFlow() else null
@@ -275,85 +346,102 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            AmorDiarioTheme(
-                themePreset = themePreset,
-                fontPreset = fontPreset,
-                colorAccent = colorAccent,
-                quietMode = quietModeEnabled
+            CompositionLocalProvider(
+                LocalSoundManager provides soundManager,
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedConfig
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    if (startupReady) {
-                        when (val session = authSession) {
-                            AuthSessionState.Loading -> {
-                                RomanticBackground(
-                                    themePreset = themePreset,
-                                    colorAccent = colorAccent,
-                                    quietMode = quietModeEnabled
-                                ) {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
+                AmorDiarioTheme(
+                    themePreset = themePreset,
+                    fontPreset = fontPreset,
+                    colorAccent = colorAccent,
+                    quietMode = quietModeEnabled
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (startupReady) {
+                            when (val session = authSession) {
+                                AuthSessionState.Loading -> {
+                                    RomanticBackground(
+                                        themePreset = themePreset,
+                                        colorAccent = colorAccent,
+                                        quietMode = quietModeEnabled
                                     ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                                            Spacer(modifier = Modifier.height(12.dp))
-                                            Text(
-                                                text = "Verificando tu sesión...",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onBackground
-                                            )
+                                        Box(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                                Spacer(modifier = Modifier.height(12.dp))
+                                                Text(
+                                                    text = stringResource(R.string.auth_checking_session),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onBackground
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            }
 
-                            AuthSessionState.Unauthenticated -> {
-                                AuthScreen(
-                                    themePreset = themePreset,
-                                    isDark = themePreset.isDark,
-                                    onAuthSuccess = { /* AuthStateListener emits Authenticated automatically */ }
-                                )
-                            }
-
-                            is AuthSessionState.Authenticated -> {
-                                key(session.user.uid) {
-                                    AuthenticatedAmorApp(
-                                        user = session.user,
-                                        preferences = preferences,
+                                AuthSessionState.Unauthenticated -> {
+                                    AuthScreen(
                                         themePreset = themePreset,
-                                        colorAccent = colorAccent,
-                                        quietModeEnabled = quietModeEnabled,
-                                        fontPreset = fontPreset,
-                                        isWideLayout = isWideLayout,
-                                        pendingInviteHandle = pendingInvite,
-                                        openRequestsFromIntent = openRequests,
-                                        openTabFromIntent = openTab,
-                                        openHubTabFromIntent = openHubTab,
-                                        openCallIdFromIntent = openCallId,
-                                        onConsumedInviteIntent = {
-                                            inviteHandleState.value = null
-                                            openRequestsTrigger.value = false
+                                        isDark = themePreset.isDark,
+                                        appLanguage = appLanguage,
+                                        onSelectLanguage = { lang ->
+                                            soundManager.play(AppSoundEffect.CHIP_SELECT)
+                                            rootScope.launch { preferences.setAppLanguage(lang) }
                                         },
-                                        onConsumedTabIntent = {
-                                            openTabTrigger.value = null
-                                            openHubTabTrigger.value = null
-                                        },
-                                        onConsumedCallIntent = {
-                                            openCallIdTrigger.value = null
-                                        }
+                                        onAuthSuccess = { /* AuthStateListener emits Authenticated automatically */ }
                                     )
+                                }
+
+                                is AuthSessionState.Authenticated -> {
+                                    key(session.user.uid) {
+                                        AuthenticatedAmorApp(
+                                            user = session.user,
+                                            preferences = preferences,
+                                            soundManager = soundManager,
+                                            appLanguage = appLanguage,
+                                            onSelectLanguage = { lang ->
+                                                soundManager.play(AppSoundEffect.CHIP_SELECT)
+                                                rootScope.launch { preferences.setAppLanguage(lang) }
+                                            },
+                                            themePreset = themePreset,
+                                            colorAccent = colorAccent,
+                                            quietModeEnabled = quietModeEnabled,
+                                            fontPreset = fontPreset,
+                                            isWideLayout = isWideLayout,
+                                            pendingInviteHandle = pendingInvite,
+                                            openRequestsFromIntent = openRequests,
+                                            openTabFromIntent = openTab,
+                                            openHubTabFromIntent = openHubTab,
+                                            openCallIdFromIntent = openCallId,
+                                            onConsumedInviteIntent = {
+                                                inviteHandleState.value = null
+                                                openRequestsTrigger.value = false
+                                            },
+                                            onConsumedTabIntent = {
+                                                openTabTrigger.value = null
+                                                openHubTabTrigger.value = null
+                                            },
+                                            onConsumedCallIntent = {
+                                                openCallIdTrigger.value = null
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    if (showEntrySplash) {
-                        AmorEntrySplashOverlay(
-                            themePreset = themePreset,
-                            animationsEnabled = splashAnimationsEnabled,
-                            canDismiss = startupReady,
-                            onFinished = { showEntrySplash = false }
-                        )
+                        if (showEntrySplash) {
+                            AmorEntrySplashOverlay(
+                                themePreset = themePreset,
+                                animationsEnabled = splashAnimationsEnabled,
+                                canDismiss = startupReady,
+                                onFinished = { showEntrySplash = false }
+                            )
+                        }
                     }
                 }
             }
@@ -369,8 +457,11 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+
         if (intent.getBooleanExtra(LoveNotificationManager.EXTRA_OPEN_REQUESTS, false)) {
             openRequestsTrigger.value = true
+            intent.removeExtra(LoveNotificationManager.EXTRA_OPEN_REQUESTS)
         }
         when (intent.getStringExtra(AmorWidgetProvider.EXTRA_OPEN_TAB)?.lowercase()) {
             "chat" -> openTabTrigger.value = NavDestination.CHAT
@@ -381,14 +472,28 @@ class MainActivity : ComponentActivity() {
             }
             "our_love", "pareja" -> openTabTrigger.value = NavDestination.OUR_LOVE
         }
+        intent.removeExtra(AmorWidgetProvider.EXTRA_OPEN_TAB)
+
         val openCallId = intent.getStringExtra(LoveNotificationManager.EXTRA_OPEN_CALL_ID)
         if (!openCallId.isNullOrBlank()) {
             openCallIdTrigger.value = openCallId.trim()
+            intent.removeExtra(LoveNotificationManager.EXTRA_OPEN_CALL_ID)
         }
+
         val data: Uri? = intent.data
-        val userParam = data?.getQueryParameter("user") ?: data?.getQueryParameter("handle")
-        if (!userParam.isNullOrBlank()) {
-            inviteHandleState.value = userParam.trim()
+        val isSupportedInviteLink = data != null &&
+            data.scheme.equals("amordiario", ignoreCase = true) &&
+            data.host.equals("invite", ignoreCase = true)
+        if (isSupportedInviteLink) {
+            val rawUserParam = data?.getQueryParameter("user") ?: data?.getQueryParameter("handle")
+            val normalized = UsernameHelper.normalize(rawUserParam.orEmpty())
+            if (UsernameHelper.isValidFormat(normalized)) {
+                inviteHandleState.value = "@$normalized"
+            } else if (!rawUserParam.isNullOrBlank()) {
+                inviteHandleState.value = rawUserParam.trim().take(32)
+            }
+            openInviteLinkSoundTrigger.value = true
+            intent.data = null
         }
     }
 }
@@ -397,6 +502,9 @@ class MainActivity : ComponentActivity() {
 private fun AuthenticatedAmorApp(
     user: FirebaseUser,
     preferences: LovePreferences,
+    soundManager: SoundManager,
+    appLanguage: AppLanguage,
+    onSelectLanguage: (AppLanguage) -> Unit,
     themePreset: AmorThemePreset,
     colorAccent: ColorAccentPreset,
     quietModeEnabled: Boolean,
@@ -463,6 +571,7 @@ private fun AuthenticatedAmorApp(
     val specialDateLabel by viewModel.specialDateLabel.collectAsStateWithLifecycle()
     val specialDateMillis by viewModel.specialDateMillis.collectAsStateWithLifecycle()
     val sleepLogs by viewModel.sleepLogs.collectAsStateWithLifecycle()
+    val autoSleepState by viewModel.autoSleepState.collectAsStateWithLifecycle()
     val friendConnections by viewModel.friendConnections.collectAsStateWithLifecycle()
     val selectedFriendConnection by viewModel.selectedFriendConnection.collectAsStateWithLifecycle()
     val selectedFriendNotes by viewModel.selectedFriendNotes.collectAsStateWithLifecycle()
@@ -503,10 +612,6 @@ private fun AuthenticatedAmorApp(
 
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val soundManager = remember { GameSoundManager(context.applicationContext) }
-    LaunchedEffect(soundMuted, notificationSoundsEnabled, quietModeEnabled) {
-        soundManager.setMuted(soundMuted || !notificationSoundsEnabled || quietModeEnabled)
-    }
     LaunchedEffect(viewModel) {
         viewModel.soundEvents.collect { effect ->
             soundManager.play(effect)
@@ -518,9 +623,6 @@ private fun AuthenticatedAmorApp(
                 else -> Unit
             }
         }
-    }
-    DisposableEffect(Unit) {
-        onDispose { soundManager.release() }
     }
 
     LaunchedEffect(openTabFromIntent, openHubTabFromIntent) {
@@ -612,6 +714,12 @@ private fun AuthenticatedAmorApp(
                 Lifecycle.Event.ON_RESUME -> {
                     viewModel.ensureInitializedIfNeeded()
                     viewModel.setPresenceOnline(true)
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            com.example.amordiario.sleep.AutoSleepMonitor.onAppResumed(context)
+                        }
+                        viewModel.syncPendingAutoSleepIfPossible()
+                    }
                 }
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
                     viewModel.setPresenceOnline(false)
@@ -914,18 +1022,28 @@ private fun AuthenticatedAmorApp(
     LaunchedEffect(statusBanner) {
         val msg = statusBanner
         if (!msg.isNullOrBlank()) {
+            val looksAlert = msg.contains("no ", ignoreCase = true) ||
+                msg.contains("error", ignoreCase = true) ||
+                msg.contains("sin conexión", ignoreCase = true) ||
+                msg.contains("ocupad", ignoreCase = true) ||
+                msg.contains("inválid", ignoreCase = true)
+            if (looksAlert) {
+                soundManager.play(AppSoundEffect.ALERT)
+            }
             snackbarHostState.showSnackbar(msg)
             viewModel.clearStatusBanner()
         }
     }
 
     BackHandler(enabled = currentTab != NavDestination.HOME) {
+        soundManager.play(AppSoundEffect.NAV_TAB)
         currentTab = NavDestination.HOME
     }
 
     val distanceKm = remember(coupleMembers) { viewModel.computeDistanceKm() }
 
     fun openCupidoAi(mode: CupidoAiMode) {
+        soundManager.play(AppSoundEffect.CARD_OPEN)
         if (cupidoAiMode != mode && aiState !is AiUiState.Idle) {
             viewModel.resetCupidoAi()
         }
@@ -933,6 +1051,7 @@ private fun AuthenticatedAmorApp(
     }
 
     fun pinSpecificWidget(option: AmorWidgetOption, customImageBase64: String? = null) {
+        soundManager.play(AppSoundEffect.CARD_OPEN)
         scope.launch(Dispatchers.IO) {
             syncWidgets(customImageBase64)
         }
@@ -949,7 +1068,7 @@ private fun AuthenticatedAmorApp(
         Toast.makeText(
             context,
             if (ok) "Confirma añadir el widget \"${option.title}\" en tu pantalla."
-            else "Mantén presionada tu pantalla de inicio y elige Widgets > CoreLink.",
+            else "Mantén presionada tu pantalla de inicio y elige Widgets > Amor Diario.",
             Toast.LENGTH_LONG
         ).show()
     }
@@ -985,6 +1104,7 @@ private fun AuthenticatedAmorApp(
                             isGlassTheme = isGlassTheme,
                             isPipBoyTheme = isPipBoyTheme,
                             onSelectTab = { dest ->
+                                soundManager.play(AppSoundEffect.NAV_TAB)
                                 showFriendsSpace = false
                                 currentTab = dest
                             }
@@ -1017,11 +1137,12 @@ private fun AuthenticatedAmorApp(
                                 NavigationRailItem(
                                     selected = !showFriendsSpace && currentTab == dest,
                                     onClick = {
+                                        soundManager.play(AppSoundEffect.NAV_TAB)
                                         showFriendsSpace = false
                                         currentTab = dest
                                     },
                                     icon = { Icon(dest.icon, contentDescription = itemLabel) },
-                                    label = { Text(itemLabel, maxLines = 1) },
+                                    label = { Text(itemLabel, maxLines = 1, fontFamily = AmorMetaSnasmFont) },
                                     modifier = Modifier.testTag("rail_${dest.name.lowercase()}")
                                 )
                             }
@@ -1067,6 +1188,7 @@ private fun AuthenticatedAmorApp(
                                     ) {
                                         TextButton(
                                             onClick = {
+                                                soundManager.play(AppSoundEffect.TAP)
                                                 viewModel.prepareSignOut()
                                                 scope.launch {
                                                     withContext(Dispatchers.IO) {
@@ -1079,7 +1201,10 @@ private fun AuthenticatedAmorApp(
                                             Text("Cambiar cuenta")
                                         }
                                         Button(
-                                            onClick = { viewModel.retryAccountAndRoomSetup() },
+                                            onClick = {
+                                                soundManager.play(AppSoundEffect.TAP)
+                                                viewModel.retryAccountAndRoomSetup()
+                                            },
                                             shape = RoundedCornerShape(10.dp)
                                         ) {
                                             Text("Reintentar")
@@ -1149,13 +1274,25 @@ private fun AuthenticatedAmorApp(
                                     isWideLayout = isWideLayout,
                                     isAccountLoading = isInitializingAccount,
                                     accountErrorMessage = roomErrorMessage,
-                                    onOpenFriendRequests = { showFriendRequests = true },
+                                    onOpenFriendRequests = {
+                                        soundManager.play(AppSoundEffect.CARD_OPEN)
+                                        showFriendRequests = true
+                                    },
                                     onToggleRelationshipMode = { nextMode -> viewModel.updateRelationshipMode(nextMode) },
                                     onOpenCupidoAi = { openCupidoAi(CupidoAiMode.LOVE_LETTER) },
                                     onOpenMoviesAi = { openCupidoAi(CupidoAiMode.MOVIES_SERIES) },
-                                    onOpenNoteItStudio = { showNoteItDialog = true },
-                                    onOpenVideoCall = { showVideoCallDialog = true },
-                                    onPinHomeWidget = { showWidgetCenter = true },
+                                    onOpenNoteItStudio = {
+                                        soundManager.play(AppSoundEffect.CARD_OPEN)
+                                        showNoteItDialog = true
+                                    },
+                                    onOpenVideoCall = {
+                                        soundManager.play(AppSoundEffect.CARD_OPEN)
+                                        showVideoCallDialog = true
+                                    },
+                                    onPinHomeWidget = {
+                                        soundManager.play(AppSoundEffect.CARD_OPEN)
+                                        showWidgetCenter = true
+                                    },
                                     onRefreshWeather = { viewModel.refreshRealWeather() },
                                     onLogDailyMood = { emoji, label, note, slot ->
                                         viewModel.updateMyMood(emoji, label, note, slot)
@@ -1195,8 +1332,12 @@ private fun AuthenticatedAmorApp(
                                         )
                                         currentTab = NavDestination.CHAT
                                     },
-                                    onNavigateToDistance = { currentTab = NavDestination.DISTANCE },
+                                    onNavigateToDistance = {
+                                        soundManager.play(AppSoundEffect.NAV_TAB)
+                                        currentTab = NavDestination.DISTANCE
+                                    },
                                     onOpenHubTab = { tabIndex ->
+                                        soundManager.play(AppSoundEffect.NAV_TAB)
                                         hubInitialTab = tabIndex
                                         currentTab = NavDestination.OUR_LOVE
                                     },
@@ -1205,12 +1346,22 @@ private fun AuthenticatedAmorApp(
                                     gentleStreak = gentleStreakSummary,
                                     friendCount = friendConnections.size,
                                     showQuickGuide = hasDismissedHomeGuide == false,
-                                    onDismissQuickGuide = { viewModel.dismissHomeQuickGuide() },
+                                    onDismissQuickGuide = {
+                                        soundManager.play(AppSoundEffect.TAP)
+                                        viewModel.dismissHomeQuickGuide()
+                                    },
                                     onSelectQuickMood = { emoji, label ->
                                         viewModel.selectQuickMood(emoji, label)
                                     },
-                                    onOpenFriendsSpace = { showFriendsSpace = true },
-                                    onOpenSleepLogger = { showSleepDialog = true }
+                                    onOpenFriendsSpace = {
+                                        soundManager.play(AppSoundEffect.CARD_OPEN)
+                                        showFriendsSpace = true
+                                    },
+                                    onOpenSleepLogger = {
+                                        soundManager.play(AppSoundEffect.CARD_OPEN)
+                                        showSleepDialog = true
+                                    },
+                                    autoSleepState = autoSleepState
                                 )
 
                                 NavDestination.DISTANCE -> LongDistanceScreen(
@@ -1492,6 +1643,13 @@ private fun AuthenticatedAmorApp(
                                     },
                                     onDeleteSleep = { logId ->
                                         viewModel.deleteSleepRecord(logId)
+                                    },
+                                    autoSleepState = autoSleepState,
+                                    onToggleAutoSleep = { enabled ->
+                                        viewModel.setAutoSleepEnabled(enabled)
+                                    },
+                                    onUpdateSleepWindow = { startMin, endMin ->
+                                        viewModel.setAutoSleepWindow(startMin, endMin)
                                     }
                                 )
 
@@ -1503,6 +1661,7 @@ private fun AuthenticatedAmorApp(
                                     colorAccent = colorAccent,
                                     quietModeEnabled = quietModeEnabled,
                                     fontPreset = fontPreset,
+                                    appLanguage = appLanguage,
                                     bondMode = bondMode,
                                     relationshipMode = coupleRoom?.relationshipMode ?: "distance",
                                     soundMuted = soundMuted,
@@ -1520,11 +1679,15 @@ private fun AuthenticatedAmorApp(
                                     isWideLayout = isWideLayout,
                                     isAccountLoading = isInitializingAccount,
                                     accountErrorMessage = roomErrorMessage,
-                                    onOpenFriendRequests = { showFriendRequests = true },
+                                    onOpenFriendRequests = {
+                                        soundManager.play(AppSoundEffect.CARD_OPEN)
+                                        showFriendRequests = true
+                                    },
                                     onSelectThemePreset = { viewModel.setThemePreset(it) },
                                     onSelectColorAccent = { viewModel.setColorAccentPreset(it) },
                                     onToggleQuietMode = { viewModel.setQuietModeEnabled(it) },
                                     onSelectFontPreset = { viewModel.setFontPreset(it) },
+                                    onSelectLanguage = onSelectLanguage,
                                     onChangeBondMode = { viewModel.setBondMode(it) },
                                     onChangeRelationshipMode = { viewModel.updateRelationshipMode(it) },
                                     onSavePetSelection = { speciesKey, petName, outfitKey ->
@@ -1537,6 +1700,7 @@ private fun AuthenticatedAmorApp(
                                         )
                                     },
                                     onOpenPetHub = {
+                                        soundManager.play(AppSoundEffect.NAV_TAB)
                                         hubInitialTab = 1
                                         currentTab = NavDestination.OUR_LOVE
                                     },
@@ -1547,13 +1711,19 @@ private fun AuthenticatedAmorApp(
                                     onToggleBgAnimations = { viewModel.setBgAnimationsEnabled(it) },
                                     onToggleReadReceipts = { viewModel.setReadReceiptsEnabled(it) },
                                     onUpdateAvatar = { b64, url -> viewModel.updateMyAvatar(b64, url) },
-                                    onRetryAccountSetup = { viewModel.retryAccountAndRoomSetup() },
+                                    onRetryAccountSetup = {
+                                        soundManager.play(AppSoundEffect.TAP)
+                                        viewModel.retryAccountAndRoomSetup()
+                                    },
                                     usernameAvailability = usernameAvailability,
                                     isSavingUsername = isSavingUsername,
                                     usernameSaveError = usernameSaveError,
                                     onUsernameInputChanged = { viewModel.onUsernameInputChanged(it) },
                                     onSaveNewUsername = { viewModel.saveNewUsername(it) },
-                                    onReplayTutorial = { viewModel.openTutorial() },
+                                    onReplayTutorial = {
+                                        soundManager.play(AppSoundEffect.CARD_OPEN)
+                                        viewModel.openTutorial()
+                                    },
                                     onSaveProfile = { myNameP, partnerNameP, nickP, annivP, reunionP ->
                                         viewModel.updateProfile(myNameP, partnerNameP, nickP, annivP, reunionP)
                                     },
@@ -1568,8 +1738,10 @@ private fun AuthenticatedAmorApp(
                                         viewModel.updateMyLocation(lat, lon, city)
                                     },
                                     onSyncWearNow = {
+                                        soundManager.play(AppSoundEffect.TAP)
                                         scope.launch {
                                             val synced = PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
+                                            soundManager.play(if (synced) AppSoundEffect.SUCCESS else AppSoundEffect.ALERT)
                                             snackbarHostState.showSnackbar(
                                                 if (synced) "⌚ Datos sincronizados con tu reloj Wear OS"
                                                 else "⌚ No se detectó un reloj emparejado ahora; se sincronizará al conectar"
@@ -1577,6 +1749,7 @@ private fun AuthenticatedAmorApp(
                                         }
                                     },
                                     onSignOut = {
+                                        soundManager.play(AppSoundEffect.TAP)
                                         viewModel.prepareSignOut()
                                         scope.launch {
                                             withContext(Dispatchers.IO) {
@@ -1642,7 +1815,7 @@ private fun AuthenticatedAmorApp(
                                         )
                                         Text(
                                             text = if (isPipBoy) "VARKA_AI" else "Varka",
-                                            style = MaterialTheme.typography.labelLarge,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontFamily = AmorMetaSnasmFont),
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
@@ -1816,7 +1989,10 @@ private fun AuthenticatedAmorApp(
             ?.ifBlank { activeProf.girlfriendName }
             ?: "Tu Pareja"
         AlertDialog(
-            onDismissRequest = { showSleepDialog = false },
+            onDismissRequest = {
+                soundManager.play(AppSoundEffect.TAP)
+                showSleepDialog = false
+            },
             title = { Text("Registro de Sueño 🌙", fontWeight = FontWeight.Bold) },
             text = {
                 Column(
@@ -1834,12 +2010,22 @@ private fun AuthenticatedAmorApp(
                         },
                         onDeleteSleep = { logId ->
                             viewModel.deleteSleepRecord(logId)
+                        },
+                        autoSleepState = autoSleepState,
+                        onToggleAutoSleep = { enabled ->
+                            viewModel.setAutoSleepEnabled(enabled)
+                        },
+                        onUpdateSleepWindow = { startMin, endMin ->
+                            viewModel.setAutoSleepWindow(startMin, endMin)
                         }
                     )
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showSleepDialog = false }) {
+                TextButton(onClick = {
+                    soundManager.play(AppSoundEffect.TAP)
+                    showSleepDialog = false
+                }) {
                     Text("Cerrar")
                 }
             }
@@ -1848,7 +2034,10 @@ private fun AuthenticatedAmorApp(
 
     if (!callUiState.isActive && (showTutorialModal || (isAccountInitialized && hasSeenTutorial == false))) {
         OnboardingTutorialOverlay(
-            onComplete = { viewModel.completeTutorial() }
+            onComplete = {
+                soundManager.play(AppSoundEffect.SUCCESS)
+                viewModel.completeTutorial()
+            }
         )
     }
 }
@@ -2005,6 +2194,7 @@ private fun CoreLinkBottomDock(
                             Text(
                                 text = itemLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = AmorMetaSnasmFont,
                                     fontSize = if (isPipBoyTheme) 9.5.sp else 10.sp
                                 ),
                                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,

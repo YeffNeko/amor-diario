@@ -78,6 +78,10 @@ fun formatFirestoreErrorForUser(
             path.contains("/memories") -> "recuerdos compartidos (memories)"
             path.startsWith("couples/") -> "sala de pareja (couples)"
             path.startsWith("loveCodes/") -> "código de pareja (loveCodes)"
+            path.startsWith("usernames/") -> "índice de @usuario (usernames)"
+            path.startsWith("userHandles/") -> "directorio de @usuario (userHandles)"
+            path.startsWith("friendshipRequests/") -> "solicitudes de vínculo (friendshipRequests)"
+            path.startsWith("friendConnections/") -> "espacio de amigos (friendConnections)"
             path.startsWith("users/") -> "perfil de usuario (users)"
             else -> path
         }
@@ -85,9 +89,18 @@ fun formatFirestoreErrorForUser(
 
     return when (firestoreError?.code) {
         FirebaseFirestoreException.Code.PERMISSION_DENIED -> {
-            val detail = if (!resolvedLabel.isNullOrBlank()) " en $resolvedLabel" else ""
-            "No tienes permisos para acceder$detail. Verifica que hayas iniciado sesión con tu cuenta correcta o vuelve a vincular tu código."
+            val opPath = opException?.path.orEmpty()
+            if (opPath.startsWith("usernames/") || opPath.startsWith("userHandles/")) {
+                "No pudimos reservar ese @usuario. Puede que ya esté ocupado o falten permisos en tu cuenta."
+            } else {
+                val detail = if (!resolvedLabel.isNullOrBlank()) " en $resolvedLabel" else ""
+                "No tienes permisos para acceder$detail. Verifica que hayas iniciado sesión con tu cuenta correcta o vuelve a vincular tu código."
+            }
         }
+        FirebaseFirestoreException.Code.ALREADY_EXISTS ->
+            "Ese @usuario o registro ya está ocupado. Elige uno diferente."
+        FirebaseFirestoreException.Code.ABORTED ->
+            "Hubo un cambio simultáneo en el servidor. Intenta de nuevo en un momento."
         FirebaseFirestoreException.Code.UNAUTHENTICATED ->
             "Falta iniciar sesión o tu sesión expiró. Vuelve a iniciar sesión con Google."
         FirebaseFirestoreException.Code.UNAVAILABLE,
@@ -99,7 +112,8 @@ fun formatFirestoreErrorForUser(
             val raw = causes.firstOrNull { it !is CancellationException }?.localizedMessage.orEmpty()
             if (raw.contains("iniciar sesión", ignoreCase = true) ||
                 raw.contains("autenticado", ignoreCase = true) ||
-                raw.contains("código", ignoreCase = true)
+                raw.contains("código", ignoreCase = true) ||
+                raw.contains("ocupado", ignoreCase = true)
             ) {
                 raw
             } else {

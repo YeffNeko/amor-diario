@@ -102,14 +102,18 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import androidx.compose.material.icons.filled.Language
+import com.example.amordiario.R
 import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.data.AppFontPreset
+import com.example.amordiario.data.AppLanguage
 import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.ColorAccentPreset
 import com.example.amordiario.data.CoupleMemberStatusDoc
@@ -132,10 +136,14 @@ import com.example.amordiario.ui.components.amorSubcardShape
 import com.example.amordiario.ui.components.isLiquidGlassTheme
 import com.example.amordiario.ui.components.isPipBoyTerminalTheme
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import com.example.amordiario.ui.theme.fontFamilyForPreset
 import com.example.amordiario.ui.theme.themePreviewSwatchColor
+import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.DistanceHelper
 import com.example.amordiario.util.ImageAndDrawingCodec
+import com.example.amordiario.util.LocalSoundManager
 import com.example.amordiario.widget.AmorWidgetProvider
 import com.example.amordiario.widget.DaysTogetherWidgetProvider
 import kotlinx.coroutines.Dispatchers
@@ -155,6 +163,7 @@ fun SettingsScreen(
     colorAccent: ColorAccentPreset = ColorAccentPreset.THEME_DEFAULT,
     quietModeEnabled: Boolean = false,
     fontPreset: AppFontPreset = AppFontPreset.THEME_DEFAULT,
+    appLanguage: AppLanguage = AppLanguage.ES,
     bondMode: BondMode = BondMode.COUPLE,
     relationshipMode: String,
     soundMuted: Boolean,
@@ -177,6 +186,7 @@ fun SettingsScreen(
     onSelectColorAccent: (ColorAccentPreset) -> Unit = {},
     onToggleQuietMode: (Boolean) -> Unit = {},
     onSelectFontPreset: (AppFontPreset) -> Unit = {},
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     onChangeBondMode: (BondMode) -> Unit = {},
     onChangeRelationshipMode: (String) -> Unit,
     onSavePetSelection: (speciesKey: String, petName: String, outfitKey: String) -> Unit = { _, _, _ -> },
@@ -205,6 +215,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val soundManager = LocalSoundManager.current
     val scope = rememberCoroutineScope()
 
     var myName by remember(profile?.boyfriendName) { mutableStateOf(profile?.boyfriendName ?: "Tú") }
@@ -315,7 +326,7 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = if (isPipBoyTerminalTheme()) "CONFIG // SISTEMA" else "Ajustes y Vínculo ⚙️",
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = AmorDisplayLetterFont),
                         fontWeight = FontWeight.ExtraBold,
                         color = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
                     )
@@ -325,6 +336,15 @@ fun SettingsScreen(
                         color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+
+            // Multilingual ES / EN / JA / KO / HI Selector
+            item {
+                SettingsLanguageCard(
+                    appLanguage = appLanguage,
+                    isGlass = isGlass,
+                    onSelectLanguage = onSelectLanguage
+                )
             }
 
             // ID & Relationship Mode
@@ -448,16 +468,20 @@ fun SettingsScreen(
                         ) {
                             FilterChip(
                                 selected = selectedThemeCategory == null,
-                                onClick = { selectedThemeCategory = null },
-                                label = { Text("Todos (${AmorThemePreset.entries.size})") }
+                                onClick = {
+                                    soundManager?.play(AppSoundEffect.CHIP_SELECT)
+                                    selectedThemeCategory = null
+                                },
+                                label = { Text("Todos (${AmorThemePreset.entries.size})", fontFamily = AmorMetaSnasmFont) }
                             )
                             ThemeCategory.entries.forEach { cat ->
                                 FilterChip(
                                     selected = selectedThemeCategory == cat,
                                     onClick = {
+                                        soundManager?.play(AppSoundEffect.CHIP_SELECT)
                                         selectedThemeCategory = if (selectedThemeCategory == cat) null else cat
                                     },
-                                    label = { Text("${cat.emoji} ${cat.title}") },
+                                    label = { Text("${cat.emoji} ${cat.title}", fontFamily = AmorMetaSnasmFont) },
                                     modifier = Modifier.testTag("theme_cat_${cat.name.lowercase()}")
                                 )
                             }
@@ -755,6 +779,7 @@ fun SettingsScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         OutlinedButton(
                                             onClick = {
+                                                soundManager?.play(AppSoundEffect.TAP)
                                                 avatarPickerLauncher.launch(
                                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                                 )
@@ -766,16 +791,19 @@ fun SettingsScreen(
                                         ) {
                                             Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Cambiar Foto")
+                                            Text("Cambiar Foto", fontFamily = AmorMetaSnasmFont)
                                         }
                                         if (!selfStatus?.avatarBase64.isNullOrBlank()) {
                                             TextButton(
-                                                onClick = { onUpdateAvatar(null, null) },
+                                                onClick = {
+                                                    soundManager?.play(AppSoundEffect.TAP)
+                                                    onUpdateAvatar(null, null)
+                                                },
                                                 modifier = Modifier
                                                     .heightIn(min = 48.dp)
                                                     .testTag("settings_restore_avatar_button")
                                             ) {
-                                                Text("Restaurar")
+                                                Text("Restaurar", fontFamily = AmorMetaSnasmFont)
                                             }
                                         }
                                     }
@@ -810,28 +838,37 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 OutlinedButton(
-                                    onClick = { showAnniversaryPicker = true },
+                                    onClick = {
+                                        soundManager?.play(AppSoundEffect.CARD_OPEN)
+                                        showAnniversaryPicker = true
+                                    },
                                     modifier = Modifier.weight(1f),
                                     shape = amorControlShape()
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("Aniversario", style = MaterialTheme.typography.labelSmall)
+                                        Text("Aniversario", style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont))
                                         Text(dateFormatter.format(Date(anniversaryMillis)), fontWeight = FontWeight.Bold)
                                     }
                                 }
                                 OutlinedButton(
-                                    onClick = { showReunionPicker = true },
+                                    onClick = {
+                                        soundManager?.play(AppSoundEffect.CARD_OPEN)
+                                        showReunionPicker = true
+                                    },
                                     modifier = Modifier.weight(1f),
                                     shape = amorControlShape()
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("Próximo Encuentro", style = MaterialTheme.typography.labelSmall)
+                                        Text("Próximo Encuentro", style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont))
                                         Text(dateFormatter.format(Date(reunionMillis)), fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
                             OutlinedButton(
-                                onClick = { showSpecialDateDialog = true },
+                                onClick = {
+                                    soundManager?.play(AppSoundEffect.CARD_OPEN)
+                                    showSpecialDateDialog = true
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
@@ -846,12 +883,14 @@ fun SettingsScreen(
                                     } else {
                                         "🎂 Agregar fecha especial (cumpleaños, etc.)"
                                     },
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                             Button(
                                 onClick = {
+                                    soundManager?.play(AppSoundEffect.TAP)
                                     onSaveProfile(myName, partnerName, partnerNickname, anniversaryMillis, reunionMillis)
                                 },
                                 shape = amorControlShape(),
@@ -1097,115 +1136,120 @@ fun SettingsScreen(
                                             Text("Mensajes, susurros, abrazos y retos diarios", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
-                                    Switch(
-                                        checked = notificationsEnabled,
-                                        onCheckedChange = { enabled ->
-                                            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                                            ) {
-                                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                            } else {
-                                                onSaveNotifications(enabled, notifHour, notifMinute)
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("notifications_switch")
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                Switch(
+                                    checked = notificationsEnabled,
+                                    onCheckedChange = { enabled ->
+                                        soundManager?.play(AppSoundEffect.SWITCH_TOGGLE)
+                                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                                         ) {
                                             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                         } else {
-                                            onSendTestNotification()
+                                            onSaveNotifications(enabled, notifHour, notifMinute)
                                         }
                                     },
-                                    shape = amorControlShape(),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .testTag("test_notification_button")
-                                ) {
-                                    Text("Probar Notificación CoreLink 💌")
-                                }
+                                    modifier = Modifier.testTag("notifications_switch")
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    soundManager?.play(AppSoundEffect.TAP)
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                    ) {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        onSendTestNotification()
+                                    }
+                                },
+                                shape = amorControlShape(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("test_notification_button")
+                            ) {
+                                Text("Probar Notificación Amor Diario 💌", fontFamily = AmorMetaSnasmFont)
                             }
                         }
+                    }
 
-                        Card(
-                            shape = amorSubcardShape(),
-                            colors = amorCardColors(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)),
-                            border = amorCardBorder()
+                    Card(
+                        shape = amorSubcardShape(),
+                        colors = amorCardColors(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)),
+                        border = amorCardBorder()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.LocationOn, contentDescription = "GPS", tint = MaterialTheme.colorScheme.tertiary)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("GPS, Clima y Reloj Wear OS ⌚", fontWeight = FontWeight.SemiBold)
+                            }
+                            if (gpsStatusNote != null) {
+                                Text(gpsStatusNote!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    soundManager?.play(AppSoundEffect.TAP)
+                                    gpsPermissionLauncher.launch(
+                                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                                    )
+                                },
+                                enabled = !gpsLoading,
+                                shape = amorControlShape(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_gps_button")
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.LocationOn, contentDescription = "GPS", tint = MaterialTheme.colorScheme.tertiary)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("GPS, Clima y Reloj Wear OS ⌚", fontWeight = FontWeight.SemiBold)
-                                }
-                                if (gpsStatusNote != null) {
-                                    Text(gpsStatusNote!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        gpsPermissionLauncher.launch(
-                                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-                                        )
-                                    },
-                                    enabled = !gpsLoading,
-                                    shape = amorControlShape(),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .testTag("settings_gps_button")
-                                ) {
-                                    Text(if (gpsLoading) "Obteniendo GPS..." else "Actualizar GPS y Ciudad 📍")
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        onSyncWearNow()
-                                        Toast.makeText(context, "Sincronización enviada a tu reloj Wear OS ⌚", Toast.LENGTH_SHORT).show()
-                                    },
-                                    shape = amorControlShape(),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .testTag("settings_sync_wear_button")
-                                ) {
-                                    Icon(Icons.Default.Watch, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Sincronizar con Reloj Wear OS")
-                                }
+                                Text(if (gpsLoading) "Obteniendo GPS..." else "Actualizar GPS y Ciudad 📍", fontFamily = AmorMetaSnasmFont)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    soundManager?.play(AppSoundEffect.TAP)
+                                    onSyncWearNow()
+                                    Toast.makeText(context, "Sincronización enviada a tu reloj Wear OS ⌚", Toast.LENGTH_SHORT).show()
+                                },
+                                shape = amorControlShape(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_sync_wear_button")
+                            ) {
+                                Icon(Icons.Default.Watch, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Sincronizar con Reloj Wear OS", fontFamily = AmorMetaSnasmFont)
                             }
                         }
+                    }
 
-                        Card(
-                            shape = amorSubcardShape(),
-                            colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
-                            border = amorCardBorder()
+                    Card(
+                        shape = amorSubcardShape(),
+                        colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
+                        border = amorCardBorder()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Widgets, contentDescription = "Widget de Amor", tint = MaterialTheme.colorScheme.secondary)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Widgets de Pantalla 📲", fontWeight = FontWeight.SemiBold)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        val pinned = AmorWidgetProvider.pinProvider(
-                                            context,
-                                            DaysTogetherWidgetProvider::class.java
-                                        )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Widgets, contentDescription = "Widget de Amor", tint = MaterialTheme.colorScheme.secondary)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Widgets de Pantalla 📲", fontWeight = FontWeight.SemiBold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    soundManager?.play(AppSoundEffect.CARD_OPEN)
+                                    val pinned = AmorWidgetProvider.pinProvider(
+                                        context,
+                                        DaysTogetherWidgetProvider::class.java
+                                    )
                                     Toast.makeText(
                                         context,
                                         if (pinned) "Confirma añadir el widget Días Juntos en tu pantalla."
-                                        else "Añádelo desde Widgets de tu lanzador (CoreLink · Días Juntos).",
+                                        else "Añádelo desde Widgets de tu lanzador (Amor Diario · Días Juntos).",
                                         Toast.LENGTH_LONG
                                     ).show()
                                 },
@@ -1215,28 +1259,29 @@ fun SettingsScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("settings_pin_days_widget_button")
                             ) {
-                                Text("Fijar Widget: Días Juntos 💕")
+                                Text("Fijar Widget: Días Juntos 💕", fontFamily = AmorMetaSnasmFont)
                             }
                             OutlinedButton(
                                 onClick = {
+                                    soundManager?.play(AppSoundEffect.CARD_OPEN)
                                     val pinned = AmorWidgetProvider.pinToHomeScreen(context)
                                     Toast.makeText(
                                         context,
                                         if (pinned) "Confirma añadir el widget en tu pantalla."
-                                        else "Añádelo desde Widgets de tu lanzador (CoreLink).",
+                                        else "Añádelo desde Widgets de tu lanzador (Amor Diario).",
                                         Toast.LENGTH_LONG
                                     ).show()
-                                    },
-                                    shape = amorControlShape(),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .testTag("settings_pin_widget_button")
-                                ) {
-                                    Text("Fijar Widget Completo 📲")
-                                }
+                                },
+                                shape = amorControlShape(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_pin_widget_button")
+                            ) {
+                                Text("Fijar Widget Completo 📲", fontFamily = AmorMetaSnasmFont)
                             }
                         }
+                    }
                     }
                 }
 
@@ -1270,7 +1315,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Ver tutorial de bienvenida", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.settings_replay_tutorial), fontWeight = FontWeight.SemiBold)
                     }
                     ContactSupportCard()
                     Row(
@@ -1278,7 +1323,10 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { legalDialogMode = false },
+                            onClick = {
+                                soundManager?.play(AppSoundEffect.CARD_OPEN)
+                                legalDialogMode = false
+                            },
                             shape = amorControlShape(),
                             modifier = Modifier
                                 .weight(1f)
@@ -1287,10 +1335,13 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.PrivacyTip, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Privacidad")
+                            Text("Privacidad", fontFamily = AmorMetaSnasmFont)
                         }
                         OutlinedButton(
-                            onClick = { legalDialogMode = true },
+                            onClick = {
+                                soundManager?.play(AppSoundEffect.CARD_OPEN)
+                                legalDialogMode = true
+                            },
                             shape = amorControlShape(),
                             modifier = Modifier
                                 .weight(1f)
@@ -1299,7 +1350,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.Gavel, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Términos")
+                            Text("Términos", fontFamily = AmorMetaSnasmFont)
                         }
                     }
                     if (!userEmail.isNullOrBlank()) {
@@ -1311,7 +1362,7 @@ fun SettingsScreen(
                     }
                     Text(
                         text = APP_VERSION_LABEL,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                         color = if (isGlass) Color.White else MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1457,12 +1508,15 @@ private fun SettingsIdentityCard(
     onRetryAccountSetup: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val soundManager = LocalSoundManager.current
     val hasHandle = rawHandle.isNotBlank()
     val isError = !hasHandle && (!accountErrorMessage.isNullOrBlank() || !isAccountLoading)
+    val syncingLabel = stringResource(R.string.settings_identity_syncing)
+    val unavailableLabel = stringResource(R.string.settings_identity_unavailable)
     val displayHandle = when {
         hasHandle -> rawHandle
-        isAccountLoading -> "@Sincronizando..."
-        else -> "No disponible"
+        isAccountLoading -> syncingLabel
+        else -> unavailableLabel
     }
     var usernameDraft by remember(currentNormalizedUsername) {
         mutableStateOf(currentNormalizedUsername)
@@ -1487,17 +1541,20 @@ private fun SettingsIdentityCard(
                     Icon(Icons.Default.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
-                        Text("Tu @usuario único", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            stringResource(R.string.settings_identity_title),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont)
+                        )
                         Text(
                             text = displayHandle,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = AmorMetaSnasmFont),
                             fontWeight = FontWeight.ExtraBold,
                             color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                         )
                         if (isError) {
                             Text(
-                                text = accountErrorMessage?.ifBlank { "No se pudo cargar tu @usuario. Toca reintentar." }
-                                    ?: "No se pudo cargar tu @usuario. Toca reintentar.",
+                                text = accountErrorMessage?.ifBlank { stringResource(R.string.settings_identity_load_error) }
+                                    ?: stringResource(R.string.settings_identity_load_error),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
@@ -1509,18 +1566,19 @@ private fun SettingsIdentityCard(
                         onClick = onRetryAccountSetup,
                         modifier = Modifier.testTag("settings_retry_handle_button")
                     ) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Reintentar cargar usuario")
+                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.settings_identity_retry_desc))
                     }
                 } else {
                     IconButton(
                         enabled = hasHandle,
                         onClick = {
+                            soundManager?.play(AppSoundEffect.COPY_LINK)
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText("AmorHandle", rawHandle))
                             Toast.makeText(context, "Usuario copiado: $rawHandle", Toast.LENGTH_SHORT).show()
                         }
                     ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Copiar usuario")
+                        Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.settings_identity_copy_desc))
                     }
                 }
             }
@@ -1529,12 +1587,12 @@ private fun SettingsIdentityCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Cambiar @usuario",
+                    text = stringResource(R.string.settings_username_change_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Minúsculas, números, punto (.) y guion bajo (_) de 3 a 20 caracteres.",
+                    text = stringResource(R.string.settings_username_rules_hint),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1546,17 +1604,17 @@ private fun SettingsIdentityCard(
                         onUsernameInputChanged(cleaned)
                     },
                     prefix = { Text("@", fontWeight = FontWeight.Bold) },
-                    label = { Text("Nuevo usuario") },
-                    placeholder = { Text("ejemplo.26") },
+                    label = { Text(stringResource(R.string.settings_username_input_label)) },
+                    placeholder = { Text(stringResource(R.string.settings_username_input_placeholder)) },
                     singleLine = true,
                     enabled = !isSavingUsername,
                     shape = amorControlShape(),
                     supportingText = {
                         Text(
                             text = if (normalizedPreview.isBlank()) {
-                                "Vista previa: @"
+                                stringResource(R.string.settings_username_preview_empty)
                             } else {
-                                "Vista previa: @$normalizedPreview"
+                                stringResource(R.string.settings_username_preview_fmt, normalizedPreview)
                             },
                             fontWeight = FontWeight.Medium
                         )
@@ -1575,7 +1633,7 @@ private fun SettingsIdentityCard(
                         ) {
                             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                             Text(
-                                text = "Comprobando @${usernameAvailability.normalized}...",
+                                text = stringResource(R.string.settings_username_checking_fmt, usernameAvailability.normalized),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1593,7 +1651,7 @@ private fun SettingsIdentityCard(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "@${usernameAvailability.normalized} está disponible",
+                                text = stringResource(R.string.settings_username_available_fmt, usernameAvailability.normalized),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
@@ -1602,7 +1660,7 @@ private fun SettingsIdentityCard(
                     }
                     is UsernameAvailabilityState.SameAsCurrent -> {
                         Text(
-                            text = "Este ya es tu @usuario actual.",
+                            text = stringResource(R.string.settings_username_same_as_current),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1619,7 +1677,7 @@ private fun SettingsIdentityCard(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "@${usernameAvailability.normalized} ya está ocupado.",
+                                text = stringResource(R.string.settings_username_taken_fmt, usernameAvailability.normalized),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.error
@@ -1634,15 +1692,29 @@ private fun SettingsIdentityCard(
                         )
                     }
                     is UsernameAvailabilityState.Error -> {
-                        Text(
-                            text = usernameAvailability.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = usernameAvailability.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            TextButton(
+                                onClick = { onUsernameInputChanged(usernameDraft) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_retry_username_check_button")
+                            ) {
+                                Text(stringResource(R.string.settings_username_retry_check))
+                            }
+                        }
                     }
                 }
 
-                AnimatedVisibility(visible = !usernameSaveError.isNullOrBlank()) {
+                val showDistinctSaveError = !usernameSaveError.isNullOrBlank() &&
+                    usernameAvailability !is UsernameAvailabilityState.Taken &&
+                    usernameAvailability !is UsernameAvailabilityState.Error
+                AnimatedVisibility(visible = showDistinctSaveError) {
                     Text(
                         text = usernameSaveError.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
@@ -1651,7 +1723,10 @@ private fun SettingsIdentityCard(
                 }
 
                 Button(
-                    onClick = { onSaveNewUsername(usernameDraft) },
+                    onClick = {
+                        soundManager?.play(AppSoundEffect.TAP)
+                        onSaveNewUsername(usernameDraft)
+                    },
                     enabled = !isSavingUsername &&
                         usernameAvailability is UsernameAvailabilityState.Available,
                     shape = amorControlShape(),
@@ -1667,9 +1742,9 @@ private fun SettingsIdentityCard(
                             color = MaterialTheme.colorScheme.onPrimary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Guardando...")
+                        Text(stringResource(R.string.settings_username_saving))
                     } else {
-                        Text("Guardar @usuario", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.settings_username_save_btn), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1684,7 +1759,7 @@ private fun SettingsIdentityCard(
             ) {
                 Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Gestionar Vínculo y Solicitudes")
+                Text("Gestionar Vínculo y Solicitudes", fontFamily = AmorMetaSnasmFont)
             }
         }
     }
@@ -1708,9 +1783,13 @@ private fun SettingsModeCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Modalidad de Vínculo 💞", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                text = "Elige si comparten CoreLink como Pareja o como Amigos, y si están cerca o a distancia.",
+                "Modalidad de Vínculo 💞",
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = AmorDisplayLetterFont),
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Elige si comparten Amor Diario como Pareja o como Amigos, y si están cerca o a distancia.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1724,6 +1803,7 @@ private fun SettingsModeCard(
                     label = {
                         Text(
                             "💖 Modo Pareja",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
@@ -1739,6 +1819,7 @@ private fun SettingsModeCard(
                     label = {
                         Text(
                             "🤝 Modo Amigos",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
@@ -1759,6 +1840,7 @@ private fun SettingsModeCard(
                     label = {
                         Text(
                             "🌍 A distancia",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
@@ -1774,6 +1856,7 @@ private fun SettingsModeCard(
                     label = {
                         Text(
                             "🏡 Cercana",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
@@ -1813,7 +1896,7 @@ private fun SettingsFontPickerCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Tipografía de la App (${AppFontPreset.entries.size} estilos)",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = AmorDisplayLetterFont),
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -1869,7 +1952,7 @@ private fun SettingsFontPickerCard(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "CoreLink · Abc 123",
+                                        text = "Amor Diario · Abc 123",
                                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = previewFamily),
                                         color = MaterialTheme.colorScheme.primary,
                                         maxLines = 1,
@@ -1897,6 +1980,67 @@ private fun SettingsFontPickerCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun SettingsLanguageCard(
+    appLanguage: AppLanguage,
+    isGlass: Boolean,
+    onSelectLanguage: (AppLanguage) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        shape = amorCardShape(),
+        colors = amorCardColors(MaterialTheme.colorScheme.surface),
+        border = amorCardBorder(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("settings_language_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_language_title),
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = AmorDisplayLetterFont),
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_language_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AppLanguage.entries.forEach { lang ->
+                    val selected = lang == appLanguage
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectLanguage(lang) },
+                        label = {
+                            Text(
+                                text = "${lang.flagEmoji} ${lang.badge} · ${lang.nativeLabel}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        },
+                        modifier = Modifier.testTag("settings_language_${lang.code}")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun SettingsPetPickerCard(
     coupleRoom: CoupleRoomDoc?,
     anniversaryMillis: Long,
@@ -1904,6 +2048,7 @@ private fun SettingsPetPickerCard(
     onOpenPetHub: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val soundManager = LocalSoundManager.current
     val daysTogether = remember(anniversaryMillis) {
         ((System.currentTimeMillis() - anniversaryMillis) / 86_400_000L).coerceAtLeast(1L)
     }
@@ -1942,13 +2087,13 @@ private fun SettingsPetPickerCard(
                         Icon(Icons.Default.Pets, contentDescription = "Mascota", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         Text(
                             text = "Selector de Mascota 🐾",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = AmorDisplayLetterFont),
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Text(
                         text = "Actual: ${computed.species.emoji} ${computed.petName} · Nv.${computed.level}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = AmorMetaSnasmFont),
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -1974,13 +2119,14 @@ private fun SettingsPetPickerCard(
                     FilterChip(
                         selected = isSelected,
                         onClick = {
+                            soundManager?.play(AppSoundEffect.CHIP_SELECT)
                             val previousDefault = selectedSpecies.displayName
                             selectedSpecies = sp
                             if (petNameInput.isBlank() || petNameInput.equals(previousDefault, ignoreCase = true)) {
                                 petNameInput = sp.displayName
                             }
                         },
-                        label = { Text("${sp.emoji} ${sp.displayName}") },
+                        label = { Text("${sp.emoji} ${sp.displayName}", fontFamily = AmorMetaSnasmFont) },
                         modifier = Modifier.testTag("settings_pet_species_${sp.key}")
                     )
                 }
@@ -1992,6 +2138,7 @@ private fun SettingsPetPickerCard(
             ) {
                 Button(
                     onClick = {
+                        soundManager?.play(AppSoundEffect.TAP)
                         val finalName = petNameInput.trim().ifBlank { selectedSpecies.displayName }
                         onSavePetSelection(selectedSpecies.key, finalName, computed.outfit.key)
                     },
@@ -2021,6 +2168,7 @@ private fun SettingsPetPickerCard(
                 ) {
                     Text(
                         text = "Ver Mascota",
+                        fontFamily = AmorMetaSnasmFont,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis

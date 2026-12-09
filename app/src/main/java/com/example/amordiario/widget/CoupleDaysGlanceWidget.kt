@@ -152,7 +152,7 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
 
                     Column(modifier = GlanceModifier.defaultWeight()) {
                         Text(
-                            text = if (snapshot.isLoggedIn) snapshot.coupleTitle else "CoreLink",
+                            text = if (snapshot.isLoggedIn) snapshot.coupleTitle else "Amor Diario",
                             style = TextStyle(
                                 color = ColorProvider(palette.titleColor),
                                 fontSize = 13.sp,

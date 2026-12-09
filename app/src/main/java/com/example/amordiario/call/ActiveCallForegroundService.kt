@@ -120,7 +120,7 @@ class ActiveCallForegroundService : Service() {
                 val notification = NotificationCompat.Builder(this, LoveNotificationManager.CHANNEL_ACTIVE_CALL)
                     .setSmallIcon(R.mipmap.ic_launcher)
                     .setContentTitle(title)
-                    .setContentText("Llamada en curso en CoreLink")
+                    .setContentText("Llamada en curso en Amor Diario")
                     .setOngoing(true)
                     .setCategory(NotificationCompat.CATEGORY_CALL)
                     .setPriority(NotificationCompat.PRIORITY_LOW)

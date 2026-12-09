@@ -22,6 +22,8 @@ import com.example.amordiario.call.CoupleCallDoc
 import com.example.amordiario.call.WebRtcCallEngine
 import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.data.AppFontPreset
+import com.example.amordiario.data.AppLanguage
+import com.example.amordiario.data.AutoSleepTrackerState
 import org.webrtc.SurfaceViewRenderer
 import java.util.Locale
 import com.example.amordiario.data.BlindQuestionAnswerDoc
@@ -58,9 +60,11 @@ import com.example.amordiario.data.UsernameAvailabilityState
 import com.example.amordiario.data.UsernameHelper
 import com.example.amordiario.data.formatFirestoreErrorForUser
 import com.example.amordiario.notifications.LoveNotificationManager
+import com.example.amordiario.sleep.AutoSleepMonitor
 import com.example.amordiario.util.AmorHaptics
-import com.example.amordiario.util.DistanceHelper
+import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.GameSoundEffect
+import com.example.amordiario.util.DistanceHelper
 import com.example.amordiario.util.RealWeatherData
 import com.example.amordiario.util.RealWeatherService
 import java.text.SimpleDateFormat
@@ -231,8 +235,8 @@ class LoveViewModel(
     private var lastTypingWriteMillis: Long = 0L
     private var lastReadSentMillis: Long = 0L
 
-    private val _soundEvents = MutableSharedFlow<GameSoundEffect>(extraBufferCapacity = 16)
-    val soundEvents: SharedFlow<GameSoundEffect> = _soundEvents.asSharedFlow()
+    private val _soundEvents = MutableSharedFlow<AppSoundEffect>(extraBufferCapacity = 32)
+    val soundEvents: SharedFlow<AppSoundEffect> = _soundEvents.asSharedFlow()
 
     private val _callUiState = MutableStateFlow(CallSessionUiState())
     val callUiState: StateFlow<CallSessionUiState> = _callUiState.asStateFlow()
@@ -264,8 +268,14 @@ class LoveViewModel(
     val fontPreset: StateFlow<AppFontPreset> = preferences.fontPresetFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AppFontPreset.THEME_DEFAULT)
 
+    val appLanguage: StateFlow<AppLanguage> = preferences.appLanguageFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AppLanguage.ES)
+
     val isDarkMode: StateFlow<Boolean> = preferences.isDarkModeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+
+    val soundEnabled: StateFlow<Boolean> = preferences.soundEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
 
     val soundMuted: StateFlow<Boolean> = preferences.soundMutedFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
@@ -305,6 +315,9 @@ class LoveViewModel(
 
     val hasDismissedHomeGuide: StateFlow<Boolean?> = preferences.homeGuideDismissedFlow(currentUserId)
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val autoSleepState: StateFlow<AutoSleepTrackerState> = preferences.autoSleepStateFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AutoSleepTrackerState())
 
     private val canObserveFirestore: Flow<Boolean> = combine(
         auth.authSessionFlow(),
@@ -677,8 +690,8 @@ class LoveViewModel(
                             "letter" -> "💌 Te envió una dedicatoria"
                             "quiz" -> "✨ Compartió un duelo de preguntas"
                             "hug" -> "🫂 ¡Te envió un abrazo virtual!"
-                            "call_invite", "voice_call" -> "📞 Actividad de llamada en CoreLink"
-                            "video_call" -> "📹 Actividad de videollamada en CoreLink"
+                            "call_invite", "voice_call" -> "📞 Actividad de llamada en Amor Diario"
+                            "video_call" -> "📹 Actividad de videollamada en Amor Diario"
                             "noteit" -> "🎨 Te envió un dibujo/foto NoteIt"
                             "karaoke" -> "🎤 Te invitó a cantar en Karaoke"
                             "plan" -> "🗓️ Te compartió un plan"
@@ -875,8 +888,8 @@ class LoveViewModel(
         }
     }
 
-    private fun emitSound(effect: GameSoundEffect) {
-        if (!soundMuted.value && notificationSoundsEnabled.value && !quietModeEnabled.value) {
+    private fun emitSound(effect: AppSoundEffect) {
+        if (soundEnabled.value) {
             _soundEvents.tryEmit(effect)
         }
     }
@@ -946,6 +959,7 @@ class LoveViewModel(
                     _isAccountInitialized.value = true
                     _roomErrorMessage.value = null
                     syncFcmTokenSafely()
+                    syncPendingAutoSleepIfPossible()
                 } else {
                     _isAccountInitialized.value = false
                     val err = initResult.exceptionOrNull()
@@ -1064,12 +1078,14 @@ class LoveViewModel(
     }
 
     fun setThemePreset(preset: AmorThemePreset) {
+        emitSound(AppSoundEffect.CHIP_SELECT)
         viewModelScope.launch {
             preferences.setThemePreset(preset)
         }
     }
 
     fun setColorAccentPreset(accent: ColorAccentPreset) {
+        emitSound(AppSoundEffect.CHIP_SELECT)
         viewModelScope.launch {
             preferences.setColorAccentPreset(accent)
             if (accent == ColorAccentPreset.NIGHT_TRANQUIL && !quietModeEnabled.value) {
@@ -1080,10 +1096,11 @@ class LoveViewModel(
     }
 
     fun setQuietModeEnabled(enabled: Boolean) {
+        emitSound(AppSoundEffect.SWITCH_TOGGLE)
         viewModelScope.launch {
             preferences.setQuietModeEnabled(enabled)
             _statusBanner.value = if (enabled) {
-                "Modo Tranquilo activado 🌙 (colores suaves y silencio)"
+                "Modo Tranquilo activado 🌙 (colores suaves)"
             } else {
                 "Modo Tranquilo desactivado ✨"
             }
@@ -1091,6 +1108,7 @@ class LoveViewModel(
     }
 
     fun setUseSystemRingtone(enabled: Boolean) {
+        emitSound(AppSoundEffect.SWITCH_TOGGLE)
         viewModelScope.launch {
             preferences.setUseSystemRingtone(enabled)
             _statusBanner.value = if (enabled) {
@@ -1102,6 +1120,7 @@ class LoveViewModel(
     }
 
     fun setVibrationEnabled(enabled: Boolean) {
+        emitSound(AppSoundEffect.SWITCH_TOGGLE)
         viewModelScope.launch {
             preferences.setVibrationEnabled(enabled)
             _statusBanner.value = if (enabled) {
@@ -1113,6 +1132,7 @@ class LoveViewModel(
     }
 
     fun setNotificationSoundsEnabled(enabled: Boolean) {
+        emitSound(AppSoundEffect.SWITCH_TOGGLE)
         viewModelScope.launch {
             preferences.setNotificationSoundsEnabled(enabled)
             _statusBanner.value = if (enabled) {
@@ -1126,18 +1146,29 @@ class LoveViewModel(
     fun saveSpecialDate(label: String, millis: Long) {
         viewModelScope.launch {
             preferences.setSpecialDate(label, millis)
+            emitSound(AppSoundEffect.SUCCESS)
             _statusBanner.value = "Fecha especial guardada: ${label.trim()} 🎉"
         }
     }
 
     fun setFontPreset(preset: AppFontPreset) {
+        emitSound(AppSoundEffect.CHIP_SELECT)
         viewModelScope.launch {
             preferences.setFontPreset(preset)
             _statusBanner.value = "Tipografía: ${preset.emoji} ${preset.displayName}"
         }
     }
 
+    fun setAppLanguage(language: AppLanguage) {
+        emitSound(AppSoundEffect.CHIP_SELECT)
+        viewModelScope.launch {
+            preferences.setAppLanguage(language)
+            _statusBanner.value = "Idioma: ${language.flagEmoji} ${language.nativeLabel} (${language.badge})"
+        }
+    }
+
     fun toggleDarkMode() {
+        emitSound(AppSoundEffect.SWITCH_TOGGLE)
         viewModelScope.launch {
             val next = if (themePreset.value.isDark) {
                 AmorThemePreset.ROSE_CLASSIC
@@ -1149,24 +1180,31 @@ class LoveViewModel(
     }
 
     fun setDarkMode(enabled: Boolean) {
+        emitSound(AppSoundEffect.SWITCH_TOGGLE)
         viewModelScope.launch {
             preferences.setDarkMode(enabled)
         }
     }
 
     fun toggleSoundMuted() {
+        setSoundEnabled(!soundEnabled.value)
+    }
+
+    fun setSoundEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            preferences.setSoundMuted(!soundMuted.value)
+            preferences.setSoundEnabled(enabled)
+            if (enabled) {
+                _soundEvents.tryEmit(AppSoundEffect.SWITCH_TOGGLE)
+            }
         }
     }
 
     fun setSoundMuted(muted: Boolean) {
-        viewModelScope.launch {
-            preferences.setSoundMuted(muted)
-        }
+        setSoundEnabled(!muted)
     }
 
     fun updateNotificationSettings(enabled: Boolean, hour: Int, minute: Int) {
+        emitSound(AppSoundEffect.SWITCH_TOGGLE)
         viewModelScope.launch {
             preferences.setNotificationSettings(enabled, hour, minute)
             _statusBanner.value = "Preferencias de notificación guardadas"
@@ -1217,12 +1255,14 @@ class LoveViewModel(
         val normalized = UsernameHelper.normalize(raw)
         val validationError = UsernameHelper.validationError(normalized)
         if (validationError != null) {
+            emitSound(AppSoundEffect.ERROR)
             _usernameAvailability.value = UsernameAvailabilityState.Invalid(validationError)
             _usernameSaveError.value = validationError
             return
         }
         val currentNorm = userProfile.value?.effectiveNormalizedUsername().orEmpty()
         if (normalized == currentNorm) {
+            emitSound(AppSoundEffect.TAP)
             _usernameAvailability.value = UsernameAvailabilityState.SameAsCurrent(normalized)
             return
         }
@@ -1246,6 +1286,7 @@ class LoveViewModel(
                 }
                 _usernameAvailability.value = UsernameAvailabilityState.SameAsCurrent(savedUsername)
                 _usernameSaveError.value = null
+                emitSound(AppSoundEffect.HANDLE_SAVED)
                 _statusBanner.value = "Tu @usuario ahora es $savedHandle ✨"
             } else {
                 val err = result.exceptionOrNull()
@@ -1255,9 +1296,14 @@ class LoveViewModel(
                     err != null -> formatFirestoreErrorForUser(err, "No se pudo actualizar tu @usuario.")
                     else -> "No se pudo actualizar tu @usuario."
                 }
+                emitSound(AppSoundEffect.ERROR)
                 _usernameSaveError.value = msg
-                if (msg.contains("ocupado", ignoreCase = true)) {
+                if (msg.contains("ocupado", ignoreCase = true) ||
+                    msg.contains("pertenezca a otra cuenta", ignoreCase = true)
+                ) {
                     _usernameAvailability.value = UsernameAvailabilityState.Taken(normalized)
+                } else {
+                    _usernameAvailability.value = UsernameAvailabilityState.Error(msg)
                 }
             }
         }
@@ -1296,14 +1342,18 @@ class LoveViewModel(
             if (result.isSuccess) {
                 val found = result.getOrNull()
                 if (found == null) {
+                    emitSound(AppSoundEffect.ERROR)
                     _searchHandleError.value = "No encontramos a nadie con el usuario $displayQuery."
                 } else if (found.ownerUid == currentUserId) {
+                    emitSound(AppSoundEffect.ERROR)
                     _searchHandleError.value = "Ese es tu propio usuario (${found.handle}). Busca el de tu pareja."
                 } else {
+                    emitSound(AppSoundEffect.SUCCESS)
                     _searchHandleResult.value = found
                 }
             } else {
                 val err = result.exceptionOrNull()
+                emitSound(AppSoundEffect.ERROR)
                 _searchHandleError.value = if (err != null) {
                     formatFirestoreErrorForUser(err, "No pudimos buscar ese @usuario.")
                 } else {
@@ -1330,12 +1380,14 @@ class LoveViewModel(
                 relationshipMode = mode
             )
             if (res.isSuccess) {
+                emitSound(AppSoundEffect.MSG_SENT)
                 triggerHearts()
                 _searchHandleResult.value = null
                 _searchHandleError.value = null
                 _statusBanner.value = "Solicitud enviada a ${target.displayName} (${target.handle}) 💌"
             } else {
                 val err = res.exceptionOrNull()
+                emitSound(AppSoundEffect.ERROR)
                 _searchHandleError.value = if (err != null) {
                     formatFirestoreErrorForUser(err, "No se pudo enviar la solicitud.")
                 } else {
@@ -1356,13 +1408,16 @@ class LoveViewModel(
             )
             if (res.isSuccess) {
                 if (accept) {
+                    emitSound(AppSoundEffect.FRIEND_ACCEPT)
                     triggerHearts()
                     _statusBanner.value = "¡Vinculados con ${request.fromName}! Su sala compartida está lista 💞"
                 } else {
+                    emitSound(AppSoundEffect.FRIEND_REJECT)
                     _statusBanner.value = "Solicitud de ${request.fromHandle} rechazada."
                 }
             } else {
                 val err = res.exceptionOrNull()
+                emitSound(AppSoundEffect.ERROR)
                 _statusBanner.value = if (err != null) {
                     formatFirestoreErrorForUser(err, "No se pudo procesar la solicitud.")
                 } else {
@@ -1376,9 +1431,11 @@ class LoveViewModel(
         viewModelScope.launch {
             val res = repository.cancelOutgoingRequest(requestId)
             if (res.isSuccess) {
+                emitSound(AppSoundEffect.TAP)
                 _statusBanner.value = "Solicitud cancelada."
             } else {
                 val err = res.exceptionOrNull()
+                emitSound(AppSoundEffect.ERROR)
                 _statusBanner.value = if (err != null) {
                     formatFirestoreErrorForUser(err, "No se pudo cancelar la solicitud.")
                 } else {
@@ -1389,6 +1446,7 @@ class LoveViewModel(
     }
 
     fun updateRelationshipMode(mode: String) {
+        emitSound(AppSoundEffect.CHIP_SELECT)
         val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
             ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
             ?: return
@@ -1399,6 +1457,7 @@ class LoveViewModel(
                 _statusBanner.value = "Modalidad de pareja actualizada: $label"
             } else {
                 val err = res.exceptionOrNull()
+                emitSound(AppSoundEffect.ERROR)
                 _statusBanner.value = if (err != null) {
                     formatFirestoreErrorForUser(err, "No se pudo cambiar la modalidad")
                 } else {
@@ -1451,9 +1510,11 @@ class LoveViewModel(
                 coupleId = coupleId
             )
             _statusBanner.value = if (result.isSuccess) {
+                emitSound(AppSoundEffect.SUCCESS)
                 triggerHearts()
                 "Perfil de pareja actualizado ❤️"
             } else {
+                emitSound(AppSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
                 if (err != null) formatFirestoreErrorForUser(err, "Error al guardar perfil")
                 else "Error al guardar perfil"
@@ -1476,6 +1537,7 @@ class LoveViewModel(
     ) {
         viewModelScope.launch {
             if (auth.currentUser?.uid != currentUserId || _isSigningOut.value) {
+                emitSound(AppSoundEffect.ERROR)
                 _statusBanner.value = "Inicia sesión con Google para cuidar a tu mascota."
                 return@launch
             }
@@ -1486,6 +1548,7 @@ class LoveViewModel(
                 coupleId = initRes.getOrNull()?.coupleId?.takeIf { it.isNotBlank() }
             }
             if (coupleId == null) {
+                emitSound(AppSoundEffect.ERROR)
                 _statusBanner.value = "Conectando tu sala de pareja, intenta en un segundo."
                 return@launch
             }
@@ -1552,9 +1615,13 @@ class LoveViewModel(
                     triggerHearts()
                 }
                 if (!feedbackMessage.isNullOrBlank()) {
+                    emitSound(AppSoundEffect.SUCCESS)
                     _statusBanner.value = feedbackMessage
+                } else {
+                    emitSound(AppSoundEffect.TAP)
                 }
             } else {
+                emitSound(AppSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
                     formatFirestoreErrorForUser(err, "No se pudo actualizar la mascota")
@@ -1577,6 +1644,7 @@ class LoveViewModel(
             )
             if (res.isSuccess) {
                 val newlyPurchased = res.getOrNull() == true
+                emitSound(AppSoundEffect.SUCCESS)
                 triggerHearts()
                 _statusBanner.value = if (newlyPurchased) {
                     "¡Compraste y equipaste ${outfit.displayName} ${outfit.emoji}! 🛍️✨"
@@ -1584,6 +1652,7 @@ class LoveViewModel(
                     "¡Equipaste ${outfit.displayName} ${outfit.emoji}! 🐾"
                 }
             } else {
+                emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
                     formatFirestoreErrorForUser(err, "No se pudo equipar el accesorio")
@@ -1595,6 +1664,7 @@ class LoveViewModel(
     }
 
     fun setBondMode(mode: BondMode) {
+        emitSound(AppSoundEffect.CHIP_SELECT)
         viewModelScope.launch {
             preferences.setBondMode(mode)
             val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
@@ -1615,9 +1685,11 @@ class LoveViewModel(
             val encoded = BondModeHelper.encode(bondMode.value, tastesCsv)
             val result = repository.updateCoupleTastes(coupleId, encoded)
             _statusBanner.value = if (result.isSuccess) {
+                emitSound(AppSoundEffect.SUCCESS)
                 triggerHearts()
                 "¡Gustos guardados en la nube! ✨"
             } else {
+                emitSound(AppSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
                 if (err != null) formatFirestoreErrorForUser(err, "Error al guardar gustos")
                 else "Error al guardar gustos"
@@ -1632,9 +1704,11 @@ class LoveViewModel(
         viewModelScope.launch {
             val res = repository.saveRecipe(coupleId, members, title, ingredients, notes, emoji)
             if (res.isSuccess) {
+                emitSound(AppSoundEffect.SUCCESS)
                 triggerHearts()
                 _statusBanner.value = "Receta guardada en su diario 🍳"
             } else {
+                emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar la receta") else null
             }
@@ -1647,10 +1721,14 @@ class LoveViewModel(
         viewModelScope.launch {
             val res = repository.toggleRecipeStatus(coupleId, recipeId, currentStatus)
             if (res.isSuccess && currentStatus != "completed") {
+                emitSound(AppSoundEffect.SUCCESS)
                 repository.awardPetCoins(coupleId, 12L)
                 triggerHearts()
                 _statusBanner.value = "¡Receta cocinada juntos! +12 🪙"
+            } else if (res.isSuccess) {
+                emitSound(AppSoundEffect.SWITCH_TOGGLE)
             } else if (res.isFailure) {
+                emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo actualizar la receta") else null
             }
@@ -1662,7 +1740,10 @@ class LoveViewModel(
         if (coupleId.isBlank() || recipeId.isBlank()) return
         viewModelScope.launch {
             val res = repository.deleteRecipe(coupleId, recipeId)
-            if (res.isFailure) {
+            if (res.isSuccess) {
+                emitSound(AppSoundEffect.TAP)
+            } else if (res.isFailure) {
+                emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo eliminar la receta") else null
             }
@@ -1676,9 +1757,11 @@ class LoveViewModel(
         viewModelScope.launch {
             val res = repository.saveWishlistItem(coupleId, members, title, details, category, emoji)
             if (res.isSuccess) {
+                emitSound(AppSoundEffect.SUCCESS)
                 triggerHearts()
                 _statusBanner.value = "¡Deseo agregado a su lista compartida! 🌟"
             } else {
+                emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar el deseo") else null
             }
@@ -1691,10 +1774,14 @@ class LoveViewModel(
         viewModelScope.launch {
             val res = repository.toggleWishlistStatus(coupleId, itemId, currentStatus)
             if (res.isSuccess && currentStatus != "completed") {
+                emitSound(AppSoundEffect.SUCCESS)
                 repository.awardPetCoins(coupleId, 15L)
                 triggerHearts()
                 _statusBanner.value = "¡Deseo cumplido en pareja! +15 🪙"
+            } else if (res.isSuccess) {
+                emitSound(AppSoundEffect.SWITCH_TOGGLE)
             } else if (res.isFailure) {
+                emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo actualizar el deseo") else null
             }
@@ -1706,7 +1793,10 @@ class LoveViewModel(
         if (coupleId.isBlank() || itemId.isBlank()) return
         viewModelScope.launch {
             val res = repository.deleteWishlistItem(coupleId, itemId)
-            if (res.isFailure) {
+            if (res.isSuccess) {
+                emitSound(AppSoundEffect.TAP)
+            } else if (res.isFailure) {
+                emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo eliminar el deseo") else null
             }
@@ -1714,6 +1804,7 @@ class LoveViewModel(
     }
 
     fun discoverCouplePlaces(category: RomanticSpotCategory) {
+        emitSound(AppSoundEffect.CHIP_SELECT)
         mapsJob?.cancel()
         val selfStatus = coupleMembers.value.firstOrNull { it.userId == currentUserId }
         val cityLabel = selfStatus?.cityLabel?.takeIf { it.isNotBlank() }
@@ -1761,10 +1852,12 @@ class LoveViewModel(
                 eventTimestamp = System.currentTimeMillis()
             )
             if (wishRes.isSuccess || memRes.isSuccess) {
+                emitSound(AppSoundEffect.SUCCESS)
                 repository.awardPetCoins(coupleId, 8L)
                 triggerHearts()
                 _statusBanner.value = "¡Lugar guardado en sus Planes y Lista de Deseos! 📍💖 (+8 🪙)"
             } else {
+                emitSound(AppSoundEffect.ERROR)
                 val err = wishRes.exceptionOrNull() ?: memRes.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar el plan") else null
             }
@@ -1772,6 +1865,7 @@ class LoveViewModel(
     }
 
     fun updateMyMood(emoji: String, label: String, note: String?, timeSlot: String? = null) {
+        emitSound(AppSoundEffect.CHIP_SELECT)
         val coupleId = userProfile.value?.coupleId.orEmpty()
         if (coupleId.isBlank()) return
         val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
@@ -1807,6 +1901,7 @@ class LoveViewModel(
                 triggerHearts()
                 _statusBanner.value = "Ánimo del día guardado: $emoji $label (+6 🪙)"
             } else {
+                emitSound(AppSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
                     formatFirestoreErrorForUser(err, "No se pudo actualizar estado")
@@ -2031,7 +2126,10 @@ class LoveViewModel(
         val nextEmoji = if (currentEmoji == emoji) null else emoji
         viewModelScope.launch {
             val result = repository.reactToChatMessage(coupleId, msg.id, nextEmoji)
-            if (result.isFailure) {
+            if (result.isSuccess) {
+                emitSound(GameSoundEffect.CHIP_SELECT)
+            } else {
+                emitSound(GameSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo reaccionar al mensaje") else null
             }
@@ -2050,6 +2148,7 @@ class LoveViewModel(
         viewModelScope.launch {
             val result = repository.updateMyAvatar(coupleId, avatarBase64, resolvedPhotoUrl)
             if (result.isSuccess) {
+                emitSound(GameSoundEffect.SUCCESS)
                 triggerHearts()
                 _statusBanner.value = if (avatarBase64 != null) {
                     "Tu foto de perfil se actualizó 📸💖"
@@ -2057,6 +2156,7 @@ class LoveViewModel(
                     "Foto de perfil restaurada ✨"
                 }
             } else {
+                emitSound(GameSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo actualizar tu foto") else null
             }
@@ -2064,6 +2164,7 @@ class LoveViewModel(
     }
 
     fun setBgAnimationsEnabled(enabled: Boolean) {
+        emitSound(GameSoundEffect.SWITCH_TOGGLE)
         viewModelScope.launch {
             preferences.setBgAnimationsEnabled(enabled)
         }
@@ -2097,9 +2198,11 @@ class LoveViewModel(
                 mediaUrl = mediaUrl
             )
             if (result.isSuccess) {
+                emitSound(GameSoundEffect.SUCCESS)
                 triggerHearts()
                 _statusBanner.value = "¡Guardado en sus recuerdos compartidos! ✨"
             } else {
+                emitSound(GameSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar el recuerdo") else null
             }
@@ -2111,7 +2214,10 @@ class LoveViewModel(
         if (coupleId.isBlank() || memoryId.isBlank()) return
         viewModelScope.launch {
             val result = repository.deleteMemory(coupleId, memoryId)
-            if (result.isFailure) {
+            if (result.isSuccess) {
+                emitSound(GameSoundEffect.TAP)
+            } else {
+                emitSound(GameSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo eliminar el recuerdo") else null
             }
@@ -2140,10 +2246,12 @@ class LoveViewModel(
                 answerText = answerText
             )
             if (res.isSuccess) {
+                emitSound(GameSoundEffect.SUCCESS)
                 repository.awardPetCoins(coupleId, 12L)
                 triggerHearts()
                 _statusBanner.value = "¡Respuesta guardada! Se desbloquea cuando ambos respondan 🔒✨ (+12 🪙)"
             } else {
+                emitSound(GameSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar la respuesta") else null
             }
@@ -2173,10 +2281,12 @@ class LoveViewModel(
                 eventTimestamp = System.currentTimeMillis()
             )
             if (res.isSuccess) {
+                emitSound(GameSoundEffect.SUCCESS)
                 repository.awardPetCoins(coupleId, 15L)
                 triggerHearts()
                 _statusBanner.value = "¡Cita en Casa guardada en su historial! 🕯️🍿 (+15 🪙)"
             } else {
+                emitSound(GameSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar la cita") else null
             }
@@ -2208,6 +2318,7 @@ class LoveViewModel(
                 triggerHearts()
                 _statusBanner.value = "¡Susurro guardado en su Rincón de Voz! 🎙️💞 (+10 🪙)"
             } else {
+                emitSound(GameSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar el susurro") else null
             }
@@ -2232,10 +2343,12 @@ class LoveViewModel(
                 eventTimestamp = System.currentTimeMillis()
             )
             if (res.isSuccess) {
+                emitSound(GameSoundEffect.SUCCESS)
                 repository.awardPetCoins(coupleId, 10L)
                 triggerHearts()
                 _statusBanner.value = "¡Cápsula de apoyo sellada con amor! 💊💛 (+10 🪙)"
             } else {
+                emitSound(GameSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo sellar la cápsula") else null
             }
@@ -2250,6 +2363,7 @@ class LoveViewModel(
         viewModelScope.launch {
             val res = repository.markCapsuleOpened(coupleId, memory.id)
             if (res.isSuccess) {
+                emitSound(GameSoundEffect.CARD_OPEN)
                 triggerHearts()
                 _statusBanner.value = "💛 Abriste una cápsula de cariño para ti"
             }
@@ -2265,6 +2379,7 @@ class LoveViewModel(
                 (partner?.latitude != null && partner.longitude != null)
             if (!hasAnyCoords) return@launch
 
+            emitSound(GameSoundEffect.TAP)
             _weatherLoading.value = true
             try {
                 if (self?.latitude != null && self.longitude != null) {
@@ -2281,6 +2396,7 @@ class LoveViewModel(
                         partner.cityLabel ?: (partner.displayName.ifBlank { "Su ciudad" })
                     )
                 }
+                emitSound(GameSoundEffect.SUCCESS)
             } finally {
                 _weatherLoading.value = false
             }
@@ -2288,11 +2404,13 @@ class LoveViewModel(
     }
 
     fun searchCityWeather(cityQuery: String) {
+        emitSound(GameSoundEffect.TAP)
         viewModelScope.launch {
             _weatherLoading.value = true
             try {
                 val geo = RealWeatherService.geocodeCity(cityQuery)
                 if (geo == null) {
+                    emitSound(GameSoundEffect.ERROR)
                     _statusBanner.value = "No encontramos la ciudad \"$cityQuery\". Intenta con otra."
                     return@launch
                 }
@@ -2312,6 +2430,7 @@ class LoveViewModel(
         val candidates = CoupleContentRepository.allMessages.filter { it.id != _featuredMessage.value.id }
         if (candidates.isNotEmpty()) {
             _featuredMessage.value = candidates.random()
+            emitSound(GameSoundEffect.FLIP)
             triggerHearts()
         }
     }
@@ -2320,6 +2439,7 @@ class LoveViewModel(
         val candidates = CoupleContentRepository.allQuestions.filter { it.id != _currentQuestion.value.id }
         if (candidates.isNotEmpty()) {
             _currentQuestion.value = candidates.random()
+            emitSound(GameSoundEffect.FLIP)
         }
     }
 
@@ -2336,6 +2456,7 @@ class LoveViewModel(
     fun askCupidoAi(mode: CupidoAiMode, userContext: String) {
         aiJob?.cancel()
         aiJob = viewModelScope.launch {
+            emitSound(GameSoundEffect.AI_START)
             _aiState.value = AiUiState.Loading
             try {
                 val prof = userProfile.value
@@ -2374,17 +2495,21 @@ class LoveViewModel(
                     }
                 }
                 if (finalBuffer.isNotBlank()) {
+                    emitSound(GameSoundEffect.AI_READY)
                     _aiState.value = AiUiState.Success(finalBuffer)
                 } else {
+                    emitSound(GameSoundEffect.ERROR)
                     _aiState.value = AiUiState.Error("Varka no devolvió texto. Intenta nuevamente ✨")
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Varka AI timed out", e)
+                emitSound(GameSoundEffect.ERROR)
                 _aiState.value = AiUiState.Error("Varka tardó un poquito más de lo normal. Intenta de nuevo ✨")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Varka AI error", e)
+                emitSound(GameSoundEffect.ERROR)
                 _aiState.value = AiUiState.Error(cupidoAiService.sanitizeAiErrorSpanish(e))
             }
         }
@@ -2482,7 +2607,7 @@ class LoveViewModel(
             ?: userProfile.value?.partnerUid?.takeIf { it.isNotBlank() }
 
         if (partnerUid.isNullOrBlank() || partnerUid == currentUserId) {
-            _statusBanner.value = "Primero vincula a tu pareja o amigo para hacer llamadas en CoreLink."
+            _statusBanner.value = "Primero vincula a tu pareja o amigo para hacer llamadas en Amor Diario."
             return
         }
         if (activeCallId != null) {
@@ -3019,9 +3144,10 @@ class LoveViewModel(
                     _selectedFriendConnectionId.value = created.id
                 }
                 recordGentleConnectionDay()
-                emitSound(GameSoundEffect.SUCCESS)
+                emitSound(AppSoundEffect.FRIEND_ACCEPT)
                 _statusBanner.value = "¡${created?.friendName ?: "Amistad"} agregada al Espacio Amigos! 🤝"
             } else {
+                emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
                     formatFirestoreErrorForUser(err, "No se pudo agregar a esa amistad.")
@@ -3033,6 +3159,7 @@ class LoveViewModel(
     }
 
     fun selectFriendConnection(connection: FriendConnectionDoc) {
+        emitSound(AppSoundEffect.CHIP_SELECT)
         _selectedFriendConnectionId.value = connection.id
     }
 
@@ -3053,11 +3180,12 @@ class LoveViewModel(
             )
             if (res.isSuccess) {
                 recordGentleConnectionDay()
-                emitSound(GameSoundEffect.MSG_SENT)
+                emitSound(AppSoundEffect.MSG_SENT)
                 if (noteType != "note") {
                     _statusBanner.value = "$emoji Enviado a ${connection.friendName}"
                 }
             } else {
+                emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
                     formatFirestoreErrorForUser(err, "No se pudo enviar la nota.")
@@ -3072,11 +3200,13 @@ class LoveViewModel(
         viewModelScope.launch {
             val res = repository.removeFriendConnection(connectionId)
             if (res.isSuccess) {
+                emitSound(AppSoundEffect.FRIEND_REJECT)
                 if (_selectedFriendConnectionId.value == connectionId) {
                     _selectedFriendConnectionId.value = null
                 }
                 _statusBanner.value = "Amistad quitada de tu lista."
             } else {
+                emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
                     formatFirestoreErrorForUser(err, "No se pudo quitar la amistad.")
@@ -3087,10 +3217,43 @@ class LoveViewModel(
         }
     }
 
+    fun setAutoSleepEnabled(enabled: Boolean) {
+        emitSound(AppSoundEffect.SWITCH_TOGGLE)
+        viewModelScope.launch {
+            preferences.setAutoSleepEnabled(enabled)
+            AutoSleepMonitor.syncSchedule(appContext, enabled)
+            _statusBanner.value = if (enabled) {
+                "Auto-registro de sueño nocturno activado 🌙"
+            } else {
+                "Auto-registro de sueño pausado"
+            }
+        }
+    }
+
+    fun setAutoSleepWindow(startMinutes: Int, endMinutes: Int) {
+        emitSound(AppSoundEffect.TAP)
+        viewModelScope.launch {
+            preferences.setAutoSleepWindow(startMinutes, endMinutes)
+            val normStart = ((startMinutes % 1440) + 1440) % 1440
+            val normEnd = ((endMinutes % 1440) + 1440) % 1440
+            _statusBanner.value = "Ventana de descanso: ${SleepHelper.formatClockMinutes(normStart)} → ${SleepHelper.formatClockMinutes(normEnd)}"
+        }
+    }
+
+    fun syncPendingAutoSleepIfPossible() {
+        if (auth.currentUser?.uid != currentUserId || _isSigningOut.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                repository.syncPendingAutoSleep(preferences)
+            }
+        }
+    }
+
     fun saveSleepRecord(bedMinutes: Int, wakeMinutes: Int, note: String?) {
         val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
             ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
             ?: run {
+                emitSound(AppSoundEffect.ERROR)
                 _statusBanner.value = "Tu sala aún se está conectando; intenta en un segundo."
                 return
             }
@@ -3110,8 +3273,9 @@ class LoveViewModel(
             )
             if (res.isSuccess) {
                 val saved = res.getOrNull()
+                preferences.markManualSleepDayKey(saved?.dayKey ?: dayKey)
                 recordGentleConnectionDay()
-                emitSound(GameSoundEffect.SUCCESS)
+                emitSound(AppSoundEffect.SLEEP_LOG)
                 val durationLabel = saved?.let { SleepHelper.formatDuration(it.durationMinutes) }.orEmpty()
                 val quality = saved?.let { SleepQualityLevel.fromKey(it.qualityKey) }
                 _statusBanner.value = if (quality != null) {
@@ -3120,6 +3284,7 @@ class LoveViewModel(
                     "Descanso registrado 🌙"
                 }
             } else {
+                emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
                     formatFirestoreErrorForUser(err, "No se pudo guardar tu registro de sueño.")
@@ -3137,8 +3302,10 @@ class LoveViewModel(
         viewModelScope.launch {
             val res = repository.deleteSleepRecord(coupleId, logId)
             if (res.isSuccess) {
+                emitSound(AppSoundEffect.TAP)
                 _statusBanner.value = "Registro de sueño eliminado."
             } else {
+                emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
                     formatFirestoreErrorForUser(err, "No se pudo eliminar el registro.")

@@ -116,7 +116,12 @@ import com.example.amordiario.ui.components.isLiquidGlassTheme
 import com.example.amordiario.ui.components.isPipBoyTerminalTheme
 import com.example.amordiario.ui.components.liquidGlassChrome
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
+import com.example.amordiario.ui.components.rememberPlaySound
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.ui.theme.AmorReadableBodyFont
 import com.example.amordiario.util.AmorHaptics
+import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.ImageAndDrawingCodec
 import com.example.amordiario.util.NetworkStatusMonitor
 import com.example.amordiario.util.VoiceNotePlayer
@@ -166,6 +171,7 @@ fun CoupleChatScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val playSound = rememberPlaySound()
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var messageInput by remember { mutableStateOf("") }
@@ -300,7 +306,7 @@ fun CoupleChatScreen(
         (partnerStatus?.lastActiveAtMillis ?: 0L) > 0L ->
             "Últ. vez ${formatLastSeen(partnerStatus!!.lastActiveAtMillis!!)}"
         partnerStatus != null -> "${partnerStatus.moodEmoji} ${partnerStatus.moodLabel}"
-        bondMode == BondMode.FRIENDS -> "Sala privada CoreLink 🤝"
+        bondMode == BondMode.FRIENDS -> "Sala privada Amor Diario 🤝"
         else -> "Sala privada de pareja 💬"
     }
 
@@ -399,6 +405,7 @@ fun CoupleChatScreen(
                             Text(
                                 text = partnerName,
                                 style = MaterialTheme.typography.titleMedium,
+                                fontFamily = AmorDisplayLetterFont,
                                 fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -406,6 +413,7 @@ fun CoupleChatScreen(
                             Text(
                                 text = presenceText,
                                 style = MaterialTheme.typography.bodySmall,
+                                fontFamily = AmorMetaSnasmFont,
                                 fontWeight = if (isPartnerTyping) FontWeight.Bold else FontWeight.Medium,
                                 color = presenceColor,
                                 maxLines = 1,
@@ -419,7 +427,10 @@ fun CoupleChatScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         FilledTonalIconButton(
-                            onClick = onOpenVideoCall,
+                            onClick = {
+                                playSound(AppSoundEffect.CARD_OPEN)
+                                onOpenVideoCall()
+                            },
                             modifier = Modifier
                                 .size(40.dp)
                                 .testTag("chat_call_button")
@@ -429,7 +440,10 @@ fun CoupleChatScreen(
 
                         Box {
                             FilledTonalIconButton(
-                                onClick = { showHeaderMenu = true },
+                                onClick = {
+                                    playSound(AppSoundEffect.CARD_OPEN)
+                                    showHeaderMenu = true
+                                },
                                 modifier = Modifier
                                     .size(40.dp)
                                     .testTag("chat_more_menu_button")
@@ -444,6 +458,7 @@ fun CoupleChatScreen(
                                     text = { Text("Videollamada de pareja") },
                                     leadingIcon = { Icon(Icons.Default.Videocam, contentDescription = null) },
                                     onClick = {
+                                        playSound(AppSoundEffect.CARD_OPEN)
                                         showHeaderMenu = false
                                         onOpenVideoCall()
                                     }
@@ -452,6 +467,7 @@ fun CoupleChatScreen(
                                     text = { Text("Enviar Carta romántica") },
                                     leadingIcon = { Icon(Icons.Default.MailOutline, contentDescription = null) },
                                     onClick = {
+                                        playSound(AppSoundEffect.CARD_OPEN)
                                         showHeaderMenu = false
                                         showLetterPicker = true
                                     }
@@ -460,6 +476,7 @@ fun CoupleChatScreen(
                                     text = { Text("Preguntar a Varka") },
                                     leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
                                     onClick = {
+                                        playSound(AppSoundEffect.AI_START)
                                         showHeaderMenu = false
                                         onOpenCupidoAi()
                                     }
@@ -470,6 +487,7 @@ fun CoupleChatScreen(
                                     },
                                     leadingIcon = { Icon(Icons.Default.AccountCircle, contentDescription = null) },
                                     onClick = {
+                                        playSound(AppSoundEffect.SWITCH_TOGGLE)
                                         showBubbleAvatars = !showBubbleAvatars
                                         showHeaderMenu = false
                                     }
@@ -538,6 +556,7 @@ fun CoupleChatScreen(
                                 Text(
                                     text = "Su chat privado está listo",
                                     style = MaterialTheme.typography.titleMedium,
+                                    fontFamily = AmorDisplayLetterFont,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
@@ -573,6 +592,7 @@ fun CoupleChatScreen(
                                 Text(
                                     text = formatChatDateHeader(currentDate),
                                     style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = AmorMetaSnasmFont,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
@@ -605,21 +625,28 @@ fun CoupleChatScreen(
                         partnerPhotoUrl = partnerStatus?.photoUrl,
                         showReactionPicker = activeReactionPickerMsgId == msgKey,
                         onToggleReactionPicker = {
+                            playSound(AppSoundEffect.CARD_OPEN)
                             activeReactionPickerMsgId = if (activeReactionPickerMsgId == msgKey) null else msgKey
                         },
                         onSelectReaction = { emoji ->
+                            playSound(AppSoundEffect.CHIP_SELECT)
                             activeReactionPickerMsgId = null
                             onReactMessage(msg, emoji)
                         },
                         onReplyClick = {
+                            playSound(AppSoundEffect.TAP)
                             activeReactionPickerMsgId = null
                             replyingToMessage = msg
                         },
-                        onToggleHeart = { onToggleHeart(msg) },
+                        onToggleHeart = {
+                            playSound(AppSoundEffect.HEARTBEAT)
+                            onToggleHeart(msg)
+                        },
                         onReturnHug = {
                             sendWithReply("🫂 ¡Te devuelvo ese abrazo gigante con todo mi amor!", "🫂", "hug")
                         },
                         onPlayVoice = {
+                            playSound(AppSoundEffect.TAP)
                             val b64 = msg.audioBase64
                             if (!b64.isNullOrBlank()) {
                                 if (playingMessageId == msg.id) {
@@ -634,6 +661,7 @@ fun CoupleChatScreen(
                             }
                         },
                         onSaveToJar = {
+                            playSound(AppSoundEffect.SUCCESS)
                             val cleaned = msg.messageText
                                 .removePrefix("[CARTA_ROMANTICA]:")
                                 .removePrefix("[DUELO_PREGUNTAS]:")
@@ -641,15 +669,23 @@ fun CoupleChatScreen(
                             onSaveLetterToJar("Carta de ${msg.senderName}", cleaned)
                         },
                         onSaveNoteItToGallery = {
+                            playSound(AppSoundEffect.SUCCESS)
                             msg.imageBase64?.let { b64 ->
                                 onSaveNoteItToGallery("NoteIt de ${msg.senderName}", b64)
                             }
                         },
                         onPinWidget = {
+                            playSound(AppSoundEffect.SUCCESS)
                             msg.imageBase64?.let { b64 -> onPinNoteItWidget(b64) }
                         },
-                        onJoinVideoCall = { onStartCall(false) },
-                        onJoinVoiceCall = { onStartCall(true) }
+                        onJoinVideoCall = {
+                            playSound(AppSoundEffect.CARD_OPEN)
+                            onStartCall(false)
+                        },
+                        onJoinVoiceCall = {
+                            playSound(AppSoundEffect.CARD_OPEN)
+                            onStartCall(true)
+                        }
                     )
                 }
             }
@@ -664,6 +700,7 @@ fun CoupleChatScreen(
                 ) {
                     Surface(
                         onClick = {
+                            playSound(AppSoundEffect.NAV_TAB)
                             AmorHaptics.performSoftTap(context)
                             coroutineScope.launch {
                                 unreadWhileScrolledUp = 0
@@ -702,6 +739,7 @@ fun CoupleChatScreen(
                                     Text(
                                         text = if (unreadWhileScrolledUp > 99) "99+" else unreadWhileScrolledUp.toString(),
                                         style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = AmorMetaSnasmFont,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimary,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
@@ -711,6 +749,7 @@ fun CoupleChatScreen(
                                 Text(
                                     text = "Ir al final",
                                     style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = AmorMetaSnasmFont,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
@@ -793,7 +832,10 @@ fun CoupleChatScreen(
                                 )
                             }
                             IconButton(
-                                onClick = { replyingToMessage = null },
+                                onClick = {
+                                    playSound(AppSoundEffect.TAP)
+                                    replyingToMessage = null
+                                },
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(Icons.Default.Close, contentDescription = "Cancelar respuesta", modifier = Modifier.size(16.dp))
@@ -821,7 +863,10 @@ fun CoupleChatScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     IconButton(
-                        onClick = { showStickersDrawer = !showStickersDrawer },
+                        onClick = {
+                            playSound(AppSoundEffect.CARD_OPEN)
+                            showStickersDrawer = !showStickersDrawer
+                        },
                         enabled = !isRecording,
                         modifier = Modifier
                             .size(44.dp)
@@ -835,7 +880,10 @@ fun CoupleChatScreen(
                     }
 
                     IconButton(
-                        onClick = onOpenNoteItStudio,
+                        onClick = {
+                            playSound(AppSoundEffect.CARD_OPEN)
+                            onOpenNoteItStudio()
+                        },
                         enabled = !isRecording,
                         modifier = Modifier
                             .size(44.dp)
@@ -909,10 +957,14 @@ fun CoupleChatScreen(
                                     if (hasMic) {
                                         voiceError = null
                                         isRecording = voiceRecorder.startRecording()
-                                        if (!isRecording) {
+                                        if (isRecording) {
+                                            playSound(AppSoundEffect.WHISPER)
+                                        } else {
+                                            playSound(AppSoundEffect.ERROR)
                                             voiceError = "No se pudo abrir el micrófono en este dispositivo."
                                         }
                                     } else {
+                                        playSound(AppSoundEffect.TAP)
                                         micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                     }
                                 }
@@ -956,8 +1008,17 @@ fun CoupleChatScreen(
 
     if (showLetterPicker) {
         AlertDialog(
-            onDismissRequest = { showLetterPicker = false },
-            title = { Text("Enviar Carta al Chat 💌", fontWeight = FontWeight.Bold) },
+            onDismissRequest = {
+                playSound(AppSoundEffect.TAP)
+                showLetterPicker = false
+            },
+            title = {
+                Text(
+                    "Enviar Carta al Chat 💌",
+                    fontFamily = AmorDisplayLetterFont,
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 LazyColumn(
                     modifier = Modifier.height(340.dp),
@@ -972,6 +1033,7 @@ fun CoupleChatScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
+                                    playSound(AppSoundEffect.MSG_SENT)
                                     sendWithReply(
                                         text = "[CARTA_ROMANTICA]: ${msg.emoji} ${msg.title}\n\n$body",
                                         stickerEmoji = msg.emoji,
@@ -984,11 +1046,13 @@ fun CoupleChatScreen(
                                 Text(
                                     text = "${msg.emoji} ${msg.title}",
                                     style = MaterialTheme.typography.titleSmall,
+                                    fontFamily = AmorDisplayLetterFont,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = body,
                                     style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = AmorReadableBodyFont,
                                     maxLines = 2
                                 )
                             }
@@ -997,7 +1061,12 @@ fun CoupleChatScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showLetterPicker = false }) { Text("Cerrar") }
+                TextButton(onClick = {
+                    playSound(AppSoundEffect.TAP)
+                    showLetterPicker = false
+                }) {
+                    Text("Cerrar", fontFamily = AmorMetaSnasmFont)
+                }
             }
         )
     }
@@ -1258,6 +1327,7 @@ private fun ChatMessageBubble(
                     Text(
                         text = msg.senderName,
                         style = MaterialTheme.typography.labelSmall,
+                        fontFamily = AmorMetaSnasmFont,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -1330,7 +1400,11 @@ private fun ChatMessageBubble(
                                         .fillMaxWidth()
                                         .heightIn(min = 48.dp)
                                 ) {
-                                    Text("Devolver abrazo 🫂", fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "Devolver abrazo 🫂",
+                                        fontFamily = AmorMetaSnasmFont,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
                             }
                         }
@@ -1341,6 +1415,7 @@ private fun ChatMessageBubble(
                         Text(
                             text = "🎨 NoteIt para ti",
                             style = MaterialTheme.typography.labelMedium,
+                            fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -1358,7 +1433,8 @@ private fun ChatMessageBubble(
                         if (msg.messageText.isNotBlank()) {
                             Text(
                                 text = msg.messageText,
-                                style = MaterialTheme.typography.bodySmall
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = AmorReadableBodyFont
                             )
                         }
                         Row(
@@ -1372,7 +1448,7 @@ private fun ChatMessageBubble(
                             ) {
                                 Icon(Icons.Default.Widgets, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Al Widget", style = MaterialTheme.typography.labelSmall)
+                                Text("Al Widget", style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont)
                             }
                             OutlinedButton(
                                 onClick = onSaveNoteItToGallery,
@@ -1381,12 +1457,12 @@ private fun ChatMessageBubble(
                             ) {
                                 Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Guardar", style = MaterialTheme.typography.labelSmall)
+                                Text("Guardar", style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont)
                             }
                         }
                     } else if (isVideoCall) {
                         Text(
-                            text = "📹 Videollamada en CoreLink",
+                            text = "📹 Videollamada en Amor Diario",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.tertiary
@@ -1408,7 +1484,7 @@ private fun ChatMessageBubble(
                         }
                     } else if (isVoiceCall) {
                         Text(
-                            text = "📞 Llamada de Voz en CoreLink",
+                            text = "📞 Llamada de Voz en Amor Diario",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.tertiary
@@ -1495,7 +1571,8 @@ private fun ChatMessageBubble(
                         }
                         Text(
                             text = displayBody,
-                            style = MaterialTheme.typography.bodyMedium
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = if (isSpecialLetter) AmorDisplayLetterFont else AmorReadableBodyFont
                         )
                     }
 
@@ -1511,6 +1588,7 @@ private fun ChatMessageBubble(
                             Text(
                                 text = timeText,
                                 style = MaterialTheme.typography.labelSmall,
+                                fontFamily = AmorMetaSnasmFont,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (isMine) {
@@ -1525,6 +1603,7 @@ private fun ChatMessageBubble(
                                     Text(
                                         text = "Visto",
                                         style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = AmorMetaSnasmFont,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
                                     )

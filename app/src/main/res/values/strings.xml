@@ -1,16 +1,123 @@
 <resources>
-    <string name="app_name">CoreLink</string>
+    <string name="app_name">Amor Diario</string>
     <string name="widget_description">Muestra dibujos NoteIt, fotos, días conectados, mascota, ánimo y clima real.</string>
-    <string name="widget_noteit_title">CoreLink · NoteIt Foto</string>
+    <string name="widget_noteit_title">Amor Diario · NoteIt Foto</string>
     <string name="widget_noteit_description">Marco cuadrado para ver el último dibujo o foto con filtros compartidos.</string>
-    <string name="widget_pet_mood_title">CoreLink · Mascota y Ánimo</string>
+    <string name="widget_pet_mood_title">Amor Diario · Mascota y Ánimo</string>
     <string name="widget_pet_mood_description">Muestra su mascota compartida, estados de ánimo del día, clima real y reencuentro.</string>
-    <string name="widget_days_together_title">CoreLink · Días Conectados</string>
+    <string name="widget_days_together_title">Amor Diario · Días Conectados</string>
     <string name="widget_days_together_description">Contador estético con los días exactos, fecha de inicio y cuenta regresiva.</string>
-    <string name="widget_glance_couple_days_title">CoreLink · Vínculo y Días (Glance)</string>
+    <string name="widget_glance_couple_days_title">Amor Diario · Vínculo y Días (Glance)</string>
     <string name="widget_glance_couple_days_description">Widget adaptable al tema con días compartidos, avatar/iniciales, ánimo y última vez en línea.</string>
-    <string name="widget_glance_distance_msg_title">CoreLink · Distancia y Mensaje</string>
+    <string name="widget_glance_distance_msg_title">Amor Diario · Distancia y Mensaje</string>
     <string name="widget_glance_distance_msg_description">Muestra la distancia en vivo, hora de actualización y vista previa del último mensaje directo al chat.</string>
-    <string name="widget_glance_heartbeat_title">CoreLink · Latido Rápido</string>
+    <string name="widget_glance_heartbeat_title">Amor Diario · Latido Rápido</string>
     <string name="widget_glance_heartbeat_description">Botón directo en la pantalla de inicio para enviar un latido o abrazo instantáneo.</string>
+
+    <!-- Onboarding Tutorial -->
+    <string name="onboarding_skip">Omitir</string>
+    <string name="onboarding_skip_pipboy">[ OMITIR ]</string>
+    <string name="onboarding_prev">Anterior</string>
+    <string name="onboarding_next">Siguiente</string>
+    <string name="onboarding_next_pipboy">SIGUIENTE</string>
+    <string name="onboarding_finish">Empezar</string>
+    <string name="onboarding_finish_pipboy">INICIAR_SISTEMA</string>
+    <string name="onboarding_step1_badge">Paso 1 · Espacio compartido</string>
+    <string name="onboarding_step1_title">Tu espacio de pareja o vínculo</string>
+    <string name="onboarding_step1_desc">Envía notas, comparte tu estado de ánimo, conversa en el chat privado y guarda fechas especiales juntos.</string>
+    <string name="onboarding_step1_tip">Incluye abrazos rápidos, carta diaria y dibujos NoteIt</string>
+    <string name="onboarding_step2_badge">Paso 2 · Mascota interactiva</string>
+    <string name="onboarding_step2_title">Cuida a su mascota juntos</string>
+    <string name="onboarding_step2_desc">Alimenta, acaricia y personaliza a su mascota en la pestaña Pareja. Toca sobre ella para ver reacciones y sonidos.</string>
+    <string name="onboarding_step2_tip">Desbloquea atuendos y sube su nivel día con día</string>
+    <string name="onboarding_step3_badge">Paso 3 · Voz y video</string>
+    <string name="onboarding_step3_title">Llamadas y videollamadas</string>
+    <string name="onboarding_step3_desc">Inicia una llamada de voz o video directo desde Inicio o Chat para verse y escucharse en tiempo real.</string>
+    <string name="onboarding_step3_tip">Control de altavoz, silencio y cámara en pantalla</string>
+    <string name="onboarding_step4_badge">Paso 4 · Bienestar y descanso</string>
+    <string name="onboarding_step4_title">Registra tus horas de sueño</string>
+    <string name="onboarding_step4_desc">Anota a qué hora te dormiste y despertaste. Calculamos automáticamente tus horas para cuidar su descanso.</string>
+    <string name="onboarding_step4_tip">Visualiza tu resumen diario y el de tu vínculo</string>
+    <string name="onboarding_step5_badge">Paso 5 · Amigos y @usuario</string>
+    <string name="onboarding_step5_title">Espacio Amigos y tu @usuario</string>
+    <string name="onboarding_step5_desc">Comparte saludos rápidos en tu rincón de Amigos, cambia tu @usuario único en Ajustes y elige tu tema favorito.</string>
+    <string name="onboarding_step5_tip">También cuentas con Varka AI cuando necesites ideas</string>
+
+    <!-- Home Quick Guide -->
+    <string name="home_quick_guide_title">Guía rápida de Amor Diario ✨</string>
+    <string name="home_quick_guide_close_desc">Cerrar guía rápida</string>
+    <string name="home_quick_guide_body">• Toca la tarjeta Mascota (en Pareja) para cuidarla y ver gestos.\n• Usa el botón flotante Varka abajo a la derecha para pedir ideas o notas.</string>
+    <string name="home_quick_guide_pet_btn">Ir a Mascota</string>
+    <string name="home_quick_guide_ok_btn">Entendido</string>
+
+    <!-- Settings Identity & Tutorial -->
+    <string name="settings_replay_tutorial">Ver tutorial de bienvenida</string>
+    <string name="settings_identity_title">Tu @usuario único</string>
+    <string name="settings_identity_syncing">\@Sincronizando…</string>
+    <string name="settings_identity_unavailable">No disponible</string>
+    <string name="settings_identity_load_error">No se pudo cargar tu @usuario. Toca reintentar.</string>
+    <string name="settings_identity_retry_desc">Reintentar cargar usuario</string>
+    <string name="settings_identity_copy_desc">Copiar usuario</string>
+    <string name="settings_username_change_title">Cambiar @usuario</string>
+    <string name="settings_username_rules_hint">Minúsculas, números, punto (.) y guion bajo (_) de 3 a 20 caracteres.</string>
+    <string name="settings_username_input_label">Nuevo usuario</string>
+    <string name="settings_username_input_placeholder">ejemplo.26</string>
+    <string name="settings_username_preview_empty">Vista previa: \@</string>
+    <string name="settings_username_preview_fmt">Vista previa: \@%1$s</string>
+    <string name="settings_username_checking_fmt">Comprobando \@%1$s…</string>
+    <string name="settings_username_available_fmt">\@%1$s está disponible</string>
+    <string name="settings_username_same_as_current">Este ya es tu @usuario actual.</string>
+    <string name="settings_username_taken_fmt">\@%1$s ya está ocupado.</string>
+    <string name="settings_username_retry_check">Reintentar comprobación</string>
+    <string name="settings_username_saving">Guardando…</string>
+    <string name="settings_username_save_btn">Guardar @usuario</string>
+
+    <!-- Friend Requests & Invite Dialog -->
+    <string name="connect_dialog_title">Conectar Vínculo ✨</string>
+    <string name="connect_dialog_your_id_label">Tu ID de Usuario Único</string>
+    <string name="connect_dialog_share_hint">Compártelo para recibir una solicitud</string>
+    <string name="connect_dialog_copy_id_desc">Copiar mi ID</string>
+    <string name="connect_dialog_share_link_desc">Compartir enlace de invitación</string>
+    <string name="connect_dialog_share_chooser_title">Invitar a Amor Diario</string>
+    <string name="connect_dialog_share_unavailable">No hay una app disponible para compartir ahora.</string>
+
+    <!-- Friends Space -->
+    <string name="friends_space_title">Espacio Amigos 🤝</string>
+    <string name="friends_space_subtitle">Notas ligeras, saludos y reacciones separadas de tu espacio en pareja</string>
+    <string name="friends_space_back_desc">Volver al inicio</string>
+    <string name="friends_space_add_desc">Agregar amistad</string>
+    <string name="friends_space_offline_banner">Modo sin conexión: mostrando amistades guardadas en caché.</string>
+    <string name="friends_space_empty_title">Aún no tienes amistades aquí</string>
+    <string name="friends_space_empty_desc">Agrega un amigo por su @ID de Amor Diario o crea un contacto rápido para mandar saludos y buena vibra.</string>
+    <string name="friends_space_empty_add_btn">Agregar primera amistad</string>
+
+    <!-- Varka AI Dialog -->
+    <string name="varka_dialog_title">Varka · Amor Diario AI</string>
+    <string name="varka_dialog_subtitle_friends">Copiloto inteligente para mejores amigos</string>
+    <string name="varka_dialog_subtitle_couple">Asistente emocional e ideas en pareja</string>
+    <string name="varka_dialog_close_desc">Cerrar Varka</string>
+    <string name="varka_dialog_loading">Escribiendo algo especial para ustedes…</string>
+    <string name="varka_dialog_cancel">Cancelar</string>
+    <string name="varka_dialog_retry">Reintentar</string>
+    <string name="varka_dialog_close">Cerrar</string>
+    <string name="varka_dialog_generate">Generar con Varka</string>
+    <string name="varka_dialog_generating">Inspirando a Varka…</string>
+
+    <!-- Language Selector & Navigation -->
+    <string name="settings_language_title">Idioma de la app 🌐</string>
+    <string name="settings_language_subtitle">Elige entre ES, EN, JA, KO o HI sin perder tipografía legible</string>
+    <string name="nav_home">Inicio</string>
+    <string name="nav_map">Mapa</string>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_games">Juegos</string>
+    <string name="nav_couple">Pareja</string>
+    <string name="nav_friends">Amigos</string>
+    <string name="nav_settings">Ajustes</string>
+    <string name="auth_google_signin">Iniciar sesión con Google</string>
+    <string name="auth_connecting">Conectando...</string>
+    <string name="auth_checking_session">Comprobando sesión...</string>
+    <string name="auth_mode_badge">Espacio privado</string>
+    <string name="auth_tagline">Tu espacio privado para conectar en tiempo real.</string>
+    <string name="auth_privacy">Privacidad</string>
+    <string name="auth_terms">Términos</string>
 </resources>

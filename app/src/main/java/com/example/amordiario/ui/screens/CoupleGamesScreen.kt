@@ -87,6 +87,8 @@ import com.example.amordiario.ui.components.amorSubcardShape
 import com.example.amordiario.ui.components.FitnessActivitiesSection
 import com.example.amordiario.ui.components.KaraokeSection
 import com.example.amordiario.ui.components.isLiquidGlassTheme
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import com.example.amordiario.util.GameSoundEffect
 import com.example.amordiario.util.GameSoundManager
 import kotlin.random.Random
@@ -148,6 +150,7 @@ fun CoupleGamesScreen(
                             Text(
                                 text = if (bondMode == BondMode.FRIENDS) "Actividades Compartidas 🎉" else "Actividades en Pareja 🎉",
                                 style = MaterialTheme.typography.headlineMedium,
+                                fontFamily = AmorDisplayLetterFont,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
                             )
@@ -158,7 +161,10 @@ fun CoupleGamesScreen(
                             )
                         }
                         FilledTonalIconButton(
-                            onClick = onToggleSoundMuted,
+                            onClick = {
+                                if (!soundMuted) soundManager.play(GameSoundEffect.SWITCH_TOGGLE)
+                                onToggleSoundMuted()
+                            },
                             modifier = Modifier.testTag("games_sound_toggle_button")
                         ) {
                             Icon(
@@ -174,13 +180,13 @@ fun CoupleGamesScreen(
                             SegmentedButton(
                                 selected = activityHubTab == idx,
                                 onClick = {
-                                    soundManager.play(GameSoundEffect.TAP)
+                                    soundManager.play(GameSoundEffect.NAV_TAB)
                                     activityHubTab = idx
                                 },
                                 shape = SegmentedButtonDefaults.itemShape(index = idx, count = hubTabs.size),
                                 modifier = Modifier.testTag("activities_tab_$idx")
                             ) {
-                                Text(label, style = MaterialTheme.typography.labelLarge)
+                                Text(label, style = MaterialTheme.typography.labelLarge, fontFamily = AmorMetaSnasmFont)
                             }
                         }
                     }
@@ -199,10 +205,10 @@ fun CoupleGamesScreen(
                             FilterChip(
                                 selected = selectedGame == tab,
                                 onClick = {
-                                    soundManager.play(GameSoundEffect.TAP)
+                                    soundManager.play(GameSoundEffect.CHIP_SELECT)
                                     selectedGame = tab
                                 },
-                                label = { Text("${tab.emoji} ${tab.title}") },
+                                label = { Text("${tab.emoji} ${tab.title}", fontFamily = AmorMetaSnasmFont) },
                                 modifier = Modifier.testTag("game_tab_${tab.name.lowercase()}")
                             )
                         }
@@ -320,7 +326,12 @@ private fun AnimatedCoupleQuizGame(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text("Afinidad de la Pareja 💘", fontWeight = FontWeight.Bold)
-                    Text("$affinityScore%", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "$affinityScore%",
+                        fontFamily = AmorMetaSnasmFont,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
                 LinearProgressIndicator(
                     progress = { affinityScore / 100f },
@@ -372,12 +383,14 @@ private fun AnimatedCoupleQuizGame(
                             Text(
                                 text = "Categoría: ${q.category} · Toca para girar 🎴",
                                 style = MaterialTheme.typography.labelMedium,
+                                fontFamily = AmorMetaSnasmFont,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
                                 text = q.question,
                                 style = MaterialTheme.typography.titleLarge,
+                                fontFamily = AmorDisplayLetterFont,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
@@ -397,6 +410,7 @@ private fun AnimatedCoupleQuizGame(
                         Text(
                             text = "¡Respuestas Reveladas! ✨",
                             style = MaterialTheme.typography.titleMedium,
+                            fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.tertiary
                         )
@@ -454,10 +468,10 @@ private fun AnimatedCoupleQuizGame(
                 FilterChip(
                     selected = myAnswer == suggestion,
                     onClick = {
-                        soundManager.play(GameSoundEffect.TAP)
+                        soundManager.play(GameSoundEffect.CHIP_SELECT)
                         myAnswer = suggestion
                     },
-                    label = { Text(suggestion, style = MaterialTheme.typography.labelSmall) }
+                    label = { Text(suggestion, style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont) }
                 )
             }
         }
@@ -514,7 +528,7 @@ private fun AnimatedCoupleQuizGame(
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null)
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Siguiente")
+                Text("Siguiente", fontFamily = AmorMetaSnasmFont)
             }
         }
 
@@ -524,6 +538,7 @@ private fun AnimatedCoupleQuizGame(
         ) {
             OutlinedButton(
                 onClick = {
+                    soundManager.play(GameSoundEffect.MSG_SENT)
                     val summary = "[DUELO_PREGUNTAS]: ${question.question}\n• $myName: ${myAnswer.ifBlank { "..." }}\n• $partnerName: ${partnerAnswer.ifBlank { "..." }}"
                     onShareToChat(summary)
                 },
@@ -534,10 +549,11 @@ private fun AnimatedCoupleQuizGame(
             ) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Al Chat")
+                Text("Al Chat", fontFamily = AmorMetaSnasmFont)
             }
             OutlinedButton(
                 onClick = {
+                    soundManager.play(GameSoundEffect.SUCCESS)
                     onSaveToJar(
                         question.question,
                         "$myName: ${myAnswer.ifBlank { "—" }} | $partnerName: ${partnerAnswer.ifBlank { "—" }}"
@@ -548,7 +564,7 @@ private fun AnimatedCoupleQuizGame(
                     .weight(1f)
                     .testTag("quiz_save_jar_button")
             ) {
-                Text("Guardar Recuerdo 🍯")
+                Text("Guardar Recuerdo 🍯", fontFamily = AmorMetaSnasmFont)
             }
         }
     }
@@ -726,10 +742,16 @@ private fun MostLikelyGame(myName: String, partnerName: String, soundManager: Ga
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(prompts[idx], style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                prompts[idx],
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = AmorDisplayLetterFont,
+                fontWeight = FontWeight.Bold
+            )
             if (voted != null) {
                 Text(
                     text = "Voto elegido: $voted 🤭",
+                    fontFamily = AmorMetaSnasmFont,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
@@ -758,7 +780,7 @@ private fun MostLikelyGame(myName: String, partnerName: String, soundManager: Ga
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Siguiente Pregunta")
+                Text("Siguiente Pregunta", fontFamily = AmorMetaSnasmFont)
             }
         }
     }
@@ -789,7 +811,12 @@ private fun TruthOrDareGame(soundManager: GameSoundManager, onCelebrate: () -> U
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(challenge, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                challenge,
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = AmorDisplayLetterFont,
+                fontWeight = FontWeight.Bold
+            )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
@@ -832,7 +859,12 @@ private fun KissBattleGame(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Duelo de Besos 💋", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(
+                "Duelo de Besos 💋",
+                style = MaterialTheme.typography.titleLarge,
+                fontFamily = AmorDisplayLetterFont,
+                fontWeight = FontWeight.Bold
+            )
             Text(
                 text = "Toca rápido para acumular besos pendientes en el próximo reencuentro",
                 style = MaterialTheme.typography.bodySmall,
@@ -853,7 +885,7 @@ private fun KissBattleGame(
                         .weight(1f)
                         .heightIn(min = 56.dp)
                 ) {
-                    Text("$myName\n💋 $scoreA", textAlign = TextAlign.Center)
+                    Text("$myName\n💋 $scoreA", textAlign = TextAlign.Center, fontFamily = AmorMetaSnasmFont)
                 }
                 Button(
                     onClick = {
@@ -869,7 +901,7 @@ private fun KissBattleGame(
                         .weight(1f)
                         .heightIn(min = 56.dp)
                 ) {
-                    Text("$partnerName\n💋 $scoreB", textAlign = TextAlign.Center)
+                    Text("$partnerName\n💋 $scoreB", textAlign = TextAlign.Center, fontFamily = AmorMetaSnasmFont)
                 }
             }
             OutlinedButton(onClick = {
@@ -877,7 +909,7 @@ private fun KissBattleGame(
                 scoreA = 0
                 scoreB = 0
             }) {
-                Text("Reiniciar Marcador")
+                Text("Reiniciar Marcador", fontFamily = AmorMetaSnasmFont)
             }
         }
     }

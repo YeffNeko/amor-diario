@@ -1,0 +1,123 @@
+<resources>
+    <string name="app_name">Amor Diario</string>
+    <string name="widget_description">NoteItイラスト・写真・つながりの日数・ペット・気分・リアルタイム天気をウィジェットに表示します。</string>
+    <string name="widget_noteit_title">Amor Diario · NoteItフォト</string>
+    <string name="widget_noteit_description">共有された最新のイラストや写真をフィルター付きで表示する正方形フレーム。</string>
+    <string name="widget_pet_mood_title">Amor Diario · ペットと気分</string>
+    <string name="widget_pet_mood_description">共有ペット、今日の気分、リアルタイム天気、再会カウントダウンを表示します。</string>
+    <string name="widget_days_together_title">Amor Diario · つながりの日数</string>
+    <string name="widget_days_together_description">日数、記念日、カウントダウンを美しく表示するカウンター。</string>
+    <string name="widget_glance_couple_days_title">Amor Diario · 絆と日数 (Glance)</string>
+    <string name="widget_glance_couple_days_description">テーマに合わせた共有日数、アイコン、気分、最終オンライン表示。</string>
+    <string name="widget_glance_distance_msg_title">Amor Diario · 距離とメッセージ</string>
+    <string name="widget_glance_distance_msg_description">リアルタイムの距離、更新時刻、最新チャットメッセージを表示します。</string>
+    <string name="widget_glance_heartbeat_title">Amor Diario · ハートビート</string>
+    <string name="widget_glance_heartbeat_description">ホーム画面からワンタップで鼓動やハグを送るボタン。</string>
+
+    <!-- Onboarding Tutorial -->
+    <string name="onboarding_skip">スキップ</string>
+    <string name="onboarding_skip_pipboy">[ SKIP ]</string>
+    <string name="onboarding_prev">前へ</string>
+    <string name="onboarding_next">次へ</string>
+    <string name="onboarding_next_pipboy">NEXT</string>
+    <string name="onboarding_finish">はじめる</string>
+    <string name="onboarding_finish_pipboy">BOOT_SYSTEM</string>
+    <string name="onboarding_step1_badge">ステップ 1 · 共有スペース</string>
+    <string name="onboarding_step1_title">ふたりだけの専用スペース</string>
+    <string name="onboarding_step1_desc">ノートや今の気分を共有し、プライベートチャットで会話して大切な記念日を保存できます。</string>
+    <string name="onboarding_step1_tip">ハグ送信、デイリーレター、NoteItお絵かきに対応</string>
+    <string name="onboarding_step2_badge">ステップ 2 · ペット育成</string>
+    <string name="onboarding_step2_title">一緒にペットをお世話しよう</string>
+    <string name="onboarding_step2_desc">絆タブでごはんをあげたり、なでたり、着せ替えができます。タップすると反応とサウンドが鳴ります。</string>
+    <string name="onboarding_step2_tip">衣装をアンロックして毎日レベルアップ</string>
+    <string name="onboarding_step3_badge">ステップ 3 · 通話とビデオ</string>
+    <string name="onboarding_step3_title">音声通話・ビデオ通話</string>
+    <string name="onboarding_step3_desc">ホームやチャットからすぐにリアルタイムの音声・ビデオ通話を開始できます。</string>
+    <string name="onboarding_step3_tip">画面上でスピーカー・ミュート・カメラを操作可能</string>
+    <string name="onboarding_step4_badge">ステップ 4 · 睡眠と休息</string>
+    <string name="onboarding_step4_title">睡眠時間を記録しよう</string>
+    <string name="onboarding_step4_desc">就寝時刻と起床時刻を記録すると、睡眠時間を自動計算して休息状態をお知らせします。</string>
+    <string name="onboarding_step4_tip">自分とパートナーの休息サマリーを確認</string>
+    <string name="onboarding_step5_badge">ステップ 5 · 友達と@ユーザー名</string>
+    <string name="onboarding_step5_title">友達スペースと@ユーザー名</string>
+    <string name="onboarding_step5_desc">友達スペースで気軽に挨拶を送り、設定で固有の@ユーザー名やテーマを自由に変更できます。</string>
+    <string name="onboarding_step5_tip">アイデアが必要な時はVarka AIがサポートします</string>
+
+    <!-- Home Quick Guide -->
+    <string name="home_quick_guide_title">Amor Diario クイックガイド ✨</string>
+    <string name="home_quick_guide_close_desc">ガイドを閉じる</string>
+    <string name="home_quick_guide_body">• 絆タブのペットカードをタップしてお世話や反応を楽しめます。\n• 右下のVarkaボタンでアイデアやメッセージを作成できます。</string>
+    <string name="home_quick_guide_pet_btn">ペットへ移動</string>
+    <string name="home_quick_guide_ok_btn">わかりました</string>
+
+    <!-- Settings Identity & Tutorial -->
+    <string name="settings_replay_tutorial">ウェルカムチュートリアルを見る</string>
+    <string name="settings_identity_title">あなたの固有 @ユーザー名</string>
+    <string name="settings_identity_syncing">\@同期中…</string>
+    <string name="settings_identity_unavailable">利用不可</string>
+    <string name="settings_identity_load_error">@ユーザー名を読み込めませんでした。再試行してください。</string>
+    <string name="settings_identity_retry_desc">ユーザー名を再読み込み</string>
+    <string name="settings_identity_copy_desc">ユーザー名をコピー</string>
+    <string name="settings_username_change_title">@ユーザー名を変更</string>
+    <string name="settings_username_rules_hint">小文字・数字・ドット(.)・アンダースコア(_)で3〜20文字。</string>
+    <string name="settings_username_input_label">新しいユーザー名</string>
+    <string name="settings_username_input_placeholder">example.26</string>
+    <string name="settings_username_preview_empty">プレビュー: \@</string>
+    <string name="settings_username_preview_fmt">プレビュー: \@%1$s</string>
+    <string name="settings_username_checking_fmt">\@%1$s を確認中…</string>
+    <string name="settings_username_available_fmt">\@%1$s は使用できます</string>
+    <string name="settings_username_same_as_current">これは現在の @ユーザー名です。</string>
+    <string name="settings_username_taken_fmt">\@%1$s は既に使用されています。</string>
+    <string name="settings_username_retry_check">確認を再試行</string>
+    <string name="settings_username_saving">保存中…</string>
+    <string name="settings_username_save_btn">@ユーザー名を保存</string>
+
+    <!-- Friend Requests & Invite Dialog -->
+    <string name="connect_dialog_title">絆をリンク ✨</string>
+    <string name="connect_dialog_your_id_label">あなたの固有ユーザーID</string>
+    <string name="connect_dialog_share_hint">共有してリクエストを受け取りましょう</string>
+    <string name="connect_dialog_copy_id_desc">IDをコピー</string>
+    <string name="connect_dialog_share_link_desc">招待リンクを共有</string>
+    <string name="connect_dialog_share_chooser_title">Amor Diarioに招待</string>
+    <string name="connect_dialog_share_unavailable">現在共有できるアプリがありません。</string>
+
+    <!-- Friends Space -->
+    <string name="friends_space_title">友達スペース 🤝</string>
+    <string name="friends_space_subtitle">カップルの部屋とは分かれた気軽なノート・挨拶・リアクション</string>
+    <string name="friends_space_back_desc">ホームに戻る</string>
+    <string name="friends_space_add_desc">友達を追加</string>
+    <string name="friends_space_offline_banner">オフラインモード：キャッシュされた友達を表示しています。</string>
+    <string name="friends_space_empty_title">まだ友達が追加されていません</string>
+    <string name="friends_space_empty_desc">Amor Diarioの@IDで友達を追加するか、気軽な挨拶用の連絡先を作成しましょう。</string>
+    <string name="friends_space_empty_add_btn">最初の友達を追加</string>
+
+    <!-- Varka AI Dialog -->
+    <string name="varka_dialog_title">Varka · Amor Diario AI</string>
+    <string name="varka_dialog_subtitle_friends">親友向けのスマートコパイロット</string>
+    <string name="varka_dialog_subtitle_couple">気持ちを伝えるAIアシスタント</string>
+    <string name="varka_dialog_close_desc">Varkaを閉じる</string>
+    <string name="varka_dialog_loading">特別なメッセージを作成しています…</string>
+    <string name="varka_dialog_cancel">キャンセル</string>
+    <string name="varka_dialog_retry">再試行</string>
+    <string name="varka_dialog_close">閉じる</string>
+    <string name="varka_dialog_generate">Varkaで生成</string>
+    <string name="varka_dialog_generating">Varkaが作成中…</string>
+
+    <!-- Language Selector & Navigation -->
+    <string name="settings_language_title">アプリの言語 🌐</string>
+    <string name="settings_language_subtitle">ES・EN・JA・KO・HIを切り替え（読みやすいフォールバック対応）</string>
+    <string name="nav_home">ホーム</string>
+    <string name="nav_map">マップ</string>
+    <string name="nav_chat">チャット</string>
+    <string name="nav_games">ゲーム</string>
+    <string name="nav_couple">カップル</string>
+    <string name="nav_friends">友達</string>
+    <string name="nav_settings">設定</string>
+    <string name="auth_google_signin">Googleでログイン</string>
+    <string name="auth_connecting">接続中...</string>
+    <string name="auth_checking_session">セッションを確認中...</string>
+    <string name="auth_mode_badge">プライベート空間</string>
+    <string name="auth_tagline">リアルタイムでつながるふたりだけのプライベート空間。</string>
+    <string name="auth_privacy">プライバシー</string>
+    <string name="auth_terms">利用規約</string>
+</resources>

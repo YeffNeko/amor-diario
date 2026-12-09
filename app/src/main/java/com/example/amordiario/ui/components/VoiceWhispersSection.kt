@@ -53,6 +53,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.amordiario.data.CoupleMemoryDoc
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.ui.theme.AmorReadableBodyFont
+import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.VoiceNotePlayer
 import com.example.amordiario.util.VoiceNoteRecorder
 import kotlinx.coroutines.delay
@@ -67,6 +71,7 @@ fun VoiceWhispersSection(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val playSound = rememberPlaySound()
     val recorder = remember { VoiceNoteRecorder(context) }
     val player = remember { VoiceNotePlayer(context) }
 
@@ -141,11 +146,13 @@ fun VoiceWhispersSection(
                         Text(
                             text = "Rincón de Voz / Susurros 🎙️",
                             style = MaterialTheme.typography.titleMedium,
+                            fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "Graba mensajes cortitos de hasta 15 segundos para escucharlos cuando se extrañen.",
                             style = MaterialTheme.typography.bodySmall,
+                            fontFamily = AmorReadableBodyFont,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -160,8 +167,11 @@ fun VoiceWhispersSection(
                     tags.forEach { tag ->
                         FilterChip(
                             selected = selectedTag == tag,
-                            onClick = { selectedTag = tag },
-                            label = { Text(tag, maxLines = 1) }
+                            onClick = {
+                                playSound(AppSoundEffect.CHIP_SELECT)
+                                selectedTag = tag
+                            },
+                            label = { Text(tag, maxLines = 1, fontFamily = AmorMetaSnasmFont) }
                         )
                     }
                 }
@@ -185,6 +195,7 @@ fun VoiceWhispersSection(
                             Text(
                                 text = "🔴 Grabando susurro... ${elapsedSec}s / 15s",
                                 style = MaterialTheme.typography.labelLarge,
+                                fontFamily = AmorMetaSnasmFont,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -203,9 +214,11 @@ fun VoiceWhispersSection(
                     Button(
                         onClick = {
                             if (isRecording) {
+                                playSound(AppSoundEffect.TAP)
                                 isRecording = false
                                 pendingAudio = recorder.stopAndEncodeBase64()
                             } else {
+                                playSound(AppSoundEffect.TAP)
                                 val hasMic = ContextCompat.checkSelfPermission(
                                     context,
                                     Manifest.permission.RECORD_AUDIO
@@ -249,6 +262,7 @@ fun VoiceWhispersSection(
                         ) {
                             OutlinedButton(
                                 onClick = {
+                                    playSound(AppSoundEffect.TAP)
                                     if (playingId == "draft") {
                                         player.stop()
                                         playingId = null
@@ -261,11 +275,12 @@ fun VoiceWhispersSection(
                             ) {
                                 Icon(if (playingId == "draft") Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = "Escuchar borrador")
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Probar (${readyAudio.second}s)")
+                                Text("Probar (${readyAudio.second}s)", fontFamily = AmorMetaSnasmFont)
                             }
 
                             Button(
                                 onClick = {
+                                    playSound(AppSoundEffect.SUCCESS)
                                     player.stop()
                                     playingId = null
                                     onSaveWhisper(
@@ -304,16 +319,22 @@ fun VoiceWhispersSection(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text("🎙️", fontSize = 32.sp)
-                    Text("Su Rincón de Voz está esperando", fontWeight = FontWeight.Bold)
+                    Text("Su Rincón de Voz está esperando", fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
                     Text(
                         "Graba un 'te amo' o un consejo dulce de hasta 15 segundos para guardarlo aquí.",
                         style = MaterialTheme.typography.bodySmall,
+                        fontFamily = AmorReadableBodyFont,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         } else {
-            Text("Susurros Guardados (${whispers.size}) 🎧", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "Susurros Guardados (${whispers.size}) 🎧",
+                style = MaterialTheme.typography.titleSmall,
+                fontFamily = AmorDisplayLetterFont,
+                fontWeight = FontWeight.Bold
+            )
             whispers.forEach { w ->
                 val isPlaying = playingId == w.id
                 Card(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
@@ -330,6 +351,7 @@ fun VoiceWhispersSection(
                         ) {
                             FilledTonalIconButton(
                                 onClick = {
+                                    playSound(AppSoundEffect.TAP)
                                     if (isPlaying) {
                                         player.stop()
                                         playingId = null
@@ -348,15 +370,17 @@ fun VoiceWhispersSection(
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(w.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(w.title, style = MaterialTheme.typography.titleSmall, fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
                                 Text(
                                     text = "${w.audioDurationSec ?: 5}s · ${w.category ?: "Susurro"} · ${w.createdAt?.toDate()?.let { dateFmt.format(it) } ?: "Hoy"}",
                                     style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = AmorMetaSnasmFont,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                         IconButton(onClick = {
+                            playSound(AppSoundEffect.TAP)
                             if (isPlaying) {
                                 player.stop()
                                 playingId = null

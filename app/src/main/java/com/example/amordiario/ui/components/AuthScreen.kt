@@ -54,6 +54,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.ui.res.stringResource
+import com.example.amordiario.data.AppLanguage
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.util.AppSoundEffect
+import com.example.amordiario.util.LocalSoundManager
 import com.example.amordiario.R
 import com.example.amordiario.auth.attemptAutoSignIn
 import com.example.amordiario.auth.onGoogleSignInClicked
@@ -66,10 +76,13 @@ import kotlinx.coroutines.delay
 fun AuthScreen(
     themePreset: AmorThemePreset = AmorThemePreset.ROSE_CLASSIC,
     isDark: Boolean = themePreset.isDark,
+    appLanguage: AppLanguage = AppLanguage.ES,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     onAuthSuccess: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val soundManager = LocalSoundManager.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
 
@@ -100,10 +113,13 @@ fun AuthScreen(
     AuthScreenContent(
         themePreset = themePreset,
         isDark = isDark,
+        appLanguage = appLanguage,
+        onSelectLanguage = onSelectLanguage,
         isLoading = isLoading,
         errorMessage = errorMessage,
         cancelledMessage = cancelledMessage,
         onGoogleClick = {
+            soundManager?.play(AppSoundEffect.TAP)
             autoSignInJob?.cancel()
             autoSignInJob = null
             errorMessage = null
@@ -113,22 +129,31 @@ fun AuthScreen(
                 context = context,
                 credentialManager = credentialManager,
                 onAuthSuccess = {
+                    soundManager?.play(AppSoundEffect.SUCCESS)
                     isLoading = false
                     onAuthSuccess()
                 },
                 onAuthError = { msg ->
+                    soundManager?.play(AppSoundEffect.ERROR)
                     isLoading = false
                     errorMessage = msg
                 },
                 scope = scope,
                 onAuthCancelled = { msg ->
+                    soundManager?.play(AppSoundEffect.ALERT)
                     isLoading = false
                     cancelledMessage = msg
                 }
             )
         },
-        onOpenPrivacy = { showPrivacyDialog = true },
-        onOpenTerms = { showTermsDialog = true },
+        onOpenPrivacy = {
+            soundManager?.play(AppSoundEffect.CARD_OPEN)
+            showPrivacyDialog = true
+        },
+        onOpenTerms = {
+            soundManager?.play(AppSoundEffect.CARD_OPEN)
+            showTermsDialog = true
+        },
         modifier = modifier
     )
 
@@ -144,6 +169,8 @@ fun AuthScreen(
 private fun AuthScreenContent(
     themePreset: AmorThemePreset,
     isDark: Boolean,
+    appLanguage: AppLanguage = AppLanguage.ES,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     isLoading: Boolean,
     errorMessage: String?,
     cancelledMessage: String?,
@@ -167,40 +194,75 @@ private fun AuthScreenContent(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top subtle mode badge
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 420.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Surface(
-                    shape = pillShape,
-                    color = if (isGlass) {
-                        Color.White.copy(alpha = 0.28f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
-                    },
-                    border = if (isGlass) liquidGlassSpecularBorder(0.95f) else BorderStroke(
-                        width = 0.9.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                    )
+                // Top subtle mode badge
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Surface(
+                        shape = pillShape,
+                        color = if (isGlass) {
+                            Color.White.copy(alpha = 0.28f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
+                        },
+                        border = if (isGlass) liquidGlassSpecularBorder(0.95f) else BorderStroke(
+                            width = 0.9.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                        )
+                    ) {
+                        Text(
+                            text = if (isPipBoy) "SYS // ${stringResource(R.string.auth_mode_badge).uppercase()}" else stringResource(R.string.auth_mode_badge),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isGlass) Color.White else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+
                     Text(
-                        text = if (isPipBoy) "SYS // PAREJA · AMIGOS" else "Pareja · Amigos",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isGlass) Color.White else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        text = APP_VERSION_SHORT,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
+                        color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                Text(
-                    text = APP_VERSION_SHORT,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                // Compact live language bar (ES / EN / JA / KO / HI)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AppLanguage.entries.forEach { lang ->
+                        val selected = lang == appLanguage
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectLanguage(lang) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            label = {
+                                Text(
+                                    text = "${lang.flagEmoji} ${lang.badge}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            },
+                            modifier = Modifier.testTag("auth_lang_${lang.code}")
+                        )
+                    }
+                }
             }
 
             // Center minimal focal identity & Google Sign-In
@@ -239,7 +301,7 @@ private fun AuthScreenContent(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.ic_launcher_logo),
-                        contentDescription = "Logo CoreLink",
+                        contentDescription = "Logo Amor Diario",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
@@ -250,8 +312,8 @@ private fun AuthScreenContent(
                 Spacer(modifier = Modifier.height(22.dp))
 
                 Text(
-                    text = if (isPipBoy) "CORELINK_OS" else "CoreLink",
-                    style = MaterialTheme.typography.displaySmall,
+                    text = if (isPipBoy) "AMOR_DIARIO_OS" else stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.displaySmall.copy(fontFamily = AmorDisplayLetterFont),
                     fontWeight = FontWeight.ExtraBold,
                     color = when {
                         isPipBoy -> MaterialTheme.colorScheme.primary
@@ -264,7 +326,7 @@ private fun AuthScreenContent(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Tu espacio privado para conectar en tiempo real.",
+                    text = stringResource(R.string.auth_tagline),
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Center,
                     color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -313,7 +375,7 @@ private fun AuthScreenContent(
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = "Conectando...",
+                                    text = stringResource(R.string.auth_connecting),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -321,7 +383,7 @@ private fun AuthScreenContent(
                                 GoogleBadgeMark(modifier = Modifier.size(24.dp))
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = "Iniciar sesión con Google",
+                                    text = stringResource(R.string.auth_google_signin),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -370,16 +432,16 @@ private fun AuthScreenContent(
             ) {
                 TextButton(onClick = onOpenPrivacy) {
                     Text(
-                        text = "Privacidad",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = stringResource(R.string.auth_privacy),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                         color = if (isGlass) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Text("·", color = if (isGlass) Color(0xFFBAE6FD) else MaterialTheme.colorScheme.outline)
                 TextButton(onClick = onOpenTerms) {
                     Text(
-                        text = "Términos",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = stringResource(R.string.auth_terms),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                         color = if (isGlass) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

@@ -53,14 +53,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.R
 import com.example.amordiario.data.FriendConnectionDoc
 import com.example.amordiario.data.FriendNoteDoc
 import com.example.amordiario.ui.components.AmorGlassCard
 import com.example.amordiario.ui.components.amorCardShape
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.util.AppSoundEffect
+import com.example.amordiario.util.LocalSoundManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,7 +93,12 @@ fun FriendsSpaceScreen(
     onRemoveFriend: (connectionId: String) -> Unit,
     onBack: () -> Unit
 ) {
-    BackHandler(onBack = onBack)
+    val soundManager = LocalSoundManager.current
+    val handleBack = {
+        soundManager?.play(AppSoundEffect.NAV_TAB)
+        onBack()
+    }
+    BackHandler(onBack = handleBack)
 
     var showAddDialog by remember { mutableStateOf(false) }
     var noteDraft by remember { mutableStateOf("") }
@@ -120,14 +131,14 @@ fun FriendsSpaceScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
-                            onClick = onBack,
+                            onClick = handleBack,
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("friends_back_button")
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Volver al inicio"
+                                contentDescription = stringResource(R.string.friends_space_back_desc)
                             )
                         }
                         Spacer(modifier = Modifier.width(6.dp))
@@ -137,8 +148,8 @@ fun FriendsSpaceScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "Espacio Amigos 🤝",
-                                    style = MaterialTheme.typography.titleLarge,
+                                    text = stringResource(R.string.friends_space_title),
+                                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = AmorDisplayLetterFont),
                                     fontWeight = FontWeight.ExtraBold
                                 )
                                 Surface(
@@ -148,27 +159,30 @@ fun FriendsSpaceScreen(
                                     Text(
                                         text = "${friends.size}",
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
                             Text(
-                                text = "Notas ligeras, saludos y reacciones separadas de tu espacio en pareja",
+                                text = stringResource(R.string.friends_space_subtitle),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         IconButton(
-                            onClick = { showAddDialog = true },
+                            onClick = {
+                                soundManager?.play(AppSoundEffect.CARD_OPEN)
+                                showAddDialog = true
+                            },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("friends_add_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Add,
-                                contentDescription = "Agregar amistad",
+                                contentDescription = stringResource(R.string.friends_space_add_desc),
                                 tint = MaterialTheme.colorScheme.secondary
                             )
                         }
@@ -189,12 +203,12 @@ fun FriendsSpaceScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.CloudOff,
-                                    contentDescription = "Sin conexión",
+                                    contentDescription = stringResource(R.string.friends_space_offline_banner),
                                     modifier = Modifier.size(18.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "Modo sin conexión: mostrando amistades guardadas en caché.",
+                                    text = stringResource(R.string.friends_space_offline_banner),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -235,17 +249,20 @@ fun FriendsSpaceScreen(
                                 )
                             }
                             Text(
-                                text = "Aún no tienes amistades aquí",
+                                text = stringResource(R.string.friends_space_empty_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Agrega un amigo por su @ID de CoreLink o crea un contacto rápido para mandar saludos y buena vibra.",
+                                text = stringResource(R.string.friends_space_empty_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Button(
-                                onClick = { showAddDialog = true },
+                                onClick = {
+                                    soundManager?.play(AppSoundEffect.CARD_OPEN)
+                                    showAddDialog = true
+                                },
                                 modifier = Modifier
                                     .height(48.dp)
                                     .testTag("friends_empty_add_button"),
@@ -256,7 +273,7 @@ fun FriendsSpaceScreen(
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Agregar primera amistad")
+                                Text(stringResource(R.string.friends_space_empty_add_btn))
                             }
                         }
                     }
@@ -273,7 +290,10 @@ fun FriendsSpaceScreen(
                             Card(
                                 modifier = Modifier
                                     .widthIn(min = 136.dp, max = 188.dp)
-                                    .clickable { onSelectFriend(friend) }
+                                    .clickable {
+                                        soundManager?.play(AppSoundEffect.CHIP_SELECT)
+                                        onSelectFriend(friend)
+                                    }
                                     .testTag("friend_chip_${friend.id}"),
                                 shape = RoundedCornerShape(18.dp),
                                 colors = CardDefaults.cardColors(
@@ -311,7 +331,7 @@ fun FriendsSpaceScreen(
                                     }
                                     Text(
                                         text = friend.friendHandle ?: "Contacto rápido",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -357,13 +377,16 @@ fun FriendsSpaceScreen(
                                         } else {
                                             "Contacto ligero personal · Notas guardadas para ti"
                                         },
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 if (activeFriend.ownerUid == currentUserId) {
                                     IconButton(
-                                        onClick = { pendingDeleteFriend = activeFriend },
+                                        onClick = {
+                                            soundManager?.play(AppSoundEffect.TAP)
+                                            pendingDeleteFriend = activeFriend
+                                        },
                                         modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(
@@ -395,7 +418,12 @@ fun FriendsSpaceScreen(
                                         selected = false,
                                         onClick = { onSendQuickAction(activeFriend, type, emoji, message) },
                                         modifier = Modifier.testTag("friend_quick_action_$idx"),
-                                        label = { Text("$emoji ${message.substringBefore("!")}") }
+                                        label = {
+                                            Text(
+                                                "$emoji ${message.substringBefore("!")}",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont)
+                                            )
+                                        }
                                     )
                                 }
                             }
@@ -488,7 +516,7 @@ fun FriendsSpaceScreen(
                                             if (note.createdAtMillis > 0L) {
                                                 Text(
                                                     text = timeFmt.format(Date(note.createdAtMillis)),
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
@@ -510,7 +538,10 @@ fun FriendsSpaceScreen(
 
     if (showAddDialog) {
         AddFriendDialog(
-            onDismiss = { showAddDialog = false },
+            onDismiss = {
+                soundManager?.play(AppSoundEffect.TAP)
+                showAddDialog = false
+            },
             onConfirm = { name, emoji, handle ->
                 onAddFriend(name, emoji, handle)
                 showAddDialog = false
@@ -520,12 +551,16 @@ fun FriendsSpaceScreen(
 
     pendingDeleteFriend?.let { friend ->
         AlertDialog(
-            onDismissRequest = { pendingDeleteFriend = null },
+            onDismissRequest = {
+                soundManager?.play(AppSoundEffect.TAP)
+                pendingDeleteFriend = null
+            },
             title = { Text("Quitar a ${friend.friendName}") },
             text = { Text("Se quitará de tu Espacio Amigos. Podrás volver a agregarlo cuando quieras.") },
             confirmButton = {
                 TextButton(
                     onClick = {
+                        soundManager?.play(AppSoundEffect.TAP)
                         onRemoveFriend(friend.id)
                         pendingDeleteFriend = null
                     }
@@ -534,7 +569,10 @@ fun FriendsSpaceScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteFriend = null }) {
+                TextButton(onClick = {
+                    soundManager?.play(AppSoundEffect.TAP)
+                    pendingDeleteFriend = null
+                }) {
                     Text("Cancelar")
                 }
             }
@@ -547,17 +585,18 @@ private fun AddFriendDialog(
     onDismiss: () -> Unit,
     onConfirm: (name: String, emoji: String, handleOrEmpty: String?) -> Unit
 ) {
+    val soundManager = LocalSoundManager.current
     var name by remember { mutableStateOf("") }
     var handle by remember { mutableStateOf("") }
     var selectedEmoji by remember { mutableStateOf("🤝") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Agregar amistad 🤝") },
+        title = { Text("Agregar amistad 🤝", fontFamily = AmorDisplayLetterFont) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Agrega por @ID si usa CoreLink, o escribe solo su nombre para notas rápidas.",
+                    text = "Agrega por @ID si usa Amor Diario, o escribe solo su nombre para notas rápidas.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -573,7 +612,7 @@ private fun AddFriendDialog(
                 OutlinedTextField(
                     value = handle,
                     onValueChange = { handle = it.take(33) },
-                    label = { Text("@usuario CoreLink (opcional)") },
+                    label = { Text("@usuario Amor Diario (opcional)") },
                     placeholder = { Text("@sofi.26") },
                     singleLine = true,
                     modifier = Modifier
@@ -594,7 +633,10 @@ private fun AddFriendDialog(
                             },
                             modifier = Modifier
                                 .size(40.dp)
-                                .clickable { selectedEmoji = emoji }
+                                .clickable {
+                                    soundManager?.play(AppSoundEffect.CHIP_SELECT)
+                                    selectedEmoji = emoji
+                                }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(emoji, fontSize = 18.sp)

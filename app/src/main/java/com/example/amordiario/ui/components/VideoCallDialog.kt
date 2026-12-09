@@ -44,6 +44,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.util.AppSoundEffect
 
 @Composable
 fun VideoCallDialog(
@@ -53,9 +56,13 @@ fun VideoCallDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val playSound = rememberPlaySound()
     var phoneInput by remember { mutableStateOf("") }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = {
+        playSound(AppSoundEffect.TAP)
+        onDismiss()
+    }) {
         Surface(
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
@@ -83,11 +90,19 @@ fun VideoCallDialog(
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
-                            Text("Llamadas CoreLink", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Llamadas CoreLink",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontFamily = AmorDisplayLetterFont,
+                                fontWeight = FontWeight.Bold
+                            )
                             Text("Directo con $partnerName", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = {
+                        playSound(AppSoundEffect.TAP)
+                        onDismiss()
+                    }) {
                         Icon(Icons.Default.Close, contentDescription = "Cerrar diálogo de llamadas")
                     }
                 }
@@ -106,6 +121,7 @@ fun VideoCallDialog(
                         Text(
                             text = "Llamada Privada en Tiempo Real",
                             style = MaterialTheme.typography.titleSmall,
+                            fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
@@ -115,6 +131,7 @@ fun VideoCallDialog(
                         )
                         Button(
                             onClick = {
+                                playSound(AppSoundEffect.CARD_OPEN)
                                 onStartInAppVideoCall()
                                 onDismiss()
                             },
@@ -130,6 +147,7 @@ fun VideoCallDialog(
                         }
                         OutlinedButton(
                             onClick = {
+                                playSound(AppSoundEffect.CARD_OPEN)
                                 onStartInAppVoiceCall()
                                 onDismiss()
                             },
@@ -141,7 +159,7 @@ fun VideoCallDialog(
                         ) {
                             Icon(Icons.Default.PhoneInTalk, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Llamada de Voz", fontWeight = FontWeight.SemiBold)
+                            Text("Llamada de Voz", fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -170,12 +188,21 @@ fun VideoCallDialog(
                     )
                     OutlinedButton(
                         onClick = {
+                            playSound(AppSoundEffect.OPEN_LINK)
                             val dial = Intent(Intent.ACTION_DIAL).apply {
                                 if (phoneInput.isNotBlank()) {
                                     data = Uri.parse("tel:${Uri.encode(phoneInput.trim())}")
                                 }
                             }
-                            context.startActivity(dial)
+                            try {
+                                context.startActivity(dial)
+                            } catch (_: Exception) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "No encontramos una aplicación de teléfono disponible.",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
                             onDismiss()
                         },
                         shape = RoundedCornerShape(14.dp),
@@ -183,7 +210,7 @@ fun VideoCallDialog(
                     ) {
                         Icon(Icons.Default.Call, contentDescription = "Marcar", modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Marcar")
+                        Text("Marcar", fontFamily = AmorMetaSnasmFont)
                     }
                 }
             }

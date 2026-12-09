@@ -64,7 +64,7 @@ class AmorFirebaseMessagingService : FirebaseMessagingService() {
                 notifManager.showFriendRequestNotification(
                     requestId = data["requestId"] ?: "fcm_req",
                     fromName = data["fromName"] ?: "Tu Contacto",
-                    fromHandle = data["fromHandle"] ?: "@CoreLink",
+                    fromHandle = data["fromHandle"] ?: "@AmorDiario",
                     modeLabel = if (data["relationshipMode"] == "nearby") "Cercana" else "A distancia"
                 )
             }
@@ -91,11 +91,11 @@ class AmorFirebaseMessagingService : FirebaseMessagingService() {
                     ?: data["title"]
                     ?: when (type) {
                         "friendship_accepted" -> "🎉 ¡Aceptaron tu solicitud!"
-                        else -> "✨ CoreLink"
+                        else -> "✨ Amor Diario"
                     }
                 val body = message.notification?.body
                     ?: data["body"]
-                    ?: "Tienes una nueva actualización en CoreLink."
+                    ?: "Tienes una nueva actualización en Amor Diario."
                 notifManager.showDailyOrTestNotification(title = title, body = body)
             }
         }

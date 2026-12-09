@@ -88,6 +88,10 @@ import com.example.amordiario.ui.components.amorSubcardShape
 import com.example.amordiario.ui.components.currentDaySlotLabel
 import com.example.amordiario.ui.components.isLiquidGlassTheme
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
+import com.example.amordiario.ui.components.rememberPlaySound
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.DistanceHelper
 import com.example.amordiario.util.RealWeatherData
 import kotlinx.coroutines.launch
@@ -124,6 +128,7 @@ fun LongDistanceScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val playSound = rememberPlaySound()
     val scope = rememberCoroutineScope()
 
     val selfStatus = coupleMembers.firstOrNull { it.userId == currentUserId }
@@ -180,7 +185,13 @@ fun LongDistanceScreen(
 
     fun openExternalUrl(url: String) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            val parsed = Uri.parse(url.trim())
+            val scheme = parsed.scheme?.lowercase().orEmpty()
+            if (scheme != "https" && scheme != "geo") {
+                gpsError = "El enlace externo no tiene un formato seguro compatible."
+                return
+            }
+            val intent = Intent(Intent.ACTION_VIEW, parsed)
             context.startActivity(intent)
         } catch (_: Exception) {
             gpsError = "No encontramos un navegador o app de mapas disponible para abrir este enlace."
@@ -225,6 +236,7 @@ fun LongDistanceScreen(
                     Text(
                         text = "Distancia, Viajes y Mapa 🌍",
                         style = MaterialTheme.typography.headlineMedium,
+                        fontFamily = AmorDisplayLetterFont,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
                     )
@@ -271,6 +283,7 @@ fun LongDistanceScreen(
                                 else -> "Activen el GPS para medir su distancia"
                             },
                             style = MaterialTheme.typography.headlineSmall,
+                            fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.ExtraBold,
                             textAlign = TextAlign.Center
                         )
@@ -306,6 +319,7 @@ fun LongDistanceScreen(
 
                         Button(
                             onClick = {
+                                playSound(AppSoundEffect.TAP)
                                 val hasFine = ContextCompat.checkSelfPermission(
                                     context,
                                     Manifest.permission.ACCESS_FINE_LOCATION
@@ -390,6 +404,7 @@ fun LongDistanceScreen(
                         Text(
                             text = "Estimación de Viaje y Boletos ✈️🚌",
                             style = MaterialTheme.typography.titleMedium,
+                            fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
@@ -434,11 +449,13 @@ fun LongDistanceScreen(
                                         } else {
                                             "~${String.format(Locale.US, "%.1f", busHours)} h viaje"
                                         },
-                                        style = MaterialTheme.typography.bodySmall
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = AmorMetaSnasmFont
                                     )
                                     Text(
                                         text = "$$busLowUsd – $$busHighUsd USD",
                                         style = MaterialTheme.typography.titleSmall,
+                                        fontFamily = AmorMetaSnasmFont,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -461,11 +478,13 @@ fun LongDistanceScreen(
                                     }
                                     Text(
                                         text = "~${String.format(Locale.US, "%.1f", flightHours)} h con traslado",
-                                        style = MaterialTheme.typography.bodySmall
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = AmorMetaSnasmFont
                                     )
                                     Text(
                                         text = "$$flightLowUsd – $$flightHighUsd USD",
                                         style = MaterialTheme.typography.titleSmall,
+                                        fontFamily = AmorMetaSnasmFont,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -479,6 +498,7 @@ fun LongDistanceScreen(
                         ) {
                             OutlinedButton(
                                 onClick = {
+                                    playSound(AppSoundEffect.OPEN_LINK)
                                     val origin = selfStatus?.cityLabel ?: "my location"
                                     val dest = partnerStatus?.cityLabel ?: "airport"
                                     openExternalUrl(
@@ -492,10 +512,11 @@ fun LongDistanceScreen(
                             ) {
                                 Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Ruta en Maps")
+                                Text("Ruta en Maps", fontFamily = AmorMetaSnasmFont)
                             }
                             Button(
                                 onClick = {
+                                    playSound(AppSoundEffect.SUCCESS)
                                     val origin = selfStatus?.cityLabel ?: "Tu ciudad"
                                     val dest = partnerStatus?.cityLabel ?: "Ciudad de tu pareja"
                                     onSavePlanToMemory(
@@ -540,6 +561,7 @@ fun LongDistanceScreen(
                                 Text(
                                     text = "Google Maps: Lugares y Paisajes 🌄",
                                     style = MaterialTheme.typography.titleMedium,
+                                    fontFamily = AmorDisplayLetterFont,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
@@ -562,10 +584,11 @@ fun LongDistanceScreen(
                                 FilterChip(
                                     selected = selectedSpotCategory == cat,
                                     onClick = {
+                                        playSound(AppSoundEffect.CHIP_SELECT)
                                         selectedSpotCategory = cat
                                         onDiscoverPlaces(cat)
                                     },
-                                    label = { Text("${cat.emoji} ${cat.title}") },
+                                    label = { Text("${cat.emoji} ${cat.title}", fontFamily = AmorMetaSnasmFont) },
                                     modifier = Modifier.testTag("maps_cat_${cat.id}")
                                 )
                             }
@@ -583,6 +606,7 @@ fun LongDistanceScreen(
                         ) {
                             Button(
                                 onClick = {
+                                    playSound(AppSoundEffect.OPEN_LINK)
                                     onDiscoverPlaces(selectedSpotCategory)
                                     openGoogleMapsSearch(selectedSpotCategory.mapsQuery)
                                 },
@@ -597,7 +621,10 @@ fun LongDistanceScreen(
                                 Text("Buscar con Maps")
                             }
                             OutlinedButton(
-                                onClick = { onDiscoverPlaces(selectedSpotCategory) },
+                                onClick = {
+                                    playSound(AppSoundEffect.CARD_OPEN)
+                                    onDiscoverPlaces(selectedSpotCategory)
+                                },
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .weight(1f)
@@ -606,7 +633,7 @@ fun LongDistanceScreen(
                             ) {
                                 Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Ver Ideas ✨")
+                                Text("Ver Ideas ✨", fontFamily = AmorMetaSnasmFont)
                             }
                         }
 
@@ -615,6 +642,7 @@ fun LongDistanceScreen(
                             Text(
                                 text = "Ideas recomendadas · ${selectedSpotCategory.title}",
                                 style = MaterialTheme.typography.labelLarge,
+                                fontFamily = AmorMetaSnasmFont,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -638,6 +666,7 @@ fun LongDistanceScreen(
                                             Text(
                                                 text = "${idea.emoji} ${idea.title}",
                                                 style = MaterialTheme.typography.titleSmall,
+                                                fontFamily = AmorDisplayLetterFont,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.weight(1f)
                                             )
@@ -648,6 +677,7 @@ fun LongDistanceScreen(
                                                 Text(
                                                     text = idea.spotType,
                                                     style = MaterialTheme.typography.labelSmall,
+                                                    fontFamily = AmorMetaSnasmFont,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -669,7 +699,10 @@ fun LongDistanceScreen(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             OutlinedButton(
-                                                onClick = { openGoogleMapsSearch(idea.mapsSearchTerms) },
+                                                onClick = {
+                                                    playSound(AppSoundEffect.OPEN_LINK)
+                                                    openGoogleMapsSearch(idea.mapsSearchTerms)
+                                                },
                                                 shape = RoundedCornerShape(12.dp),
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                                 modifier = Modifier
@@ -679,10 +712,11 @@ fun LongDistanceScreen(
                                             ) {
                                                 Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Maps", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                                Text("Maps", style = MaterialTheme.typography.labelMedium, fontFamily = AmorMetaSnasmFont, maxLines = 1)
                                             }
                                             OutlinedButton(
                                                 onClick = {
+                                                    playSound(AppSoundEffect.SUCCESS)
                                                     onSaveSpotAsPlan(
                                                         "${idea.emoji} ${idea.title}$citySuffix",
                                                         "${idea.description}\n📷 ${idea.photoTip} (${selectedSpotCategory.title})",
@@ -699,10 +733,11 @@ fun LongDistanceScreen(
                                             ) {
                                                 Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(15.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Guardar plan", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                                Text("Guardar plan", style = MaterialTheme.typography.labelMedium, fontFamily = AmorMetaSnasmFont, maxLines = 1)
                                             }
                                             Button(
                                                 onClick = {
+                                                    playSound(AppSoundEffect.MSG_SENT)
                                                     val query = CoupleContentRepository.buildCoupleMapsQuery(
                                                         idea.mapsSearchTerms,
                                                         activeLocationLabel
@@ -722,7 +757,7 @@ fun LongDistanceScreen(
                                             ) {
                                                 Icon(Icons.Default.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(15.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Al Chat", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                                Text("Al Chat", style = MaterialTheme.typography.labelMedium, fontFamily = AmorMetaSnasmFont, maxLines = 1)
                                             }
                                         }
                                     }
@@ -752,12 +787,16 @@ fun LongDistanceScreen(
                                     )
                                     mapsDiscoveryState.result.places.forEach { place ->
                                         TextButton(
-                                            onClick = { openExternalUrl(place.uri) },
+                                            onClick = {
+                                                playSound(AppSoundEffect.OPEN_LINK)
+                                                openExternalUrl(place.uri)
+                                            },
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text(
                                                 text = "📌 ${place.title}",
                                                 style = MaterialTheme.typography.labelMedium,
+                                                fontFamily = AmorMetaSnasmFont,
                                                 modifier = Modifier.weight(1f)
                                             )
                                             Icon(
@@ -794,6 +833,7 @@ fun LongDistanceScreen(
                             Text(
                                 text = "$daysToReunion días",
                                 style = MaterialTheme.typography.titleLarge,
+                                fontFamily = AmorMetaSnasmFont,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
@@ -818,10 +858,14 @@ fun LongDistanceScreen(
                             Text(
                                 text = "Abrazo Virtual",
                                 style = MaterialTheme.typography.titleSmall,
+                                fontFamily = AmorDisplayLetterFont,
                                 fontWeight = FontWeight.Bold
                             )
                             Button(
-                                onClick = onSendVirtualHug,
+                                onClick = {
+                                    playSound(AppSoundEffect.HEARTBEAT)
+                                    onSendVirtualHug()
+                                },
                                 shape = amorControlShape(),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -883,6 +927,7 @@ fun LongDistanceScreen(
                                             Text(
                                                 text = "${partnerStatus.batteryPercent}%",
                                                 style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = AmorMetaSnasmFont,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                                             )
@@ -893,6 +938,7 @@ fun LongDistanceScreen(
                             Text(
                                 text = partnerStatus?.moodLabel ?: "Aún sin conectar o sin actualizar estado",
                                 style = MaterialTheme.typography.titleMedium,
+                                fontFamily = AmorDisplayLetterFont,
                                 fontWeight = FontWeight.Bold
                             )
                             if (!partnerStatus?.moodNote.isNullOrBlank()) {
@@ -922,6 +968,7 @@ fun LongDistanceScreen(
                         Text(
                             text = if (bondMode == BondMode.FRIENDS) "¿Cómo va tu ánimo hoy? ✨" else "¿Cómo te sientes hoy hacia tu pareja? 💞",
                             style = MaterialTheme.typography.titleMedium,
+                            fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         FlowRow(
@@ -932,10 +979,11 @@ fun LongDistanceScreen(
                                 FilterChip(
                                     selected = selectedLabel == option.label,
                                     onClick = {
+                                        playSound(AppSoundEffect.CHIP_SELECT)
                                         selectedEmoji = option.emoji
                                         selectedLabel = option.label
                                     },
-                                    label = { Text("${option.emoji} ${option.label}") },
+                                    label = { Text("${option.emoji} ${option.label}", fontFamily = AmorMetaSnasmFont) },
                                     modifier = Modifier.testTag("mood_chip_${option.label}")
                                 )
                             }
@@ -954,7 +1002,10 @@ fun LongDistanceScreen(
                         )
 
                         Button(
-                            onClick = { onUpdateMyMood(selectedEmoji, selectedLabel, moodNote, currentDaySlotLabel()) },
+                            onClick = {
+                                playSound(AppSoundEffect.SUCCESS)
+                                onUpdateMyMood(selectedEmoji, selectedLabel, moodNote, currentDaySlotLabel())
+                            },
                             shape = amorControlShape(),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -987,7 +1038,10 @@ fun LongDistanceScreen(
             // Varka Distance Date Ideas Shortcut
             item {
                 OutlinedButton(
-                    onClick = onOpenDistanceDateAi,
+                    onClick = {
+                        playSound(AppSoundEffect.AI_START)
+                        onOpenDistanceDateAi()
+                    },
                     shape = amorControlShape(),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1002,6 +1056,7 @@ fun LongDistanceScreen(
                         } else {
                             "Pedir a Varka una Cita a Distancia ✨"
                         },
+                        fontFamily = AmorMetaSnasmFont,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -1032,6 +1087,7 @@ private fun CityPillCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelSmall,
+                    fontFamily = AmorMetaSnasmFont,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
@@ -1049,6 +1105,7 @@ private fun CityPillCard(
                         Text(
                             text = "${batteryPercent}%",
                             style = MaterialTheme.typography.labelSmall,
+                            fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )

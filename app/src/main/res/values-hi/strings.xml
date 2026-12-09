@@ -1,0 +1,123 @@
+<resources>
+    <string name="app_name">Amor Diario</string>
+    <string name="widget_description">NoteIt चित्र, फ़ोटो, जुड़े हुए दिन, पालतू साथी, मूड और लाइव मौसम दिखाता है।</string>
+    <string name="widget_noteit_title">Amor Diario · NoteIt फ़ोटो</string>
+    <string name="widget_noteit_description">फ़िल्टर के साथ नवीनतम साझा चित्र या फ़ोटो देखने के लिए चौकोर फ़्रेम।</string>
+    <string name="widget_pet_mood_title">Amor Diario · पालतू साथी और मूड</string>
+    <string name="widget_pet_mood_description">आपका साझा पालतू साथी, दैनिक मूड, लाइव मौसम और पुनर्मिलन उल्टी गिनती दिखाता है।</string>
+    <string name="widget_days_together_title">Amor Diario · साथ बिताए दिन</string>
+    <string name="widget_days_together_description">सटीक दिनों, शुरुआती तारीख और उल्टी गिनती वाला सुंदर काउंटर।</string>
+    <string name="widget_glance_couple_days_title">Amor Diario · बंधन और दिन (Glance)</string>
+    <string name="widget_glance_couple_days_description">थीम के अनुसार साझा दिन, अवतार, मूड और अंतिम सक्रिय समय दिखाता है।</string>
+    <string name="widget_glance_distance_msg_title">Amor Diario · दूरी और संदेश</string>
+    <string name="widget_glance_distance_msg_description">लाइव दूरी, अपडेट समय और नवीनतम चैट संदेश का पूर्वावलोकन दिखाता है।</string>
+    <string name="widget_glance_heartbeat_title">Amor Diario · त्वरित धड़कन</string>
+    <string name="widget_glance_heartbeat_description">होम स्क्रीन से तुरंत हग या हार्टबीट भेजने का सीधा बटन।</string>
+
+    <!-- Onboarding Tutorial -->
+    <string name="onboarding_skip">छोड़ें</string>
+    <string name="onboarding_skip_pipboy">[ SKIP ]</string>
+    <string name="onboarding_prev">पिछला</string>
+    <string name="onboarding_next">अगला</string>
+    <string name="onboarding_next_pipboy">NEXT</string>
+    <string name="onboarding_finish">शुरू करें</string>
+    <string name="onboarding_finish_pipboy">BOOT_SYSTEM</string>
+    <string name="onboarding_step1_badge">चरण 1 · साझा स्थान</string>
+    <string name="onboarding_step1_title">आपका निजी जोड़ी या मित्र स्थान</string>
+    <string name="onboarding_step1_desc">नोट्स भेजें, मूड साझा करें, निजी चैट में बात करें और खास तारीखें साथ सहेजें।</string>
+    <string name="onboarding_step1_tip">त्वरित हग, दैनिक पत्र और NoteIt चित्र शामिल हैं</string>
+    <string name="onboarding_step2_badge">चरण 2 · इंटरैक्टिव पालतू</string>
+    <string name="onboarding_step2_title">साथ में अपने पालतू की देखभाल करें</string>
+    <string name="onboarding_step2_desc">कनेक्शन टैब में अपने पालतू को खिलाएं, दुलारें और सजाएं। प्रतिक्रिया और ध्वनि के लिए टैप करें।</string>
+    <string name="onboarding_step2_tip">पोशाकें अनलॉक करें और रोज़ स्तर बढ़ाएं</string>
+    <string name="onboarding_step3_badge">चरण 3 · वॉयस और वीडियो</string>
+    <string name="onboarding_step3_title">वॉयस और वीडियो कॉल</string>
+    <string name="onboarding_step3_desc">होम या चैट से सीधे रीयल-टाइम वॉयस या वीडियो कॉल शुरू करें।</string>
+    <string name="onboarding_step3_tip">स्क्रीन पर स्पीकर, म्यूट और कैमरा नियंत्रण</string>
+    <string name="onboarding_step4_badge">चरण 4 · स्वास्थ्य और नींद</string>
+    <string name="onboarding_step4_title">अपनी नींद के घंटे दर्ज करें</string>
+    <string name="onboarding_step4_desc">सोने और जागने का समय दर्ज करें। हम अपने आप कुल आराम के घंटे जोड़ते हैं।</string>
+    <string name="onboarding_step4_tip">अपना दैनिक सारांश और साथी का आराम देखें</string>
+    <string name="onboarding_step5_badge">चरण 5 · दोस्त और @यूज़रनेम</string>
+    <string name="onboarding_step5_title">फ्रेंड्स स्पेस और @यूज़रनेम</string>
+    <string name="onboarding_step5_desc">फ्रेंड्स स्पेस में झटपट अभिवादन भेजें, सेटिंग्स में अपना अनोखा @यूज़रनेम बदलें और पसंदीदा थीम चुनें।</string>
+    <string name="onboarding_step5_tip">जब भी विचारों की ज़रूरत हो, Varka AI आपकी मदद के लिए है</string>
+
+    <!-- Home Quick Guide -->
+    <string name="home_quick_guide_title">Amor Diario त्वरित गाइड ✨</string>
+    <string name="home_quick_guide_close_desc">गाइड बंद करें</string>
+    <string name="home_quick_guide_body">• देखभाल और प्रतिक्रियाओं के लिए कनेक्शन टैब में पालतू कार्ड पर टैप करें।\n• विचारों या नोट्स के लिए नीचे दाईं ओर Varka बटन का उपयोग करें।</string>
+    <string name="home_quick_guide_pet_btn">पालतू पर जाएं</string>
+    <string name="home_quick_guide_ok_btn">समझ गया</string>
+
+    <!-- Settings Identity & Tutorial -->
+    <string name="settings_replay_tutorial">स्वागत ट्यूटोरियल देखें</string>
+    <string name="settings_identity_title">आपका अनोखा @यूज़रनेम</string>
+    <string name="settings_identity_syncing">\@सिंक हो रहा है…</string>
+    <string name="settings_identity_unavailable">उपलब्ध नहीं</string>
+    <string name="settings_identity_load_error">आपका @यूज़रनेम लोड नहीं हो सका। पुनः प्रयास करें।</string>
+    <string name="settings_identity_retry_desc">यूज़रनेम फिर से लोड करें</string>
+    <string name="settings_identity_copy_desc">यूज़रनेम कॉपी करें</string>
+    <string name="settings_username_change_title">@यूज़रनेम बदलें</string>
+    <string name="settings_username_rules_hint">छोटे अक्षर, अंक, डॉट (.) और अंडरस्कोर (_) 3 से 20 वर्ण तक।</string>
+    <string name="settings_username_input_label">नया यूज़रनेम</string>
+    <string name="settings_username_input_placeholder">example.26</string>
+    <string name="settings_username_preview_empty">पूर्वावलोकन: \@</string>
+    <string name="settings_username_preview_fmt">पूर्वावलोकन: \@%1$s</string>
+    <string name="settings_username_checking_fmt">\@%1$s की जांच हो रही है…</string>
+    <string name="settings_username_available_fmt">\@%1$s उपलब्ध है</string>
+    <string name="settings_username_same_as_current">यह पहले से ही आपका वर्तमान @यूज़रनेम है।</string>
+    <string name="settings_username_taken_fmt">\@%1$s पहले से लिया जा चुका है।</string>
+    <string name="settings_username_retry_check">जांच फिर से करें</string>
+    <string name="settings_username_saving">सहेजा जा रहा है…</string>
+    <string name="settings_username_save_btn">@यूज़रनेम सहेजें</string>
+
+    <!-- Friend Requests & Invite Dialog -->
+    <string name="connect_dialog_title">बंधन जोड़ें ✨</string>
+    <string name="connect_dialog_your_id_label">आपकी अनोखी यूज़र आईडी</string>
+    <string name="connect_dialog_share_hint">अनुरोध पाने के लिए इसे साझा करें</string>
+    <string name="connect_dialog_copy_id_desc">मेरी आईडी कॉपी करें</string>
+    <string name="connect_dialog_share_link_desc">आमंत्रण लिंक साझा करें</string>
+    <string name="connect_dialog_share_chooser_title">Amor Diario पर आमंत्रित करें</string>
+    <string name="connect_dialog_share_unavailable">अभी साझा करने के लिए कोई ऐप उपलब्ध नहीं है।</string>
+
+    <!-- Friends Space -->
+    <string name="friends_space_title">फ्रेंड्स स्पेस 🤝</string>
+    <string name="friends_space_subtitle">आपके जोड़ी स्थान से अलग हल्के नोट्स, नमस्ते और प्रतिक्रियाएं</string>
+    <string name="friends_space_back_desc">होम पर लौटें</string>
+    <string name="friends_space_add_desc">दोस्त जोड़ें</string>
+    <string name="friends_space_offline_banner">ऑफ़लाइन मोड: सहेजे गए दोस्त दिखाए जा रहे हैं।</string>
+    <string name="friends_space_empty_title">अभी कोई दोस्त नहीं जोड़ा गया है</string>
+    <string name="friends_space_empty_desc">Amor Diario @ID से किसी दोस्त को जोड़ें या त्वरित अभिवादन के लिए नया संपर्क बनाएं।</string>
+    <string name="friends_space_empty_add_btn">पहला दोस्त जोड़ें</string>
+
+    <!-- Varka AI Dialog -->
+    <string name="varka_dialog_title">Varka · Amor Diario AI</string>
+    <string name="varka_dialog_subtitle_friends">सबसे अच्छे दोस्तों के लिए स्मार्ट सहायक</string>
+    <string name="varka_dialog_subtitle_couple">भावनात्मक सहायक और जोड़ी के विचार</string>
+    <string name="varka_dialog_close_desc">Varka बंद करें</string>
+    <string name="varka_dialog_loading">आपके लिए कुछ खास लिखा जा रहा है…</string>
+    <string name="varka_dialog_cancel">रद्द करें</string>
+    <string name="varka_dialog_retry">पुनः प्रयास</string>
+    <string name="varka_dialog_close">बंद करें</string>
+    <string name="varka_dialog_generate">Varka से बनाएं</string>
+    <string name="varka_dialog_generating">Varka लिख रहा है…</string>
+
+    <!-- Language Selector & Navigation -->
+    <string name="settings_language_title">ऐप की भाषा 🌐</string>
+    <string name="settings_language_subtitle">ES, EN, JA, KO या HI में से चुनें (स्पष्ट फ़ॉन्ट फ़ॉलबैक सहित)</string>
+    <string name="nav_home">होम</string>
+    <string name="nav_map">मैप</string>
+    <string name="nav_chat">चैट</string>
+    <string name="nav_games">खेल</string>
+    <string name="nav_couple">जोड़ी</string>
+    <string name="nav_friends">दोस्त</string>
+    <string name="nav_settings">सेटिंग्स</string>
+    <string name="auth_google_signin">Google से साइन इन करें</string>
+    <string name="auth_connecting">कनेक्ट हो रहा है...</string>
+    <string name="auth_checking_session">सत्र की जांच हो रही है...</string>
+    <string name="auth_mode_badge">निजी स्थान</string>
+    <string name="auth_tagline">रीयल-टाइम में जुड़ने के लिए आपका निजी स्थान।</string>
+    <string name="auth_privacy">गोपनीयता</string>
+    <string name="auth_terms">शर्तें</string>
+</resources>

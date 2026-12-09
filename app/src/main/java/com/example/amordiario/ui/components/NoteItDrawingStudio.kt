@@ -94,6 +94,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.amordiario.data.CoupleMemoryDoc
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.CanvasPaperStyle
 import com.example.amordiario.util.DrawingStroke
 import com.example.amordiario.util.ImageAndDrawingCodec
@@ -122,6 +125,7 @@ fun NoteItDrawingStudio(
     onDismiss: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val playSound = rememberPlaySound()
 
     var loadedPhoto by remember(initialPhotoBase64) {
         mutableStateOf(ImageAndDrawingCodec.decodeBase64ToBitmap(initialPhotoBase64))
@@ -210,6 +214,7 @@ fun NoteItDrawingStudio(
                 Text(
                     text = "Estudio NoteIt: Dibujos y Fotos 🎨",
                     style = MaterialTheme.typography.titleLarge,
+                    fontFamily = AmorDisplayLetterFont,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
@@ -219,7 +224,10 @@ fun NoteItDrawingStudio(
                 )
             }
             if (onDismiss != null) {
-                IconButton(onClick = onDismiss) {
+                IconButton(onClick = {
+                    playSound(AppSoundEffect.TAP)
+                    onDismiss()
+                }) {
                     Icon(Icons.Default.Close, contentDescription = "Cerrar estudio")
                 }
             }
@@ -235,6 +243,7 @@ fun NoteItDrawingStudio(
         ) {
             Button(
                 onClick = {
+                    playSound(AppSoundEffect.CARD_OPEN)
                     photoPickerLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
@@ -249,25 +258,34 @@ fun NoteItDrawingStudio(
 
             if (loadedPhoto != null) {
                 OutlinedButton(
-                    onClick = { rotationDegrees = (rotationDegrees + 90) % 360 },
+                    onClick = {
+                        playSound(AppSoundEffect.TAP)
+                        rotationDegrees = (rotationDegrees + 90) % 360
+                    },
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Icon(Icons.Default.RotateRight, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Rotar")
+                    Text("Rotar", fontFamily = AmorMetaSnasmFont)
                 }
                 OutlinedButton(
-                    onClick = { loadedPhoto = null },
+                    onClick = {
+                        playSound(AppSoundEffect.TAP)
+                        loadedPhoto = null
+                    },
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("Quitar Foto")
+                    Text("Quitar Foto", fontFamily = AmorMetaSnasmFont)
                 }
             } else {
                 CanvasPaperStyle.entries.forEach { style ->
                     FilterChip(
                         selected = paperStyle == style,
-                        onClick = { paperStyle = style },
-                        label = { Text(style.label) }
+                        onClick = {
+                            playSound(AppSoundEffect.CHIP_SELECT)
+                            paperStyle = style
+                        },
+                        label = { Text(style.label, fontFamily = AmorMetaSnasmFont) }
                     )
                 }
             }
@@ -289,7 +307,7 @@ fun NoteItDrawingStudio(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.PhotoFilter, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Editor de Foto", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text("Editor de Foto", style = MaterialTheme.typography.labelLarge, fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.Bold)
                     }
                     Row(
                         modifier = Modifier
@@ -300,8 +318,11 @@ fun NoteItDrawingStudio(
                         PhotoFilterPreset.entries.forEach { preset ->
                             FilterChip(
                                 selected = photoFilter == preset,
-                                onClick = { photoFilter = preset },
-                                label = { Text("${preset.emoji} ${preset.label}") }
+                                onClick = {
+                                    playSound(AppSoundEffect.CHIP_SELECT)
+                                    photoFilter = preset
+                                },
+                                label = { Text("${preset.emoji} ${preset.label}", fontFamily = AmorMetaSnasmFont) }
                             )
                         }
                     }
@@ -311,7 +332,7 @@ fun NoteItDrawingStudio(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Brillo", style = MaterialTheme.typography.labelSmall)
+                            Text("Brillo", style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont)
                             Slider(
                                 value = brightness,
                                 onValueChange = { brightness = it },
@@ -319,7 +340,7 @@ fun NoteItDrawingStudio(
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Contraste", style = MaterialTheme.typography.labelSmall)
+                            Text("Contraste", style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont)
                             Slider(
                                 value = contrast,
                                 onValueChange = { contrast = it },
@@ -498,7 +519,10 @@ fun NoteItDrawingStudio(
                 StudioTool.entries.forEach { tool ->
                     FilterChip(
                         selected = activeTool == tool,
-                        onClick = { activeTool = tool },
+                        onClick = {
+                            playSound(AppSoundEffect.CHIP_SELECT)
+                            activeTool = tool
+                        },
                         label = { Text(tool.emoji) },
                         modifier = Modifier.testTag("studio_tool_${tool.name.lowercase()}")
                     )
@@ -507,6 +531,7 @@ fun NoteItDrawingStudio(
             Row {
                 IconButton(
                     onClick = {
+                        playSound(AppSoundEffect.TAP)
                         if (strokes.isNotEmpty()) {
                             undoneStrokes.add(strokes.removeAt(strokes.lastIndex))
                         } else if (placedStickers.isNotEmpty()) {
@@ -518,6 +543,7 @@ fun NoteItDrawingStudio(
                 }
                 IconButton(
                     onClick = {
+                        playSound(AppSoundEffect.TAP)
                         if (undoneStrokes.isNotEmpty()) {
                             strokes.add(undoneStrokes.removeAt(undoneStrokes.lastIndex))
                         }
@@ -527,6 +553,7 @@ fun NoteItDrawingStudio(
                 }
                 IconButton(
                     onClick = {
+                        playSound(AppSoundEffect.TAP)
                         strokes.clear()
                         undoneStrokes.clear()
                         placedStickers.clear()
@@ -560,7 +587,10 @@ fun NoteItDrawingStudio(
                                     color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                                     shape = CircleShape
                                 )
-                                .clickable { selectedColorInt = col }
+                                .clickable {
+                                    playSound(AppSoundEffect.CHIP_SELECT)
+                                    selectedColorInt = col
+                                }
                         )
                     }
                 }
@@ -573,8 +603,11 @@ fun NoteItDrawingStudio(
                     ).forEach { (label, wNorm) ->
                         FilterChip(
                             selected = brushWidthNorm == wNorm,
-                            onClick = { brushWidthNorm = wNorm },
-                            label = { Text(label) }
+                            onClick = {
+                                playSound(AppSoundEffect.CHIP_SELECT)
+                                brushWidthNorm = wNorm
+                            },
+                            label = { Text(label, fontFamily = AmorMetaSnasmFont) }
                         )
                     }
                 }
@@ -594,7 +627,10 @@ fun NoteItDrawingStudio(
                     stickers.forEach { em ->
                         FilterChip(
                             selected = selectedSticker == em,
-                            onClick = { selectedSticker = em },
+                            onClick = {
+                                playSound(AppSoundEffect.CHIP_SELECT)
+                                selectedSticker = em
+                            },
                             label = { Text(em, fontSize = 18.sp) }
                         )
                     }
@@ -632,12 +668,14 @@ fun NoteItDrawingStudio(
                 onClick = {
                     val b64 = exportBase64()
                     if (b64 != null) {
+                        playSound(AppSoundEffect.MSG_SENT)
                         val finalTitle = artworkTitle.trim().ifBlank {
                             captionText.trim().ifBlank { "Dibujo NoteIt" }
                         }
                         onSendNoteItToChat(finalTitle, b64)
                         onDismiss?.invoke()
                     } else {
+                        playSound(AppSoundEffect.ERROR)
                         Toast.makeText(context, "Imagen demasiado pesada para enviar.", Toast.LENGTH_SHORT).show()
                     }
                 },
@@ -655,10 +693,13 @@ fun NoteItDrawingStudio(
                 onClick = {
                     val b64 = exportBase64()
                     if (b64 != null) {
+                        playSound(AppSoundEffect.SUCCESS)
                         val finalTitle = artworkTitle.trim().ifBlank {
                             captionText.trim().ifBlank { "Obra de Amor 🎨" }
                         }
                         onSaveNoteItToGallery(finalTitle, captionText.ifBlank { "Creado en Estudio NoteIt" }, b64)
+                    } else {
+                        playSound(AppSoundEffect.ERROR)
                     }
                 },
                 shape = RoundedCornerShape(14.dp),
@@ -669,7 +710,7 @@ fun NoteItDrawingStudio(
             ) {
                 Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Guardar y Widget")
+                Text("Guardar y Widget", fontFamily = AmorMetaSnasmFont)
             }
         }
 
@@ -678,6 +719,7 @@ fun NoteItDrawingStudio(
             Text(
                 text = "Galería de Dibujos y Fotos (${savedDrawings.size}) 🖼️",
                 style = MaterialTheme.typography.titleMedium,
+                fontFamily = AmorDisplayLetterFont,
                 fontWeight = FontWeight.Bold
             )
             FlowRow(
@@ -710,6 +752,7 @@ fun NoteItDrawingStudio(
                                         .aspectRatio(1f)
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable {
+                                            playSound(AppSoundEffect.TAP)
                                             loadedPhoto = bmp
                                             strokes.clear()
                                             placedStickers.clear()
@@ -721,6 +764,7 @@ fun NoteItDrawingStudio(
                             Text(
                                 text = art.title,
                                 style = MaterialTheme.typography.labelLarge,
+                                fontFamily = AmorMetaSnasmFont,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
@@ -730,6 +774,7 @@ fun NoteItDrawingStudio(
                             ) {
                                 IconButton(
                                     onClick = {
+                                        playSound(AppSoundEffect.SUCCESS)
                                         art.imageBase64?.let { onPinWidgetWithImage(it) }
                                     },
                                     modifier = Modifier.size(34.dp)
@@ -738,6 +783,7 @@ fun NoteItDrawingStudio(
                                 }
                                 IconButton(
                                     onClick = {
+                                        playSound(AppSoundEffect.MSG_SENT)
                                         art.imageBase64?.let { onSendNoteItToChat(art.title, it) }
                                     },
                                     modifier = Modifier.size(34.dp)
@@ -745,7 +791,10 @@ fun NoteItDrawingStudio(
                                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Enviar al chat", modifier = Modifier.size(18.dp))
                                 }
                                 IconButton(
-                                    onClick = { onDeleteDrawing(art.id) },
+                                    onClick = {
+                                        playSound(AppSoundEffect.TAP)
+                                        onDeleteDrawing(art.id)
+                                    },
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(Icons.Default.Delete, contentDescription = "Eliminar", modifier = Modifier.size(18.dp))

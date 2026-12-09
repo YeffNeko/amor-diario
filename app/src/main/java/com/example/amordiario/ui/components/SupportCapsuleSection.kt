@@ -39,6 +39,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.amordiario.data.CoupleMemoryDoc
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.ui.theme.AmorReadableBodyFont
+import com.example.amordiario.util.AppSoundEffect
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,6 +57,7 @@ fun SupportCapsuleSection(
     onDeleteCapsule: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val playSound = rememberPlaySound()
     var title by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
     var hint by remember { mutableStateOf("") }
@@ -81,11 +86,13 @@ fun SupportCapsuleSection(
                         Text(
                             text = "Cápsula para Días Difíciles",
                             style = MaterialTheme.typography.titleMedium,
+                            fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "Deja notas de aliento selladas para cuando $partnerName necesite ánimo hoy.",
                             style = MaterialTheme.typography.bodySmall,
+                            fontFamily = AmorReadableBodyFont,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -120,6 +127,7 @@ fun SupportCapsuleSection(
                 Button(
                     onClick = {
                         if (body.isNotBlank()) {
+                            playSound(AppSoundEffect.HEARTBEAT)
                             onCreateCapsule(title, body, hint)
                             title = ""
                             body = ""
@@ -154,16 +162,22 @@ fun SupportCapsuleSection(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text("💛", fontSize = 32.sp)
-                    Text("Aún no hay cápsulas selladas", fontWeight = FontWeight.Bold)
+                    Text("Aún no hay cápsulas selladas", fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
                     Text(
                         "Escribe una cápsula de cariño para abrazar a tu pareja en un día complicado.",
                         style = MaterialTheme.typography.bodySmall,
+                        fontFamily = AmorReadableBodyFont,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         } else {
-            Text("Cápsulas Guardadas (${capsules.size}) 💛", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "Cápsulas Guardadas (${capsules.size}) 💛",
+                style = MaterialTheme.typography.titleSmall,
+                fontFamily = AmorDisplayLetterFont,
+                fontWeight = FontWeight.Bold
+            )
             capsules.forEach { cap ->
                 val isAuthor = cap.authorUid == currentUserId
                 val isOpened = cap.openedAtMillis != null
@@ -198,7 +212,7 @@ fun SupportCapsuleSection(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
-                                    Text(cap.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(cap.title, style = MaterialTheme.typography.titleSmall, fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
                                     Text(
                                         text = buildString {
                                             append(cap.category ?: "Cápsula")
@@ -212,12 +226,16 @@ fun SupportCapsuleSection(
                                             }
                                         },
                                         style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = AmorMetaSnasmFont,
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
                             if (isAuthor) {
-                                IconButton(onClick = { onDeleteCapsule(cap.id) }) {
+                                IconButton(onClick = {
+                                    playSound(AppSoundEffect.TAP)
+                                    onDeleteCapsule(cap.id)
+                                }) {
                                     Icon(Icons.Default.Delete, contentDescription = "Eliminar cápsula")
                                 }
                             }
@@ -232,6 +250,7 @@ fun SupportCapsuleSection(
                                 Text(
                                     text = cap.body,
                                     style = MaterialTheme.typography.bodyMedium,
+                                    fontFamily = AmorReadableBodyFont,
                                     modifier = Modifier.padding(12.dp)
                                 )
                             }
@@ -249,11 +268,15 @@ fun SupportCapsuleSection(
                                 Text(
                                     text = "🔒 Cápsula sellada con cariño para cuando necesites apoyo",
                                     style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = AmorMetaSnasmFont,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                             Button(
-                                onClick = { onOpenCapsule(cap) },
+                                onClick = {
+                                    playSound(AppSoundEffect.CARD_OPEN)
+                                    onOpenCapsule(cap)
+                                },
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()

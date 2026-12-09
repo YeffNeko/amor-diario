@@ -41,6 +41,10 @@ import androidx.compose.ui.unit.sp
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.CoupleRecipeDoc
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.ui.theme.AmorReadableBodyFont
+import com.example.amordiario.util.AppSoundEffect
 
 @Composable
 fun HomeDateSection(
@@ -51,6 +55,7 @@ fun HomeDateSection(
     onDeleteHomeDate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val playSound = rememberPlaySound()
     val recipeSuggestions = remember(recipes) {
         (recipes.map { "${it.emoji ?: "🍳"} ${it.title}" } + CoupleContentRepository.homeDateRecipeSuggestions)
             .distinct()
@@ -88,11 +93,13 @@ fun HomeDateSection(
                         Text(
                             text = "Modo Cita en Casa 🕯️🍿",
                             style = MaterialTheme.typography.titleMedium,
+                            fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "Combina receta + película + ambiente para una noche acogedora.",
                             style = MaterialTheme.typography.bodySmall,
+                            fontFamily = AmorReadableBodyFont,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -109,10 +116,11 @@ fun HomeDateSection(
                         FilterChip(
                             selected = customRecipe.isBlank() && selectedRecipe == rec,
                             onClick = {
+                                playSound(AppSoundEffect.CHIP_SELECT)
                                 selectedRecipe = rec
                                 customRecipe = ""
                             },
-                            label = { Text(rec, maxLines = 1) }
+                            label = { Text(rec, maxLines = 1, fontFamily = AmorMetaSnasmFont) }
                         )
                     }
                 }
@@ -136,10 +144,11 @@ fun HomeDateSection(
                         FilterChip(
                             selected = customMovie.isBlank() && selectedMovie == mov,
                             onClick = {
+                                playSound(AppSoundEffect.CHIP_SELECT)
                                 selectedMovie = mov
                                 customMovie = ""
                             },
-                            label = { Text(mov, maxLines = 1) }
+                            label = { Text(mov, maxLines = 1, fontFamily = AmorMetaSnasmFont) }
                         )
                     }
                 }
@@ -162,8 +171,11 @@ fun HomeDateSection(
                     CoupleContentRepository.homeDateAmbiences.forEach { amb ->
                         FilterChip(
                             selected = selectedAmbience == amb,
-                            onClick = { selectedAmbience = amb },
-                            label = { Text(amb, maxLines = 1) }
+                            onClick = {
+                                playSound(AppSoundEffect.CHIP_SELECT)
+                                selectedAmbience = amb
+                            },
+                            label = { Text(amb, maxLines = 1, fontFamily = AmorMetaSnasmFont) }
                         )
                     }
                 }
@@ -183,7 +195,12 @@ fun HomeDateSection(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Vista previa de su Cita en Casa:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            "Vista previa de su Cita en Casa:",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = AmorMetaSnasmFont,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                         Text("🍳 $effectiveRecipe", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                         Text("🎬 $effectiveMovie", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                         Text("✨ $selectedAmbience", style = MaterialTheme.typography.bodySmall)
@@ -196,6 +213,7 @@ fun HomeDateSection(
                 ) {
                     Button(
                         onClick = {
+                            playSound(AppSoundEffect.SUCCESS)
                             onSaveHomeDate(effectiveRecipe, effectiveMovie, selectedAmbience, note)
                             note = ""
                         },
@@ -209,6 +227,7 @@ fun HomeDateSection(
                     }
                     OutlinedButton(
                         onClick = {
+                            playSound(AppSoundEffect.MSG_SENT)
                             onShareHomeDateToChat(
                                 "🕯️ ¡Propuesta de Cita en Casa!\n" +
                                     "🍳 Cena: $effectiveRecipe\n" +
@@ -224,7 +243,7 @@ fun HomeDateSection(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Invitar")
+                        Text("Invitar", fontFamily = AmorMetaSnasmFont)
                     }
                 }
             }
@@ -234,6 +253,7 @@ fun HomeDateSection(
             Text(
                 text = "Nuestras Citas en Casa (${homeDates.size}) 🕯️",
                 style = MaterialTheme.typography.titleSmall,
+                fontFamily = AmorDisplayLetterFont,
                 fontWeight = FontWeight.Bold
             )
             homeDates.forEach { dateDoc ->
@@ -249,11 +269,14 @@ fun HomeDateSection(
                             Text(dateDoc.emoji ?: "🕯️", fontSize = 24.sp)
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(dateDoc.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                Text(dateDoc.body, style = MaterialTheme.typography.bodySmall)
+                                Text(dateDoc.title, style = MaterialTheme.typography.titleSmall, fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
+                                Text(dateDoc.body, style = MaterialTheme.typography.bodySmall, fontFamily = AmorReadableBodyFont)
                             }
                         }
-                        IconButton(onClick = { onDeleteHomeDate(dateDoc.id) }) {
+                        IconButton(onClick = {
+                            playSound(AppSoundEffect.TAP)
+                            onDeleteHomeDate(dateDoc.id)
+                        }) {
                             Icon(Icons.Default.Delete, contentDescription = "Eliminar cita en casa")
                         }
                     }

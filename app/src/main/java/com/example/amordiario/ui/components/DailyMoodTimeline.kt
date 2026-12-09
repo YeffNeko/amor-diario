@@ -39,6 +39,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemoryDoc
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.ui.theme.AmorReadableBodyFont
+import com.example.amordiario.util.AppSoundEffect
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -73,6 +77,7 @@ fun DailyMoodTimelineCard(
     onLogMood: (emoji: String, label: String, note: String?, timeSlot: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val playSound = rememberPlaySound()
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     var selectedMood by remember { mutableStateOf(CoupleContentRepository.moodOptions[2]) }
     var quickNote by remember { mutableStateOf("") }
@@ -110,11 +115,13 @@ fun DailyMoodTimelineCard(
                     Text(
                         text = "Ánimo Durante el Día 🌤️",
                         style = MaterialTheme.typography.titleMedium,
+                        fontFamily = AmorDisplayLetterFont,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "Registro por momentos de $myName y $partnerName (${currentDaySlotLabel()})",
                         style = MaterialTheme.typography.bodySmall,
+                        fontFamily = AmorReadableBodyFont,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -125,6 +132,7 @@ fun DailyMoodTimelineCard(
                     Text(
                         text = "${todayEntries.size} hoy",
                         style = MaterialTheme.typography.labelSmall,
+                        fontFamily = AmorMetaSnasmFont,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -144,10 +152,11 @@ fun DailyMoodTimelineCard(
                         FilterChip(
                             selected = selectedMood.label == option.label,
                             onClick = {
+                                playSound(AppSoundEffect.SUCCESS)
                                 selectedMood = option
                                 onLogMood(option.emoji, option.label, null, currentDaySlotLabel())
                             },
-                            label = { Text("${option.emoji} ${option.label}", maxLines = 1) },
+                            label = { Text("${option.emoji} ${option.label}", maxLines = 1, fontFamily = AmorMetaSnasmFont) },
                             modifier = Modifier.testTag("home_mood_quick_${option.label}")
                         )
                     }
@@ -160,8 +169,11 @@ fun DailyMoodTimelineCard(
                     CoupleContentRepository.moodOptions.forEach { option ->
                         FilterChip(
                             selected = selectedMood.label == option.label,
-                            onClick = { selectedMood = option },
-                            label = { Text("${option.emoji} ${option.label}") },
+                            onClick = {
+                                playSound(AppSoundEffect.CHIP_SELECT)
+                                selectedMood = option
+                            },
+                            label = { Text("${option.emoji} ${option.label}", fontFamily = AmorMetaSnasmFont) },
                             modifier = Modifier.testTag("timeline_mood_chip_${option.label}")
                         )
                     }
@@ -179,6 +191,7 @@ fun DailyMoodTimelineCard(
                 )
                 Button(
                     onClick = {
+                        playSound(AppSoundEffect.SUCCESS)
                         onLogMood(
                             selectedMood.emoji,
                             selectedMood.label,
@@ -259,24 +272,28 @@ fun DailyMoodTimelineCard(
                                         Text(
                                             text = if (isMe) myName else partnerName,
                                             style = MaterialTheme.typography.labelMedium,
+                                            fontFamily = AmorMetaSnasmFont,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                         Text(
                                             text = "· ${entry.category ?: currentDaySlotLabel()}",
                                             style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = AmorMetaSnasmFont,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     Text(
                                         text = entry.title,
                                         style = MaterialTheme.typography.bodyMedium,
+                                        fontFamily = AmorDisplayLetterFont,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     if (entry.body.isNotBlank() && entry.body != entry.title) {
                                         Text(
                                             text = entry.body,
                                             style = MaterialTheme.typography.bodySmall,
+                                            fontFamily = AmorReadableBodyFont,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
@@ -294,6 +311,7 @@ fun DailyMoodTimelineCard(
                                     Text(
                                         text = timeText,
                                         style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = AmorMetaSnasmFont,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -328,6 +346,7 @@ private fun PartnerLatestMoodPill(
                 Text(
                     text = ownerName,
                     style = MaterialTheme.typography.labelSmall,
+                    fontFamily = AmorMetaSnasmFont,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -345,6 +364,7 @@ private fun PartnerLatestMoodPill(
                         Text(
                             text = timeFormatter.format(Date(ts)),
                             style = MaterialTheme.typography.labelSmall,
+                            fontFamily = AmorMetaSnasmFont,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }

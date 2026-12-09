@@ -44,14 +44,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.amordiario.R
 import com.example.amordiario.ai.CupidoAiMode
 import com.example.amordiario.data.BondMode
 import com.example.amordiario.ui.AiUiState
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.util.AppSoundEffect
+import com.example.amordiario.util.LocalSoundManager
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -68,9 +74,11 @@ fun CupidoAiDialog(
 ) {
     val isFriends = bondMode == BondMode.FRIENDS
     val focusManager = LocalFocusManager.current
+    val soundManager = LocalSoundManager.current
     var selectedMode by remember(initialMode) { mutableStateOf(initialMode) }
     var userContext by remember { mutableStateOf("") }
     val dismissCleanly: () -> Unit = {
+        soundManager?.play(AppSoundEffect.TAP)
         focusManager.clearFocus(force = true)
         onDismiss()
     }
@@ -105,23 +113,22 @@ fun CupidoAiDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "Varka · CoreLink AI",
-                                style = MaterialTheme.typography.titleLarge,
+                                text = stringResource(R.string.varka_dialog_title),
+                                style = MaterialTheme.typography.titleLarge.copy(fontFamily = AmorDisplayLetterFont),
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (isFriends) {
-                                    "Copiloto inteligente para mejores amigos"
-                                } else {
-                                    "Asistente emocional e ideas en pareja"
-                                },
+                                text = stringResource(
+                                    if (isFriends) R.string.varka_dialog_subtitle_friends
+                                    else R.string.varka_dialog_subtitle_couple
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                     IconButton(onClick = dismissCleanly) {
-                        Icon(Icons.Default.Close, contentDescription = "Cerrar Varka")
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.varka_dialog_close_desc))
                     }
                 }
 
@@ -133,10 +140,16 @@ fun CupidoAiDialog(
                         FilterChip(
                             selected = selectedMode == mode,
                             onClick = {
+                                soundManager?.play(AppSoundEffect.CHIP_SELECT)
                                 selectedMode = mode
                                 onModeSelected(mode)
                             },
-                            label = { Text("${mode.emoji} ${mode.label}") },
+                            label = {
+                                Text(
+                                    "${mode.emoji} ${mode.label}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont)
+                                )
+                            },
                             modifier = Modifier.testTag("ai_mode_${mode.name.lowercase()}")
                         )
                     }
@@ -157,8 +170,11 @@ fun CupidoAiDialog(
                         movieMoods.forEach { tag ->
                             FilterChip(
                                 selected = userContext.contains(tag, ignoreCase = true),
-                                onClick = { userContext = tag },
-                                label = { Text(tag, style = MaterialTheme.typography.labelSmall) }
+                                onClick = {
+                                    soundManager?.play(AppSoundEffect.CHIP_SELECT)
+                                    userContext = tag
+                                },
+                                label = { Text(tag, style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont)) }
                             )
                         }
                     }
@@ -230,11 +246,10 @@ fun CupidoAiDialog(
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isBusy) {
-                            "Inspirando a Varka..."
-                        } else {
-                            "Generar con Varka"
-                        },
+                        text = stringResource(
+                            if (isBusy) R.string.varka_dialog_generating
+                            else R.string.varka_dialog_generate
+                        ),
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         softWrap = false,
@@ -262,15 +277,23 @@ fun CupidoAiDialog(
                                 ) {
                                     CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
                                     Text(
-                                        text = "Escribiendo algo especial para ustedes...",
+                                        text = stringResource(R.string.varka_dialog_loading),
                                         style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.weight(1f)
                                     )
                                     OutlinedButton(
-                                        onClick = onReset,
+                                        onClick = {
+                                            soundManager?.play(AppSoundEffect.TAP)
+                                            onReset()
+                                        },
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
-                                        Text("Cancelar", maxLines = 1, softWrap = false)
+                                        Text(
+                                            stringResource(R.string.varka_dialog_cancel),
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
                                     }
                                 }
                             }
@@ -330,6 +353,7 @@ fun CupidoAiDialog(
                                     ) {
                                         OutlinedButton(
                                             onClick = {
+                                                soundManager?.play(AppSoundEffect.TAP)
                                                 focusManager.clearFocus(force = true)
                                                 onReset()
                                                 onAskAi(selectedMode, userContext.trim())
@@ -339,13 +363,13 @@ fun CupidoAiDialog(
                                         ) {
                                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Reintentar", maxLines = 1, softWrap = false)
+                                            Text(stringResource(R.string.varka_dialog_retry), maxLines = 1, softWrap = false)
                                         }
                                         OutlinedButton(
                                             onClick = dismissCleanly,
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                                         ) {
-                                            Text("Cerrar", maxLines = 1, softWrap = false)
+                                            Text(stringResource(R.string.varka_dialog_close), maxLines = 1, softWrap = false)
                                         }
                                     }
                                 }
@@ -380,13 +404,17 @@ private fun AiResultCard(
         ) {
             Text(
                 text = "${mode.emoji} ${mode.label}" + if (isStreaming) " · escribiendo..." else "",
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.copy(fontFamily = AmorMetaSnasmFont),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
                 text = text,
-                style = MaterialTheme.typography.bodyMedium,
+                style = if (mode == CupidoAiMode.LOVE_LETTER) {
+                    MaterialTheme.typography.bodyLarge.copy(fontFamily = AmorDisplayLetterFont)
+                } else {
+                    MaterialTheme.typography.bodyMedium
+                },
                 color = MaterialTheme.colorScheme.onSurface
             )
             if (!isStreaming) {
@@ -430,6 +458,7 @@ private fun AiResultCard(
                         ) {
                             Text(
                                 "Al Frasco 🍯",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis

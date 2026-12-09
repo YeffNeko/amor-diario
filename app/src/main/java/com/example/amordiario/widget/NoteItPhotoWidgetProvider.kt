@@ -34,7 +34,7 @@ class NoteItPhotoWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val prefs = context.getSharedPreferences(AmorWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
-            val title = prefs.getString(AmorWidgetProvider.KEY_COUPLE_TITLE, "🎨 NoteIt CoreLink") ?: "🎨 NoteIt CoreLink"
+            val title = prefs.getString(AmorWidgetProvider.KEY_COUPLE_TITLE, "🎨 NoteIt Amor Diario") ?: "🎨 NoteIt Amor Diario"
             val caption = prefs.getString(AmorWidgetProvider.KEY_NOTEIT_CAPTION, "💖 Toca para dibujar o enviar foto")
                 ?: "💖 Toca para dibujar o enviar foto"
             val themeKey = prefs.getString(AmorWidgetProvider.KEY_THEME_KEY, "rose_classic") ?: "rose_classic"

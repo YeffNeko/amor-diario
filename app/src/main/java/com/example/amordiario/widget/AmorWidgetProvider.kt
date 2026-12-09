@@ -208,7 +208,7 @@ class AmorWidgetProvider : AppWidgetProvider() {
             prefs.edit()
                 .putBoolean(KEY_IS_LOGGED_IN, false)
                 .putBoolean(KEY_HAS_COUPLE, false)
-                .putString(KEY_COUPLE_TITLE, "✨ CoreLink")
+                .putString(KEY_COUPLE_TITLE, "✨ Amor Diario")
                 .putString(KEY_MOOD, "🔒 Inicia sesión para sincronizar")
                 .putString(KEY_PARTNER_LAST_SEEN, "Sin sesión activa")
                 .putString(KEY_PARTNER_AVATAR_B64, "")
@@ -284,7 +284,7 @@ class AmorWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val coupleTitle = prefs.getString(KEY_COUPLE_TITLE, "✨ CoreLink") ?: "✨ CoreLink"
+            val coupleTitle = prefs.getString(KEY_COUPLE_TITLE, "✨ Amor Diario") ?: "✨ Amor Diario"
             val daysText = prefs.getString(KEY_DAYS, "❤️ Contando días juntos") ?: "❤️ Contando días juntos"
             val moodText = prefs.getString(KEY_MOOD, "🥰 Tu vínculo te piensa hoy") ?: "🥰 Tu vínculo te piensa hoy"
             val weatherText = prefs.getString(KEY_WEATHER, "🌤️ Clima real sincronizado") ?: "🌤️ Clima real sincronizado"

@@ -693,10 +693,14 @@ class LoveRepository(
                 if (!userSnap.exists()) {
                     throw IllegalStateException("Tu perfil aún no está listo. Intenta en unos segundos.")
                 }
-                val currentStoredUsername = UsernameHelper.normalize(
-                    userSnap.getString("username").orEmpty()
-                        .ifBlank { userSnap.getString("handle").orEmpty() }
+                val oldUsernameCandidates = listOf(
+                    UsernameHelper.normalize(userSnap.getString("username").orEmpty()),
+                    UsernameHelper.normalize(userSnap.getString("handle").orEmpty()),
+                    UsernameHelper.normalize(userSnap.getString("handleKey").orEmpty())
                 )
+                    .filter { UsernameHelper.isValidFormat(it) && it != newUsername }
+                    .distinct()
+
                 val oldHandleKey = userSnap.getString("handleKey").orEmpty()
                 if (oldHandleKey.isNotBlank() && oldHandleKey != newLegacyKey) {
                     oldLegacyKeyToRemove = oldHandleKey
@@ -707,15 +711,10 @@ class LoveRepository(
                 }
 
                 val targetSnap = transaction.get(newUsernameRef)
-                val oldUsernameRef = if (
-                    UsernameHelper.isValidFormat(currentStoredUsername) &&
-                    currentStoredUsername != newUsername
-                ) {
-                    db.collection("usernames").document(currentStoredUsername)
-                } else {
-                    null
+                val oldUsernameSnaps = oldUsernameCandidates.map { oldCandidate ->
+                    val oldRef = db.collection("usernames").document(oldCandidate)
+                    oldRef to transaction.get(oldRef)
                 }
-                val oldUsernameSnap = oldUsernameRef?.let { transaction.get(it) }
 
                 // 2. Verify uniqueness
                 if (targetSnap.exists()) {
@@ -725,7 +724,7 @@ class LoveRepository(
                     }
                 }
 
-                // 3. Atomic writes: claim new index, update user profile, delete previous index
+                // 3. Atomic writes: claim new index, update user profile, delete all previous indexes owned by uid
                 transaction.set(
                     newUsernameRef,
                     mapOf(
@@ -739,17 +738,15 @@ class LoveRepository(
                 val userUpdates = mutableMapOf<String, Any>(
                     "username" to newUsername,
                     "handle" to newHandleDisplay,
+                    "handleKey" to (newLegacyKey ?: ""),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                if (!newLegacyKey.isNullOrBlank()) {
-                    userUpdates["handleKey"] = newLegacyKey
-                }
                 transaction.update(userRef, userUpdates)
 
-                if (oldUsernameRef != null && oldUsernameSnap != null &&
-                    oldUsernameSnap.exists() && oldUsernameSnap.getString("uid") == uid
-                ) {
-                    transaction.delete(oldUsernameRef)
+                for ((oldRef, oldSnap) in oldUsernameSnaps) {
+                    if (oldSnap.exists() && oldSnap.getString("uid") == uid) {
+                        transaction.delete(oldRef)
+                    }
                 }
                 null
             }.await()
@@ -2612,7 +2609,8 @@ class LoveRepository(
         dayKey: String,
         bedTimeMinutes: Int,
         wakeTimeMinutes: Int,
-        note: String?
+        note: String?,
+        skipIfManualExists: Boolean = false
     ): Result<SleepRecordDoc> = withContext(Dispatchers.IO) {
         val cleanDayKey = dayKey.trim().replace(Regex("[^a-zA-Z0-9_-]"), "_").take(32).ifBlank {
             CoupleContentRepository.currentDayKey()
@@ -2639,6 +2637,31 @@ class LoveRepository(
             val existing = docRef.get().await()
 
             if (existing.exists()) {
+                if (skipIfManualExists) {
+                    val existingNote = existing.getString("note")
+                    if (existingNote?.startsWith(SleepHelper.AUTO_NOTE_PREFIX) != true) {
+                        val existingDoc = runCatching {
+                            existing.toObject(
+                                SleepRecordDoc::class.java,
+                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                            )
+                        }.getOrNull() ?: SleepRecordDoc(
+                            id = logId,
+                            coupleId = coupleId,
+                            userId = uid,
+                            authorName = cleanName,
+                            memberUids = cleanMembers,
+                            dayKey = cleanDayKey,
+                            bedTimeMinutes = safeBed,
+                            wakeTimeMinutes = safeWake,
+                            durationMinutes = durationMinutes,
+                            qualityKey = quality.key,
+                            note = existingNote,
+                            loggedAtMillis = nowMs
+                        )
+                        return@withContext Result.success(existingDoc)
+                    }
+                }
                 val updates = mutableMapOf<String, Any?>(
                     "authorName" to cleanName,
                     "dayKey" to cleanDayKey,
@@ -2691,6 +2714,66 @@ class LoveRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(FirestoreOperationException(OperationType.WRITE, path, e))
+        }
+    }
+
+    suspend fun syncPendingAutoSleep(preferences: LovePreferences): Result<SleepRecordDoc?> = withContext(Dispatchers.IO) {
+        val currentUser = auth.currentUser
+        val uid = currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return@withContext Result.success(null)
+        val state = preferences.readAutoSleepState()
+        if (!state.enabled || !state.hasPendingSync) {
+            return@withContext Result.success(null)
+        }
+        val dayKey = state.pendingSyncDayKey
+        val bedMin = state.pendingSyncBedMinutes
+        val wakeMin = state.pendingSyncWakeMinutes
+        val summary = "${SleepHelper.formatClockMinutes(bedMin)} → ${SleepHelper.formatClockMinutes(wakeMin)} (${SleepHelper.formatDuration(SleepHelper.computeDurationMinutes(bedMin, wakeMin))})"
+
+        if (state.manualDayKey == dayKey) {
+            preferences.markAutoSleepSynced(dayKey, state.lastDetectedSummary)
+            return@withContext Result.success(null)
+        }
+
+        return@withContext try {
+            val userSnap = db.collection("users").document(uid).get().await()
+            val coupleId = userSnap.getString("coupleId")?.trim().orEmpty()
+            if (coupleId.isBlank()) {
+                return@withContext Result.success(null)
+            }
+            val authorName = userSnap.getString("boyfriendName")
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: currentUser.displayName?.trim()?.takeIf { it.isNotBlank() }
+                ?: "Tú"
+            val roomSnap = db.collection("couples").document(coupleId).get().await()
+            val rawMembers = (roomSnap.get("memberUids") as? List<*>)
+                ?.mapNotNull { it as? String }
+                ?.filter { it.isNotBlank() }
+                .orEmpty()
+            val members = if (uid in rawMembers) rawMembers else (listOf(uid) + rawMembers).distinct().take(2)
+
+            val saveRes = saveSleepRecord(
+                coupleId = coupleId,
+                memberUids = members,
+                authorName = authorName,
+                dayKey = dayKey,
+                bedTimeMinutes = bedMin,
+                wakeTimeMinutes = wakeMin,
+                note = SleepHelper.AUTO_NOTE_DEFAULT,
+                skipIfManualExists = true
+            )
+            if (saveRes.isSuccess) {
+                preferences.markAutoSleepSynced(dayKey, summary)
+                Result.success(saveRes.getOrNull())
+            } else {
+                Result.failure(saveRes.exceptionOrNull() ?: IllegalStateException("Sync failed"))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Deferred auto-sleep sync: ${e.message}")
+            Result.failure(e)
         }
     }
 

@@ -35,6 +35,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.RealWeatherData
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -51,6 +54,7 @@ fun CoupleRealWeatherCard(
     onSearchMyCity: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val playSound = rememberPlaySound()
     var cityInput by remember { mutableStateOf("") }
 
     Card(
@@ -79,6 +83,7 @@ fun CoupleRealWeatherCard(
                         Text(
                             text = "Clima Real de Cada Uno 🌤️",
                             style = MaterialTheme.typography.titleMedium,
+                            fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
@@ -92,7 +97,10 @@ fun CoupleRealWeatherCard(
                     CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
                 } else {
                     IconButton(
-                        onClick = onRefreshWeather,
+                        onClick = {
+                            playSound(AppSoundEffect.TAP)
+                            onRefreshWeather()
+                        },
                         modifier = Modifier.testTag("refresh_real_weather_button")
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = "Actualizar clima real")
@@ -137,8 +145,11 @@ fun CoupleRealWeatherCard(
                     FilledTonalIconButton(
                         onClick = {
                             if (cityInput.isNotBlank()) {
+                                playSound(AppSoundEffect.TAP)
                                 onSearchMyCity(cityInput.trim())
                                 cityInput = ""
+                            } else {
+                                playSound(AppSoundEffect.ERROR)
                             }
                         },
                         modifier = Modifier
@@ -172,6 +183,7 @@ private fun WeatherPersonTile(
             Text(
                 text = personLabel,
                 style = MaterialTheme.typography.labelSmall,
+                fontFamily = AmorMetaSnasmFont,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -186,6 +198,7 @@ private fun WeatherPersonTile(
                     Text(
                         text = "${weather.temperatureC.roundToInt()}°C",
                         style = MaterialTheme.typography.titleLarge,
+                        fontFamily = AmorMetaSnasmFont,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
@@ -206,10 +219,11 @@ private fun WeatherPersonTile(
                 Text(
                     text = "💧 ${weather.humidityPct}% · 💨 ${String.format(Locale.US, "%.0f", weather.windKmh)} km/h",
                     style = MaterialTheme.typography.labelSmall,
+                    fontFamily = AmorMetaSnasmFont,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                Text("🌡️ --°C", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("🌡️ --°C", style = MaterialTheme.typography.titleMedium, fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.Bold)
                 Text(
                     text = emptyHint,
                     style = MaterialTheme.typography.bodySmall,

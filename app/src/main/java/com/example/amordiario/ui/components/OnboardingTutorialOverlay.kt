@@ -52,10 +52,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.R
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.util.AppSoundEffect
 import kotlinx.coroutines.launch
 
 private data class OnboardingStepItem(
@@ -75,48 +80,70 @@ fun OnboardingTutorialOverlay(
     val isGlass = isLiquidGlassTheme()
     val isPipBoy = isPipBoyTerminalTheme()
     val scope = rememberCoroutineScope()
+    val playSound = rememberPlaySound()
 
-    val steps = remember(isPipBoy) {
+    val s1Badge = stringResource(R.string.onboarding_step1_badge)
+    val s1Title = stringResource(R.string.onboarding_step1_title)
+    val s1Desc = stringResource(R.string.onboarding_step1_desc)
+    val s1Tip = stringResource(R.string.onboarding_step1_tip)
+    val s2Badge = stringResource(R.string.onboarding_step2_badge)
+    val s2Title = stringResource(R.string.onboarding_step2_title)
+    val s2Desc = stringResource(R.string.onboarding_step2_desc)
+    val s2Tip = stringResource(R.string.onboarding_step2_tip)
+    val s3Badge = stringResource(R.string.onboarding_step3_badge)
+    val s3Title = stringResource(R.string.onboarding_step3_title)
+    val s3Desc = stringResource(R.string.onboarding_step3_desc)
+    val s3Tip = stringResource(R.string.onboarding_step3_tip)
+    val s4Badge = stringResource(R.string.onboarding_step4_badge)
+    val s4Title = stringResource(R.string.onboarding_step4_title)
+    val s4Desc = stringResource(R.string.onboarding_step4_desc)
+    val s4Tip = stringResource(R.string.onboarding_step4_tip)
+    val s5Badge = stringResource(R.string.onboarding_step5_badge)
+    val s5Title = stringResource(R.string.onboarding_step5_title)
+    val s5Desc = stringResource(R.string.onboarding_step5_desc)
+    val s5Tip = stringResource(R.string.onboarding_step5_tip)
+
+    val steps = remember(isPipBoy, s1Title) {
         listOf(
             OnboardingStepItem(
-                badge = if (isPipBoy) "MOD_01 // VINCULO" else "Paso 1 · Espacio compartido",
+                badge = if (isPipBoy) "MOD_01 // VINCULO" else s1Badge,
                 emoji = if (isPipBoy) "[01]" else "💌",
                 icon = Icons.Default.Favorite,
-                title = if (isPipBoy) "ESPACIO DE VINCULO" else "Tu espacio de pareja o vínculo",
-                description = "Envía notas, comparte tu estado de ánimo, conversa en el chat privado y guarda fechas especiales juntos.",
-                highlightTip = "Incluye abrazos rápidos, carta diaria y dibujos NoteIt"
+                title = if (isPipBoy) "ESPACIO DE VINCULO" else s1Title,
+                description = s1Desc,
+                highlightTip = s1Tip
             ),
             OnboardingStepItem(
-                badge = if (isPipBoy) "MOD_02 // MASCOTA" else "Paso 2 · Mascota interactiva",
+                badge = if (isPipBoy) "MOD_02 // MASCOTA" else s2Badge,
                 emoji = if (isPipBoy) "[02]" else "🐾",
                 icon = Icons.Default.Pets,
-                title = if (isPipBoy) "MASCOTA COMPARTIDA" else "Cuida a su mascota juntos",
-                description = "Alimenta, acaricia y personaliza a su mascota en la pestaña Pareja. Toca sobre ella para ver reacciones y sonidos.",
-                highlightTip = "Desbloquea atuendos y sube su nivel día con día"
+                title = if (isPipBoy) "MASCOTA COMPARTIDA" else s2Title,
+                description = s2Desc,
+                highlightTip = s2Tip
             ),
             OnboardingStepItem(
-                badge = if (isPipBoy) "MOD_03 // LLAMADAS" else "Paso 3 · Voz y video",
+                badge = if (isPipBoy) "MOD_03 // LLAMADAS" else s3Badge,
                 emoji = if (isPipBoy) "[03]" else "📞",
                 icon = Icons.Default.Videocam,
-                title = if (isPipBoy) "ENLACE DE VOZ Y VIDEO" else "Llamadas y videollamadas",
-                description = "Inicia una llamada de voz o video directo desde Inicio o Chat para verse y escucharse en tiempo real.",
-                highlightTip = "Control de altavoz, silencio y cámara en pantalla"
+                title = if (isPipBoy) "ENLACE DE VOZ Y VIDEO" else s3Title,
+                description = s3Desc,
+                highlightTip = s3Tip
             ),
             OnboardingStepItem(
-                badge = if (isPipBoy) "MOD_04 // SUENO" else "Paso 4 · Bienestar y descanso",
+                badge = if (isPipBoy) "MOD_04 // SUENO" else s4Badge,
                 emoji = if (isPipBoy) "[04]" else "🌙",
                 icon = Icons.Default.Bedtime,
-                title = if (isPipBoy) "REGISTRO DE DESCANSO" else "Registra tus horas de sueño",
-                description = "Anota a qué hora te dormiste y despertaste. Calculamos automáticamente tus horas para cuidar su descanso.",
-                highlightTip = "Visualiza tu resumen diario y el de tu vínculo"
+                title = if (isPipBoy) "REGISTRO DE DESCANSO" else s4Title,
+                description = s4Desc,
+                highlightTip = s4Tip
             ),
             OnboardingStepItem(
-                badge = if (isPipBoy) "MOD_05 // AMIGOS" else "Paso 5 · Amigos y @usuario",
+                badge = if (isPipBoy) "MOD_05 // AMIGOS" else s5Badge,
                 emoji = if (isPipBoy) "[05]" else "🤝",
                 icon = Icons.Default.Group,
-                title = if (isPipBoy) "AMIGOS + @USUARIO" else "Espacio Amigos y tu @usuario",
-                description = "Comparte saludos rápidos en tu rincón de Amigos, cambia tu @usuario único en Ajustes y elige tu tema favorito.",
-                highlightTip = "También cuentas con Varka AI cuando necesites ideas"
+                title = if (isPipBoy) "AMIGOS + @USUARIO" else s5Title,
+                description = s5Desc,
+                highlightTip = s5Tip
             )
         )
     }
@@ -125,10 +152,12 @@ fun OnboardingTutorialOverlay(
 
     BackHandler {
         if (pagerState.currentPage > 0) {
+            playSound(AppSoundEffect.FLIP)
             scope.launch {
                 pagerState.animateScrollToPage(pagerState.currentPage - 1)
             }
         } else {
+            playSound(AppSoundEffect.TAP)
             onComplete()
         }
     }
@@ -174,6 +203,7 @@ fun OnboardingTutorialOverlay(
                         Text(
                             text = "${pagerState.currentPage + 1} / ${steps.size}",
                             style = MaterialTheme.typography.labelLarge,
+                            fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.Bold,
                             color = if (isGlass) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
@@ -181,13 +211,17 @@ fun OnboardingTutorialOverlay(
                     }
 
                     TextButton(
-                        onClick = onComplete,
+                        onClick = {
+                            playSound(AppSoundEffect.TAP)
+                            onComplete()
+                        },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("onboarding_skip_button")
                     ) {
                         Text(
-                            text = if (isPipBoy) "[ OMITIR ]" else "Omitir",
+                            text = stringResource(if (isPipBoy) R.string.onboarding_skip_pipboy else R.string.onboarding_skip),
+                            fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.SemiBold,
                             color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.primary
                         )
@@ -243,6 +277,7 @@ fun OnboardingTutorialOverlay(
                                     Text(
                                         text = step.badge,
                                         style = MaterialTheme.typography.labelMedium,
+                                        fontFamily = AmorMetaSnasmFont,
                                         fontWeight = FontWeight.Bold,
                                         color = if (isGlass) Color.White else MaterialTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
@@ -283,6 +318,7 @@ fun OnboardingTutorialOverlay(
                                 Text(
                                     text = step.title,
                                     style = MaterialTheme.typography.headlineSmall,
+                                    fontFamily = AmorDisplayLetterFont,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = primaryInk,
                                     textAlign = TextAlign.Center
@@ -371,6 +407,7 @@ fun OnboardingTutorialOverlay(
                         if (pagerState.currentPage > 0) {
                             OutlinedButton(
                                 onClick = {
+                                    playSound(AppSoundEffect.FLIP)
                                     scope.launch {
                                         pagerState.animateScrollToPage(pagerState.currentPage - 1)
                                     }
@@ -388,15 +425,21 @@ fun OnboardingTutorialOverlay(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Anterior", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    stringResource(R.string.onboarding_prev),
+                                    fontFamily = AmorMetaSnasmFont,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
 
                         Button(
                             onClick = {
                                 if (isLastPage) {
+                                    playSound(AppSoundEffect.SUCCESS)
                                     onComplete()
                                 } else {
+                                    playSound(AppSoundEffect.FLIP)
                                     scope.launch {
                                         pagerState.animateScrollToPage(pagerState.currentPage + 1)
                                     }
@@ -411,10 +454,10 @@ fun OnboardingTutorialOverlay(
                         ) {
                             Text(
                                 text = when {
-                                    isLastPage && isPipBoy -> "INICIAR_SISTEMA"
-                                    isLastPage -> "Empezar"
-                                    isPipBoy -> "SIGUIENTE"
-                                    else -> "Siguiente"
+                                    isLastPage && isPipBoy -> stringResource(R.string.onboarding_finish_pipboy)
+                                    isLastPage -> stringResource(R.string.onboarding_finish)
+                                    isPipBoy -> stringResource(R.string.onboarding_next_pipboy)
+                                    else -> stringResource(R.string.onboarding_next)
                                 },
                                 fontWeight = FontWeight.Bold
                             )

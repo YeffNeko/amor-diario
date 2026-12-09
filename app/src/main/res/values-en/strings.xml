@@ -1,0 +1,123 @@
+<resources>
+    <string name="app_name">Amor Diario</string>
+    <string name="widget_description">Shows NoteIt drawings, photos, connected days, pet, mood, and live weather.</string>
+    <string name="widget_noteit_title">Amor Diario · NoteIt Photo</string>
+    <string name="widget_noteit_description">Square frame to view the latest shared drawing or photo with filters.</string>
+    <string name="widget_pet_mood_title">Amor Diario · Pet and Mood</string>
+    <string name="widget_pet_mood_description">Shows your shared pet, daily moods, live weather, and reunion countdown.</string>
+    <string name="widget_days_together_title">Amor Diario · Connected Days</string>
+    <string name="widget_days_together_description">Aesthetic counter with exact days, start date, and countdown.</string>
+    <string name="widget_glance_couple_days_title">Amor Diario · Bond and Days (Glance)</string>
+    <string name="widget_glance_couple_days_description">Theme-adaptive widget with shared days, avatar/initials, mood, and last seen.</string>
+    <string name="widget_glance_distance_msg_title">Amor Diario · Distance and Message</string>
+    <string name="widget_glance_distance_msg_description">Shows live distance, update time, and preview of the latest chat message.</string>
+    <string name="widget_glance_heartbeat_title">Amor Diario · Quick Heartbeat</string>
+    <string name="widget_glance_heartbeat_description">Direct home-screen button to send an instant heartbeat or hug.</string>
+
+    <!-- Onboarding Tutorial -->
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_skip_pipboy">[ SKIP ]</string>
+    <string name="onboarding_prev">Previous</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_next_pipboy">NEXT</string>
+    <string name="onboarding_finish">Start</string>
+    <string name="onboarding_finish_pipboy">BOOT_SYSTEM</string>
+    <string name="onboarding_step1_badge">Step 1 · Shared space</string>
+    <string name="onboarding_step1_title">Your couple or bond space</string>
+    <string name="onboarding_step1_desc">Send notes, share your mood, chat privately, and save special dates together.</string>
+    <string name="onboarding_step1_tip">Includes quick hugs, daily letter, and NoteIt drawings</string>
+    <string name="onboarding_step2_badge">Step 2 · Interactive pet</string>
+    <string name="onboarding_step2_title">Care for your pet together</string>
+    <string name="onboarding_step2_desc">Feed, pet, and customize your companion in the Bond tab. Tap to see reactions and sounds.</string>
+    <string name="onboarding_step2_tip">Unlock outfits and level up day by day</string>
+    <string name="onboarding_step3_badge">Step 3 · Voice and video</string>
+    <string name="onboarding_step3_title">Voice and video calls</string>
+    <string name="onboarding_step3_desc">Start a voice or video call straight from Home or Chat in real time.</string>
+    <string name="onboarding_step3_tip">On-screen speaker, mute, and camera controls</string>
+    <string name="onboarding_step4_badge">Step 4 · Wellness and sleep</string>
+    <string name="onboarding_step4_title">Track your sleep hours</string>
+    <string name="onboarding_step4_desc">Log when you went to sleep and woke up. We calculate your rest hours automatically.</string>
+    <string name="onboarding_step4_tip">View your daily summary and your bond\'s rest</string>
+    <string name="onboarding_step5_badge">Step 5 · Friends and @username</string>
+    <string name="onboarding_step5_title">Friends Space and @username</string>
+    <string name="onboarding_step5_desc">Share quick greetings in Friends Space, update your unique @username in Settings, and pick your favorite theme.</string>
+    <string name="onboarding_step5_tip">You also have Varka AI whenever you need ideas</string>
+
+    <!-- Home Quick Guide -->
+    <string name="home_quick_guide_title">Amor Diario Quick Guide ✨</string>
+    <string name="home_quick_guide_close_desc">Close quick guide</string>
+    <string name="home_quick_guide_body">• Tap the Pet card (in Bond) to care for it and trigger gestures.\n• Use the floating Varka button at the bottom right for ideas or notes.</string>
+    <string name="home_quick_guide_pet_btn">Go to Pet</string>
+    <string name="home_quick_guide_ok_btn">Got it</string>
+
+    <!-- Settings Identity & Tutorial -->
+    <string name="settings_replay_tutorial">View welcome tutorial</string>
+    <string name="settings_identity_title">Your unique @username</string>
+    <string name="settings_identity_syncing">\@Syncing…</string>
+    <string name="settings_identity_unavailable">Unavailable</string>
+    <string name="settings_identity_load_error">Could not load your @username. Tap retry.</string>
+    <string name="settings_identity_retry_desc">Retry loading username</string>
+    <string name="settings_identity_copy_desc">Copy username</string>
+    <string name="settings_username_change_title">Change @username</string>
+    <string name="settings_username_rules_hint">Lowercase, numbers, dot (.) and underscore (_) from 3 to 20 characters.</string>
+    <string name="settings_username_input_label">New username</string>
+    <string name="settings_username_input_placeholder">example.26</string>
+    <string name="settings_username_preview_empty">Preview: \@</string>
+    <string name="settings_username_preview_fmt">Preview: \@%1$s</string>
+    <string name="settings_username_checking_fmt">Checking \@%1$s…</string>
+    <string name="settings_username_available_fmt">\@%1$s is available</string>
+    <string name="settings_username_same_as_current">This is already your current @username.</string>
+    <string name="settings_username_taken_fmt">\@%1$s is already taken.</string>
+    <string name="settings_username_retry_check">Retry check</string>
+    <string name="settings_username_saving">Saving…</string>
+    <string name="settings_username_save_btn">Save @username</string>
+
+    <!-- Friend Requests & Invite Dialog -->
+    <string name="connect_dialog_title">Connect Bond ✨</string>
+    <string name="connect_dialog_your_id_label">Your Unique User ID</string>
+    <string name="connect_dialog_share_hint">Share it to receive an invite</string>
+    <string name="connect_dialog_copy_id_desc">Copy my ID</string>
+    <string name="connect_dialog_share_link_desc">Share invite link</string>
+    <string name="connect_dialog_share_chooser_title">Invite to Amor Diario</string>
+    <string name="connect_dialog_share_unavailable">No app is available to share right now.</string>
+
+    <!-- Friends Space -->
+    <string name="friends_space_title">Friends Space 🤝</string>
+    <string name="friends_space_subtitle">Light notes, greetings, and reactions separate from your couple space</string>
+    <string name="friends_space_back_desc">Back to Home</string>
+    <string name="friends_space_add_desc">Add friend</string>
+    <string name="friends_space_offline_banner">Offline mode: showing cached friends.</string>
+    <string name="friends_space_empty_title">No friends added yet</string>
+    <string name="friends_space_empty_desc">Add a friend by their Amor Diario @ID or create a quick contact for greetings and good vibes.</string>
+    <string name="friends_space_empty_add_btn">Add first friend</string>
+
+    <!-- Varka AI Dialog -->
+    <string name="varka_dialog_title">Varka · Amor Diario AI</string>
+    <string name="varka_dialog_subtitle_friends">Smart copilot for best friends</string>
+    <string name="varka_dialog_subtitle_couple">Emotional assistant &amp; couple ideas</string>
+    <string name="varka_dialog_close_desc">Close Varka</string>
+    <string name="varka_dialog_loading">Writing something special for you both…</string>
+    <string name="varka_dialog_cancel">Cancel</string>
+    <string name="varka_dialog_retry">Retry</string>
+    <string name="varka_dialog_close">Close</string>
+    <string name="varka_dialog_generate">Generate with Varka</string>
+    <string name="varka_dialog_generating">Inspiring Varka…</string>
+
+    <!-- Language Selector & Navigation -->
+    <string name="settings_language_title">App Language 🌐</string>
+    <string name="settings_language_subtitle">Switch between ES, EN, JA, KO, or HI with crisp typography fallback</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_map">Map</string>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_games">Games</string>
+    <string name="nav_couple">Couple</string>
+    <string name="nav_friends">Friends</string>
+    <string name="nav_settings">Settings</string>
+    <string name="auth_google_signin">Sign in with Google</string>
+    <string name="auth_connecting">Connecting...</string>
+    <string name="auth_checking_session">Checking session...</string>
+    <string name="auth_mode_badge">Private space</string>
+    <string name="auth_tagline">Your private space to connect in real time.</string>
+    <string name="auth_privacy">Privacy</string>
+    <string name="auth_terms">Terms</string>
+</resources>

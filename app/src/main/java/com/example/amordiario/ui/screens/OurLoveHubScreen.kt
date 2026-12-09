@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.data.AutoSleepTrackerState
 import com.example.amordiario.data.BlindQuestionAnswerDoc
 import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleContentRepository
@@ -88,6 +89,11 @@ import com.example.amordiario.ui.components.NoteItDrawingStudio
 import com.example.amordiario.ui.components.SleepTrackerPanel
 import com.example.amordiario.ui.components.SupportCapsuleSection
 import com.example.amordiario.ui.components.VoiceWhispersSection
+import com.example.amordiario.ui.components.rememberPlaySound
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.ui.theme.AmorReadableBodyFont
+import com.example.amordiario.util.AppSoundEffect
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -145,9 +151,13 @@ fun OurLoveHubScreen(
     onPetGesture: (PetGestureType, String) -> Unit = { _, _ -> },
     onSaveSleep: (bedMinutes: Int, wakeMinutes: Int, note: String?) -> Unit = { _, _, _ -> },
     onDeleteSleep: (logId: String) -> Unit = {},
+    autoSleepState: AutoSleepTrackerState = AutoSleepTrackerState(),
+    onToggleAutoSleep: (Boolean) -> Unit = {},
+    onUpdateSleepWindow: (startMinutes: Int, endMinutes: Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val playSound = rememberPlaySound()
     var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 10)) }
     val tabsScrollState = rememberScrollState()
     LaunchedEffect(initialTab) {
@@ -204,6 +214,7 @@ fun OurLoveHubScreen(
                         else -> "Nuestro Rincón 💕"
                     },
                     style = MaterialTheme.typography.headlineMedium,
+                    fontFamily = AmorDisplayLetterFont,
                     fontWeight = FontWeight.ExtraBold,
                     color = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
                 )
@@ -230,8 +241,11 @@ fun OurLoveHubScreen(
                     tabs.forEachIndexed { index, label ->
                         FilterChip(
                             selected = selectedTab == index,
-                            onClick = { selectedTab = index },
-                            label = { Text(label, maxLines = 1) },
+                            onClick = {
+                                playSound(AppSoundEffect.NAV_TAB)
+                                selectedTab = index
+                            },
+                            label = { Text(label, maxLines = 1, fontFamily = AmorMetaSnasmFont) },
                             modifier = Modifier.testTag("hub_tab_$index")
                         )
                     }
@@ -256,16 +270,25 @@ fun OurLoveHubScreen(
                             ) {
                                 FilterChip(
                                     selected = selectedCategory == null,
-                                    onClick = { selectedCategory = null },
-                                    label = { Text("Todas") }
+                                    onClick = {
+                                        playSound(AppSoundEffect.CHIP_SELECT)
+                                        selectedCategory = null
+                                    },
+                                    label = { Text("Todas", fontFamily = AmorMetaSnasmFont) }
                                 )
                                 LoveCategory.entries.take(3).forEach { cat ->
                                     FilterChip(
                                         selected = selectedCategory == cat,
                                         onClick = {
+                                            playSound(AppSoundEffect.CHIP_SELECT)
                                             selectedCategory = if (selectedCategory == cat) null else cat
                                         },
-                                        label = { Text("${cat.emoji} ${cat.title.split(" ").first()}") }
+                                        label = {
+                                            Text(
+                                                "${cat.emoji} ${cat.title.split(" ").first()}",
+                                                fontFamily = AmorMetaSnasmFont
+                                            )
+                                        }
                                     )
                                 }
                             }
@@ -287,10 +310,15 @@ fun OurLoveHubScreen(
                                         Text(
                                             text = letter.title,
                                             style = MaterialTheme.typography.titleMedium,
+                                            fontFamily = AmorDisplayLetterFont,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
-                                    Text(formattedBody, style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = formattedBody,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontFamily = AmorReadableBodyFont
+                                    )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -298,6 +326,7 @@ fun OurLoveHubScreen(
                                     ) {
                                         Row {
                                             IconButton(onClick = {
+                                                playSound(AppSoundEffect.COPY_LINK)
                                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                                 cm.setPrimaryClip(ClipData.newPlainText("Carta", formattedBody))
                                                 Toast.makeText(context, "Carta copiada", Toast.LENGTH_SHORT).show()
@@ -305,6 +334,7 @@ fun OurLoveHubScreen(
                                                 Icon(Icons.Default.ContentCopy, contentDescription = "Copiar carta")
                                             }
                                             IconButton(onClick = {
+                                                playSound(AppSoundEffect.OPEN_LINK)
                                                 val share = Intent(Intent.ACTION_SEND).apply {
                                                     type = "text/plain"
                                                     putExtra(Intent.EXTRA_TEXT, "${letter.title}\n\n$formattedBody")
@@ -314,13 +344,17 @@ fun OurLoveHubScreen(
                                                 Icon(Icons.Default.Share, contentDescription = "Compartir carta")
                                             }
                                             IconButton(onClick = {
+                                                playSound(AppSoundEffect.HEARTBEAT)
                                                 onSaveMemory("note", letter.title, formattedBody, letter.emoji)
                                             }) {
                                                 Icon(Icons.Default.Favorite, contentDescription = "Guardar en el Frasco")
                                             }
                                         }
                                         Button(
-                                            onClick = { onSendLetterToChat(letter) },
+                                            onClick = {
+                                                playSound(AppSoundEffect.MSG_SENT)
+                                                onSendLetterToChat(letter)
+                                            },
                                             shape = amorControlShape(),
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                             modifier = Modifier.heightIn(min = 42.dp)
@@ -329,6 +363,7 @@ fun OurLoveHubScreen(
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
                                                 text = "Al Chat",
+                                                fontFamily = AmorMetaSnasmFont,
                                                 maxLines = 1,
                                                 softWrap = false,
                                                 overflow = TextOverflow.Ellipsis
@@ -360,6 +395,7 @@ fun OurLoveHubScreen(
                                                 "Cuidando tu mascota en tu sala privada 🐾"
                                             },
                                             style = MaterialTheme.typography.titleSmall,
+                                            fontFamily = AmorDisplayLetterFont,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
@@ -563,7 +599,10 @@ fun OurLoveHubScreen(
                                 myName = myName,
                                 partnerName = partnerName,
                                 onSaveSleep = onSaveSleep,
-                                onDeleteSleep = onDeleteSleep
+                                onDeleteSleep = onDeleteSleep,
+                                autoSleepState = autoSleepState,
+                                onToggleAutoSleep = onToggleAutoSleep,
+                                onUpdateSleepWindow = onUpdateSleepWindow
                             )
                         }
                     }
@@ -573,7 +612,10 @@ fun OurLoveHubScreen(
 
         if (selectedTab == 8 || selectedTab == 9) {
             FloatingActionButton(
-                onClick = { showAddDialog = true },
+                onClick = {
+                    playSound(AppSoundEffect.CARD_OPEN)
+                    showAddDialog = true
+                },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(20.dp)
@@ -590,10 +632,14 @@ fun OurLoveHubScreen(
         val isStory = selectedTab == 9
 
         AlertDialog(
-            onDismissRequest = { showAddDialog = false },
+            onDismissRequest = {
+                playSound(AppSoundEffect.TAP)
+                showAddDialog = false
+            },
             title = {
                 Text(
                     text = if (isStory) "Nuevo Momento de Historia 📖" else "Nueva Nota al Frasco 🍯",
+                    fontFamily = AmorDisplayLetterFont,
                     fontWeight = FontWeight.Bold
                 )
             },
@@ -620,6 +666,7 @@ fun OurLoveHubScreen(
                 Button(
                     onClick = {
                         if (title.isNotBlank() || body.isNotBlank()) {
+                            playSound(AppSoundEffect.SUCCESS)
                             onSaveMemory(
                                 if (isStory) "story" else "note",
                                 title.ifBlank { if (isStory) "Momento especial" else "Nota de amor" },
@@ -627,6 +674,8 @@ fun OurLoveHubScreen(
                                 if (isStory) "✨" else "🍯"
                             )
                             showAddDialog = false
+                        } else {
+                            playSound(AppSoundEffect.ERROR)
                         }
                     },
                     modifier = Modifier.heightIn(min = 48.dp)
@@ -635,7 +684,12 @@ fun OurLoveHubScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("Cancelar") }
+                TextButton(onClick = {
+                    playSound(AppSoundEffect.TAP)
+                    showAddDialog = false
+                }) {
+                    Text("Cancelar", fontFamily = AmorMetaSnasmFont)
+                }
             }
         )
     }
@@ -655,7 +709,12 @@ private fun EmptyHubCard(emoji: String, title: String, body: String) {
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(emoji, fontSize = 36.sp)
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = AmorDisplayLetterFont,
+                fontWeight = FontWeight.Bold
+            )
             Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -667,6 +726,7 @@ private fun MemoryCard(
     dateText: String,
     onDelete: () -> Unit
 ) {
+    val playSound = rememberPlaySound()
     Card(
         shape = amorSubcardShape(),
         colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
@@ -687,16 +747,25 @@ private fun MemoryCard(
                 Text(
                     text = "${memory.emoji ?: "💌"} ${memory.title}",
                     style = MaterialTheme.typography.titleSmall,
+                    fontFamily = AmorDisplayLetterFont,
                     fontWeight = FontWeight.Bold
                 )
-                Text(memory.body, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = memory.body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = AmorReadableBodyFont
+                )
                 Text(
                     text = dateText,
                     style = MaterialTheme.typography.labelSmall,
+                    fontFamily = AmorMetaSnasmFont,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            IconButton(onClick = onDelete) {
+            IconButton(onClick = {
+                playSound(AppSoundEffect.TAP)
+                onDelete()
+            }) {
                 Icon(Icons.Default.Delete, contentDescription = "Eliminar recuerdo")
             }
         }

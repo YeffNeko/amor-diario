@@ -73,7 +73,7 @@ class LoveNotificationManager(private val context: Context) {
                 "Mensajes y Susurros",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Alertas en tiempo real de mensajes y dibujos de tu conexión en CoreLink"
+                description = "Alertas en tiempo real de mensajes y dibujos de tu conexión en Amor Diario"
                 enableVibration(true)
             }
 
@@ -82,13 +82,13 @@ class LoveNotificationManager(private val context: Context) {
                 "Solicitudes de Vínculo",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Avisos cuando recibes o aceptan una solicitud en CoreLink"
+                description = "Avisos cuando recibes o aceptan una solicitud en Amor Diario"
                 enableVibration(true)
             }
 
             val dailyChannel = NotificationChannel(
                 CHANNEL_DAILY,
-                "Recordatorio Diario CoreLink",
+                "Recordatorio Diario Amor Diario",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = "Saludos diarios y recordatorios de fechas especiales"
@@ -108,7 +108,7 @@ class LoveNotificationManager(private val context: Context) {
                 "Llamadas Entrantes",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Avisos de llamadas de voz y videollamadas entrantes en CoreLink"
+                description = "Avisos de llamadas de voz y videollamadas entrantes en Amor Diario"
                 enableVibration(true)
             }
 
@@ -117,7 +117,7 @@ class LoveNotificationManager(private val context: Context) {
                 "Llamada en Curso",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Mantiene activa tu llamada de voz o video dentro de CoreLink"
+                description = "Mantiene activa tu llamada de voz o video dentro de Amor Diario"
                 setSound(null, null)
                 enableVibration(false)
             }
@@ -318,7 +318,7 @@ class LoveNotificationManager(private val context: Context) {
         )
 
         val title = if (isVideo) "📹 Videollamada de $callerName" else "📞 Llamada de voz de $callerName"
-        val body = "Toca para contestar o rechazar dentro de CoreLink."
+        val body = "Toca para contestar o rechazar dentro de Amor Diario."
         val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)

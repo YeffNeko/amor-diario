@@ -632,7 +632,7 @@ private fun WearAmorWatchApp(
 
                         item {
                             Text(
-                                text = "CoreLink v${snapshot.appVersion.ifBlank { "5.0.0" }}",
+                                text = "Amor Diario v${snapshot.appVersion.ifBlank { "5.0.0" }}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -914,7 +914,7 @@ private fun WearAmorWatchApp(
                                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
                                         text = snapshot.dailyQuestionText.ifBlank {
-                                            "Abre CoreLink en tu teléfono para sincronizar la pregunta de hoy."
+                                            "Abre Amor Diario en tu teléfono para sincronizar la pregunta de hoy."
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Medium

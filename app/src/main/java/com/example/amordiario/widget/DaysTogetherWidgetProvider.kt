@@ -46,8 +46,8 @@ class DaysTogetherWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val prefs = context.getSharedPreferences(AmorWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
-            val coupleTitle = prefs.getString(AmorWidgetProvider.KEY_COUPLE_TITLE, "✨ CoreLink")
-                ?: "✨ CoreLink"
+            val coupleTitle = prefs.getString(AmorWidgetProvider.KEY_COUPLE_TITLE, "✨ Amor Diario")
+                ?: "✨ Amor Diario"
             val anniversaryMillis = prefs.getLong(AmorWidgetProvider.KEY_ANNIVERSARY_MILLIS, 0L)
             val reunionMillis = prefs.getLong(AmorWidgetProvider.KEY_REUNION_MILLIS, 0L)
             val fallbackDaysCount = prefs.getLong(AmorWidgetProvider.KEY_DAYS_EXACT_COUNT, 1L)
@@ -73,7 +73,7 @@ class DaysTogetherWidgetProvider : AppWidgetProvider() {
                 val daysLeft = max(0L, TimeUnit.MILLISECONDS.toDays(reunionMillis - now))
                 if (daysLeft == 0L) "✨ ¡Hoy se ven!" else "✈️ Faltan $daysLeft días"
             } else {
-                prefs.getString(AmorWidgetProvider.KEY_REUNION_BADGE, "✈️ CoreLink") ?: "✈️ CoreLink"
+                prefs.getString(AmorWidgetProvider.KEY_REUNION_BADGE, "✈️ Amor Diario") ?: "✈️ Amor Diario"
             }
 
             val unitLabel = if (bondMode == "friends") {

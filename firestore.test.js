@@ -1063,5 +1063,94 @@ test("Usernames index enforces format (a-z0-9._, 3..20), uniqueness, atomic swap
   );
 });
 
+test("Atomic @username change supports brand-new users without prior handle and legacy users migrating from handle field", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const eveDb = testEnv.authenticatedContext(EVE_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  // 1. User with NO prior username/handle claims first @username atomically
+  await assertSucceeds(
+    eveDb.collection("users").doc(EVE_UID).set({
+      userId: EVE_UID,
+      myLoveId: "AMOR-3003",
+      boyfriendName: "Eve",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    eveDb.runTransaction(async (tx) => {
+      const userRef = eveDb.collection("users").doc(EVE_UID);
+      const newRef = eveDb.collection("usernames").doc("eve.primera");
+      const userSnap = await tx.get(userRef);
+      const newSnap = await tx.get(newRef);
+      if (!userSnap.exists || newSnap.exists) throw new Error("Precondition failed");
+      const ts = new Date(Date.now() - 1000);
+      tx.set(newRef, { uid: EVE_UID, username: "eve.primera", displayName: "Eve", updatedAt: ts });
+      tx.update(userRef, {
+        username: "eve.primera",
+        handle: "@eve.primera",
+        handleKey: "eveprimera",
+        updatedAt: ts,
+      });
+    })
+  );
+
+  // 2. Legacy user with blank username and @Juan26 handle swaps cleanly and releases juan26
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      myLoveId: "AMOR-4004",
+      username: "",
+      handle: "@Juan26",
+      handleKey: "juan26",
+      boyfriendName: "Juan",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("usernames").doc("juan26").set({
+      uid: ALICE_UID,
+      username: "juan26",
+      displayName: "Juan",
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.runTransaction(async (tx) => {
+      const userRef = aliceDb.collection("users").doc(ALICE_UID);
+      const oldRef = aliceDb.collection("usernames").doc("juan26");
+      const newRef = aliceDb.collection("usernames").doc("juan.nuevo_27");
+      const userSnap = await tx.get(userRef);
+      const newSnap = await tx.get(newRef);
+      const oldSnap = await tx.get(oldRef);
+      if (!userSnap.exists || newSnap.exists) throw new Error("Precondition failed");
+      const ts = new Date(Date.now() - 500);
+      tx.set(newRef, { uid: ALICE_UID, username: "juan.nuevo_27", displayName: "Juan", updatedAt: ts });
+      tx.update(userRef, {
+        username: "juan.nuevo_27",
+        handle: "@juan.nuevo_27",
+        handleKey: "juannuevo_27",
+        updatedAt: ts,
+      });
+      if (oldSnap.exists) tx.delete(oldRef);
+    })
+  );
+
+  // Bob can now claim juan26
+  await assertSucceeds(
+    bobDb.collection("usernames").doc("juan26").set({
+      uid: BOB_UID,
+      username: "juan26",
+      displayName: "Bob",
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+});
+
 
 

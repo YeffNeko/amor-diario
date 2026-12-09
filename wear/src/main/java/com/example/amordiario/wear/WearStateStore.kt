@@ -13,12 +13,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.nio.charset.StandardCharsets
 
 data class WearCoupleSnapshot(
-    val coupleTitle: String = "CoreLink",
+    val coupleTitle: String = "Amor Diario",
     val daysTogether: Long = 1L,
     val daysToReunion: Long = 0L,
     val partnerMood: String = "💌 Pensando en ti",
     val myMood: String = "🥰 Feliz contigo",
-    val quickNote: String = "Abre CoreLink en tu teléfono para sincronizar",
+    val quickNote: String = "Abre Amor Diario en tu teléfono para sincronizar",
     val petSummary: String = "🐾 Mascota compartida",
     val themeKey: String = "rose_classic",
     val updatedAtMillis: Long = 0L,
@@ -85,7 +85,7 @@ object WearStateStore {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val rawDist = prefs.getString(KEY_DISTANCE_KM, "-1.0")?.toDoubleOrNull() ?: -1.0
         val loaded = WearCoupleSnapshot(
-            coupleTitle = prefs.getString(KEY_COUPLE_TITLE, "CoreLink") ?: "CoreLink",
+            coupleTitle = prefs.getString(KEY_COUPLE_TITLE, "Amor Diario") ?: "Amor Diario",
             daysTogether = prefs.getLong(KEY_DAYS_TOGETHER, 1L),
             daysToReunion = prefs.getLong(KEY_DAYS_REUNION, 0L),
             partnerMood = prefs.getString(KEY_PARTNER_MOOD, "💌 Pensando en ti") ?: "💌 Pensando en ti",
@@ -197,7 +197,7 @@ object WearStateStore {
         save(
             context = context.applicationContext,
             snapshot = WearCoupleSnapshot(
-                coupleTitle = map.getString("coupleTitle", "CoreLink"),
+                coupleTitle = map.getString("coupleTitle", "Amor Diario"),
                 daysTogether = map.getLong("daysTogether", 1L),
                 daysToReunion = map.getLong("daysToReunion", 0L),
                 partnerMood = map.getString("partnerMood", "💌 Conectados"),

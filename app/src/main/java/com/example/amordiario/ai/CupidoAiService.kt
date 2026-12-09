@@ -21,6 +21,7 @@ import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -29,6 +30,8 @@ import kotlinx.coroutines.withTimeout
 private const val TAG = "VarkaAiService"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val FAILOVER_BACKOFF_MS = 1_100L
+private const val FALLBACK_RETRY_BACKOFF_MS = 1_800L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -73,7 +76,7 @@ class CupidoAiService {
             modelName = modelName,
             systemInstruction = content {
                 text(
-                    "Eres Varka, la inteligencia emocional y creativa de CoreLink experta en vínculos cercanos " +
+                    "Eres Varka, la inteligencia emocional y creativa de Amor Diario experta en vínculos cercanos " +
                         "(tanto parejas como mejores amigos, presenciales y a distancia). Tienes memoria del contexto que te pasan (nombres, días vinculados, " +
                         "clima real de cada ciudad, estado de ánimo, distancia, modo Pareja o Amigos y gustos compartidos). " +
                         "Responde en español natural, cercano, práctico y específico — evitando clichés vacíos — " +
@@ -95,17 +98,26 @@ class CupidoAiService {
         createModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
     }
 
+    private fun extractErrorChainText(error: Throwable?): String {
+        if (error == null) return ""
+        return generateSequence(error) { it.cause }
+            .take(6)
+            .joinToString(" | ") { "${it::class.java.simpleName}: ${it.message.orEmpty()}" }
+            .lowercase()
+    }
+
     private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) {
+        val causes = generateSequence(e as Throwable) { it.cause }.take(6).toList()
+        if (causes.any { it is RequestTimeoutException || it is QuotaExceededException }) {
             return true
         }
-        if (e is ServerException) {
-            val message = e.message.orEmpty().lowercase()
-            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
-                return false
-            }
-            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        val fullMessage = extractErrorChainText(e)
+        if ("app check" in fullMessage || "attestation" in fullMessage || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(fullMessage)) {
+            return false
+        }
+        if (causes.any { it is ServerException }) {
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(fullMessage) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in fullMessage }
         }
         return false
     }
@@ -122,9 +134,30 @@ class CupidoAiService {
             throw e
         } catch (e: Exception) {
             if (!isTransientAiFailure(e)) throw e
-            Log.w(TAG, "Primary Gemini model hit transient error; failing over", e)
+            Log.w(TAG, "Primary Gemini model overloaded/transient; backing off before failover", e)
+            delay(FAILOVER_BACKOFF_MS)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+
+        var lastFallbackError: Exception? = null
+        val fallbackDelaysMs = longArrayOf(0L, FALLBACK_RETRY_BACKOFF_MS)
+        for ((attempt, waitMs) in fallbackDelaysMs.withIndex()) {
+            if (waitMs > 0L) delay(waitMs)
+            currentCoroutineContext().ensureActive()
+            try {
+                return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                lastFallbackError = e
+                Log.w(TAG, "Fallback Gemini attempt ${attempt + 1} timed out", e)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!isTransientAiFailure(e)) throw e
+                lastFallbackError = e
+                Log.w(TAG, "Fallback Gemini attempt ${attempt + 1} hit transient overload", e)
+            }
+        }
+        throw lastFallbackError ?: IllegalStateException("Varka temporarily overloaded")
     }
 
     fun streamCupidoPrompt(
@@ -174,7 +207,7 @@ class CupidoAiService {
                     "Para cada recomendación indica: 🎬 Título real (y si es Película o Serie), 🎭 Género/Vibra, " +
                     "💬 Por qué es perfecta para ellos según su ánimo/clima, y 🍿 Tip para verla juntos (ej. snack o dinámica)."
             CupidoAiMode.SMART_COACH ->
-                "Actúa como consejero inteligente en CoreLink para $myName y $partnerName ($relationNoun).$fullProfileCtx " +
+                "Actúa como consejero inteligente en Amor Diario para $myName y $partnerName ($relationNoun).$fullProfileCtx " +
                     "Consulta o situación del usuario: ${userContext.ifBlank { "Quiero ideas concretas para sorprender hoy y fortalecer nuestra conexión." }} " +
                     "Da 3 acciones concretas, personalizadas al clima, ánimo y gustos, listas para hacer hoy."
             CupidoAiMode.DISTANCE_DATE ->
@@ -235,42 +268,12 @@ class CupidoAiService {
                 tools = listOf(Tool.googleMaps()),
                 toolConfig = mapsToolConfig
             )
-            withTimeout(PRIMARY_TIMEOUT_MS) { primaryMapsModel.generateContent(prompt) }
-        } catch (e: TimeoutCancellationException) {
-            currentCoroutineContext().ensureActive()
-            try {
-                val fallbackMapsModel = Firebase.ai.generativeModel(
-                    modelName = "gemini-3.5-flash-lite",
-                    tools = listOf(Tool.googleMaps()),
-                    toolConfig = mapsToolConfig
-                )
-                withTimeout(FALLBACK_TIMEOUT_MS) { fallbackMapsModel.generateContent(prompt) }
-            } catch (e2: CancellationException) {
-                throw e2
-            } catch (e2: Exception) {
-                Log.w(TAG, "discoverNearbyCouplePlaces fallbackMapsModel failed: ${e2.message}")
-                return buildLocalMapsFallback(categoryQuery, cityLabel)
-            }
+            runWithMapsFallback(primaryMapsModel, mapsToolConfig, prompt)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) {
-                Log.w(TAG, "discoverNearbyCouplePlaces falling back to curated catalog: ${e.message}")
-                return buildLocalMapsFallback(categoryQuery, cityLabel)
-            }
-            try {
-                val fallbackMapsModel = Firebase.ai.generativeModel(
-                    modelName = "gemini-3.5-flash-lite",
-                    tools = listOf(Tool.googleMaps()),
-                    toolConfig = mapsToolConfig
-                )
-                withTimeout(FALLBACK_TIMEOUT_MS) { fallbackMapsModel.generateContent(prompt) }
-            } catch (e2: CancellationException) {
-                throw e2
-            } catch (e2: Exception) {
-                Log.w(TAG, "discoverNearbyCouplePlaces fallbackMapsModel failed: ${e2.message}")
-                return buildLocalMapsFallback(categoryQuery, cityLabel)
-            }
+            Log.w(TAG, "discoverNearbyCouplePlaces falling back to curated catalog: ${e.message}")
+            return buildLocalMapsFallback(categoryQuery, cityLabel)
         }
 
         val chunks = response.candidates.firstOrNull()
@@ -295,6 +298,49 @@ class CupidoAiService {
             },
             places = chunks
         )
+    }
+
+    private suspend fun runWithMapsFallback(
+        primaryMapsModel: GenerativeModel,
+        mapsToolConfig: ToolConfig,
+        prompt: String
+    ): com.google.firebase.ai.type.GenerateContentResponse {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { primaryMapsModel.generateContent(prompt) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary Maps Gemini model timed out; failing over", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) throw e
+            Log.w(TAG, "Primary Maps Gemini model hit overload; backing off before failover", e)
+            delay(FAILOVER_BACKOFF_MS)
+        }
+
+        val fallbackMapsModel = Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            tools = listOf(Tool.googleMaps()),
+            toolConfig = mapsToolConfig
+        )
+        var lastError: Exception? = null
+        val delays = longArrayOf(0L, FALLBACK_RETRY_BACKOFF_MS)
+        for (waitMs in delays) {
+            if (waitMs > 0L) delay(waitMs)
+            currentCoroutineContext().ensureActive()
+            try {
+                return withTimeout(FALLBACK_TIMEOUT_MS) { fallbackMapsModel.generateContent(prompt) }
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                lastError = e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!isTransientAiFailure(e)) throw e
+                lastError = e
+            }
+        }
+        throw lastError ?: IllegalStateException("Varka Maps temporarily overloaded")
     }
 
     private fun buildLocalMapsFallback(
@@ -323,8 +369,9 @@ class CupidoAiService {
 
     fun sanitizeAiErrorSpanish(error: Throwable?): String {
         if (error == null) return "Varka no pudo responder ahora. Intenta de nuevo en un momento."
-        val msg = error.message.orEmpty().lowercase()
-        val isQuotaOrRate = error is QuotaExceededException ||
+        val causes = generateSequence(error) { it.cause }.take(6).toList()
+        val msg = extractErrorChainText(error)
+        val isQuotaOrRate = causes.any { it is QuotaExceededException } ||
             TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg) ||
             TRANSIENT_SERVER_ERROR_PHRASES.any { it in msg } ||
             "exceeded" in msg ||
@@ -333,16 +380,27 @@ class CupidoAiService {
             "unable to resolve" in msg ||
             "failed to connect" in msg ||
             "network" in msg ||
-            "socket" in msg
+            "socket" in msg ||
+            "connectexception" in msg
+        val isAppCheckOrAuth = "app check" in msg ||
+            "attestation" in msg ||
+            "recaptcha" in msg ||
+            "401" in msg ||
+            "403" in msg ||
+            "permission_denied" in msg
         return when {
-            error is TimeoutCancellationException || error is RequestTimeoutException ->
+            causes.any { it is TimeoutCancellationException || it is RequestTimeoutException } ->
                 "Varka tardó un poquito más de lo normal. Intenta nuevamente ✨"
             isNetworkIssue ->
                 "No hay conexión estable con Varka ahora mismo. Revisa tu internet e intenta de nuevo ✨"
             isQuotaOrRate ->
-                "Varka está recibiendo muchas peticiones ahora mismo. Respira hondo e intenta de nuevo en unos segundos ✨"
-            "app check" in msg || "401" in msg || "403" in msg ->
-                "No se pudo verificar la conexión segura con Varka en este momento."
+                "Varka está temporalmente ocupado por alta demanda. Toca Reintentar en unos segundos ✨"
+            isAppCheckOrAuth ->
+                if (!appCheckConfigIssue.isNullOrBlank()) {
+                    "Falta configurar la verificación segura de esta compilación para conectar con Varka."
+                } else {
+                    "No se pudo verificar la conexión segura con Varka en esta versión. Si compilaste el APK con otra firma, registra su huella SHA-256 en Firebase Console."
+                }
             else ->
                 "Varka tuvo un pequeño contratiempo al inspirarse. Intenta otra vez ✨"
         }

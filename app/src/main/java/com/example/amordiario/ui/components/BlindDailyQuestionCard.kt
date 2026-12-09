@@ -41,6 +41,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.amordiario.data.BlindQuestionAnswerDoc
 import com.example.amordiario.data.CoupleContentRepository
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.util.AppSoundEffect
 
 @Composable
 fun BlindDailyQuestionCard(
@@ -78,6 +81,7 @@ fun BlindDailyQuestionCard(
 
     val isPipBoy = isPipBoyTerminalTheme()
     val isGlass = isLiquidGlassTheme()
+    val playSound = rememberPlaySound()
 
     AmorGlassCard(
         shape = amorCardShape(),
@@ -106,6 +110,7 @@ fun BlindDailyQuestionCard(
                         Text(
                             text = if (isPipBoy) "PREGUNTA_CIEGA // LOCKED" else "Pregunta Ciega del Día 🔒",
                             style = MaterialTheme.typography.titleMedium,
+                            fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
@@ -115,6 +120,7 @@ fun BlindDailyQuestionCard(
                                 "Tu pareja no ve tu respuesta hasta responder"
                             },
                             style = MaterialTheme.typography.labelSmall,
+                            fontFamily = AmorMetaSnasmFont,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -128,6 +134,7 @@ fun BlindDailyQuestionCard(
                     Text(
                         text = todayQuestion.category,
                         style = MaterialTheme.typography.labelSmall,
+                        fontFamily = AmorMetaSnasmFont,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         maxLines = 1,
@@ -150,6 +157,7 @@ fun BlindDailyQuestionCard(
                 Text(
                     text = if (isPipBoy) "> ${todayQuestion.question}" else "✨ ${todayQuestion.question}",
                     style = MaterialTheme.typography.bodyLarge,
+                    fontFamily = AmorDisplayLetterFont,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(14.dp)
                 )
@@ -173,16 +181,20 @@ fun BlindDailyQuestionCard(
                 ) {
                     if (editing) {
                         OutlinedButton(
-                            onClick = { editing = false },
+                            onClick = {
+                                playSound(AppSoundEffect.TAP)
+                                editing = false
+                            },
                             shape = amorControlShape(),
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Text("Cancelar")
+                            Text("Cancelar", fontFamily = AmorMetaSnasmFont)
                         }
                     }
                     Button(
                         onClick = {
                             if (draft.isNotBlank()) {
+                                playSound(AppSoundEffect.SUCCESS)
                                 onSubmitAnswer(dayKey, todayQuestion.id, todayQuestion.question, draft.trim())
                                 editing = false
                             }
@@ -217,8 +229,11 @@ fun BlindDailyQuestionCard(
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
-                                TextButton(onClick = { editing = true }) {
-                                    Text("Editar", style = MaterialTheme.typography.labelSmall)
+                                TextButton(onClick = {
+                                    playSound(AppSoundEffect.TAP)
+                                    editing = true
+                                }) {
+                                    Text("Editar", style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont)
                                 }
                             }
                             Text(myAnswer.answerText, style = MaterialTheme.typography.bodyMedium)
@@ -284,6 +299,7 @@ fun BlindDailyQuestionCard(
                     if (bothAnswered) {
                         OutlinedButton(
                             onClick = {
+                                playSound(AppSoundEffect.MSG_SENT)
                                 onShareUnlockedToChat(
                                     "🔓 Pregunta Ciega del Día:\n\"${todayQuestion.question}\"\n\n" +
                                         "💖 $myName: ${myAnswer.answerText}\n" +
@@ -298,7 +314,7 @@ fun BlindDailyQuestionCard(
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Compartir Respuestas al Chat")
+                            Text("Compartir Respuestas al Chat", fontFamily = AmorMetaSnasmFont)
                         }
                     }
                 }
@@ -306,10 +322,16 @@ fun BlindDailyQuestionCard(
 
             if (pastUnlockedDays.isNotEmpty()) {
                 TextButton(
-                    onClick = { showPastHistory = !showPastHistory },
+                    onClick = {
+                        playSound(AppSoundEffect.CARD_OPEN)
+                        showPastHistory = !showPastHistory
+                    },
                     modifier = Modifier.align(Alignment.End)
                 ) {
-                    Text(if (showPastHistory) "Ocultar días anteriores" else "Ver ${pastUnlockedDays.size} preguntas desbloqueadas 📜")
+                    Text(
+                        if (showPastHistory) "Ocultar días anteriores" else "Ver ${pastUnlockedDays.size} preguntas desbloqueadas 📜",
+                        fontFamily = AmorMetaSnasmFont
+                    )
                 }
                 if (showPastHistory) {
                     pastUnlockedDays.forEach { pair ->

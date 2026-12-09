@@ -38,6 +38,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
+import com.example.amordiario.ui.components.rememberPlaySound
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.util.AppSoundEffect
 
 enum class AmorWidgetOption(
     val title: String,
@@ -65,7 +69,7 @@ enum class AmorWidgetOption(
         sizeBadge = "2x2"
     ),
     CLASSIC(
-        title = "Widget Completo CoreLink ✨",
+        title = "Widget Completo Amor Diario ✨",
         subtitle = "Muestra días conectados, ánimo, clima real, mascota y dibujo NoteIt.",
         sizeBadge = "4x2"
     ),
@@ -86,7 +90,11 @@ fun WidgetCenterDialog(
     onPinWidget: (AmorWidgetOption) -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    val playSound = rememberPlaySound()
+    Dialog(onDismissRequest = {
+        playSound(AppSoundEffect.TAP)
+        onDismiss()
+    }) {
         Surface(
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
@@ -110,10 +118,14 @@ fun WidgetCenterDialog(
                         Text(
                             text = "Widgets de Inicio 📲",
                             style = MaterialTheme.typography.titleLarge,
+                            fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = {
+                        playSound(AppSoundEffect.TAP)
+                        onDismiss()
+                    }) {
                         Icon(Icons.Default.Close, contentDescription = "Cerrar selector de widgets")
                     }
                 }
@@ -178,6 +190,7 @@ private fun WidgetOptionCard(
     testTag: String,
     onPin: () -> Unit
 ) {
+    val playSound = rememberPlaySound()
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = amorCardColors(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)),
@@ -199,7 +212,12 @@ private fun WidgetOptionCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                    Text(option.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        option.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = AmorDisplayLetterFont,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 Surface(
                     shape = RoundedCornerShape(999.dp),
@@ -208,6 +226,7 @@ private fun WidgetOptionCard(
                     Text(
                         text = option.sizeBadge,
                         style = MaterialTheme.typography.labelSmall,
+                        fontFamily = AmorMetaSnasmFont,
                         color = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
@@ -219,7 +238,10 @@ private fun WidgetOptionCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Button(
-                onClick = onPin,
+                onClick = {
+                    playSound(AppSoundEffect.SUCCESS)
+                    onPin()
+                },
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()

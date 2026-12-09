@@ -87,7 +87,7 @@ object GlanceWidgetThemeHelper {
         return WidgetSnapshotState(
             isLoggedIn = isLoggedIn,
             hasCouple = hasCouple,
-            coupleTitle = prefs.getString(AmorWidgetProvider.KEY_COUPLE_TITLE, "✨ CoreLink") ?: "✨ CoreLink",
+            coupleTitle = prefs.getString(AmorWidgetProvider.KEY_COUPLE_TITLE, "✨ Amor Diario") ?: "✨ Amor Diario",
             myInitials = prefs.getString(AmorWidgetProvider.KEY_MY_INITIALS, "TÚ") ?: "TÚ",
             partnerInitials = prefs.getString(AmorWidgetProvider.KEY_PARTNER_INITIALS, "❤️") ?: "❤️",
             partnerName = prefs.getString(AmorWidgetProvider.KEY_PARTNER_NAME, "Mi Amor") ?: "Mi Amor",

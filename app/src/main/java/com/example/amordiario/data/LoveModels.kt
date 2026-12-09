@@ -108,13 +108,33 @@ enum class AmorThemePreset(
     }
 }
 
+enum class AppLanguage(
+    val code: String,
+    val badge: String,
+    val nativeLabel: String,
+    val flagEmoji: String
+) {
+    ES("es", "ES", "Español", "🇪🇸"),
+    EN("en", "EN", "English", "🇺🇸"),
+    JA("ja", "JA", "日本語", "🇯🇵"),
+    KO("ko", "KO", "한국어", "🇰🇷"),
+    HI("hi", "HI", "हिन्दी", "🇮🇳");
+
+    companion object {
+        fun fromCode(raw: String?): AppLanguage =
+            entries.firstOrNull { it.code.equals(raw?.trim(), ignoreCase = true) } ?: ES
+    }
+}
+
 enum class AppFontPreset(
     val key: String,
     val displayName: String,
     val subtitle: String,
     val emoji: String
 ) {
-    THEME_DEFAULT("theme_default", "Según el tema", "Tipografía nativa de cada estilo", "✨"),
+    THEME_DEFAULT("theme_default", "Según el tema", "Midnight Letters + Snasm + base legible", "✨"),
+    MIDNIGHT_LETTERS("midnight_letters", "Midnight Letters", "Títulos y dedicatorias expresivas", "🌙"),
+    SNASM("snasm", "Snasm", "Etiquetas, @usuario, botones y contadores", "💠"),
     LAZENBY_COMPUTER("lazenby_computer", "Lazenby Computer", "Ordenador retro estilizado", "🖥️"),
     MILLENNIA("millennia", "Millennia", "Geométrica moderna futurista", "🛸"),
     PIXELOID("pixeloid", "Pixeloid", "Pixel art nítido y legible", "👾"),
@@ -215,9 +235,14 @@ data class SleepRecordDoc(
     val loggedAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun isAutoDetected(): Boolean = note?.startsWith(SleepHelper.AUTO_NOTE_PREFIX) == true
+}
 
 object SleepHelper {
+    const val AUTO_NOTE_PREFIX = "🤖"
+    const val AUTO_NOTE_DEFAULT = "🤖 Detectado automáticamente por descanso del teléfono"
+
     fun computeDurationMinutes(bedTimeMinutes: Int, wakeTimeMinutes: Int): Int {
         val safeBed = bedTimeMinutes.coerceIn(0, 1439)
         val safeWake = wakeTimeMinutes.coerceIn(0, 1439)

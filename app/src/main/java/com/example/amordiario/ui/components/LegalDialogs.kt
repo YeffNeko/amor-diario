@@ -39,6 +39,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.ui.theme.AmorReadableBodyFont
+import com.example.amordiario.util.AppSoundEffect
 
 const val CREATOR_DISCORD_HANDLE = "d4v1.xpl"
 const val APP_VERSION_SHORT = "v5.0.0"
@@ -47,6 +51,7 @@ const val APP_VERSION_LABEL = "CoreLink v5.0.0 (Build 6)"
 @Composable
 fun ContactSupportCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val playSound = rememberPlaySound()
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -65,6 +70,7 @@ fun ContactSupportCard(modifier: Modifier = Modifier) {
                 Text(
                     text = "Contacto y Soporte Directo",
                     style = MaterialTheme.typography.titleSmall,
+                    fontFamily = AmorDisplayLetterFont,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -75,6 +81,7 @@ fun ContactSupportCard(modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
+                        playSound(AppSoundEffect.COPY_LINK)
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("Discord", CREATOR_DISCORD_HANDLE))
                         Toast.makeText(context, "Discord copiado: $CREATOR_DISCORD_HANDLE", Toast.LENGTH_SHORT).show()
@@ -90,11 +97,13 @@ fun ContactSupportCard(modifier: Modifier = Modifier) {
                         Text(
                             text = "Discord del Creador",
                             style = MaterialTheme.typography.labelSmall,
+                            fontFamily = AmorMetaSnasmFont,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = "@$CREATOR_DISCORD_HANDLE",
                             style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -122,8 +131,12 @@ fun PrivacyAndTermsDialog(
     initialTabIsTerms: Boolean = false,
     onDismiss: () -> Unit
 ) {
+    val playSound = rememberPlaySound()
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            playSound(AppSoundEffect.TAP)
+            onDismiss()
+        },
         icon = {
             Icon(
                 imageVector = if (initialTabIsTerms) Icons.Default.Gavel else Icons.Default.PrivacyTip,
@@ -134,6 +147,7 @@ fun PrivacyAndTermsDialog(
         title = {
             Text(
                 text = if (initialTabIsTerms) "Términos de Servicio" else "Política de Privacidad",
+                fontFamily = AmorDisplayLetterFont,
                 fontWeight = FontWeight.Bold
             )
         },
@@ -173,12 +187,16 @@ fun PrivacyAndTermsDialog(
                         """.trimIndent()
                     },
                     style = MaterialTheme.typography.bodySmall,
+                    fontFamily = AmorReadableBodyFont,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss) {
+            Button(onClick = {
+                playSound(AppSoundEffect.TAP)
+                onDismiss()
+            }) {
                 Text("Entendido")
             }
         }

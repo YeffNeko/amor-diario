@@ -144,7 +144,7 @@ fun AmorEntrySplashOverlay(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.ic_launcher_logo),
-                        contentDescription = "CoreLink",
+                        contentDescription = "Amor Diario",
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(if (isPipBoy) RoundedCornerShape(6.dp) else RoundedCornerShape(20.dp))
@@ -154,7 +154,7 @@ fun AmorEntrySplashOverlay(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = if (isPipBoy) "CORELINK_OS" else "CoreLink",
+                    text = if (isPipBoy) "AMOR_DIARIO_OS" else "Amor Diario",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = if (isGlass) Color.White else MaterialTheme.colorScheme.primary

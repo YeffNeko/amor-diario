@@ -1,6 +1,6 @@
 {
-  "name": "CoreLink",
-  "description": "CoreLink: espacio privado para parejas y mejores amigos con modo Pareja o Amigos, chat en tiempo real, distancia en vivo, widgets temáticos, Varka AI con Gemini y sincronización Wear OS.",
+  "name": "Amor Diario",
+  "description": "Amor Diario: espacio privado para parejas y mejores amigos con modo Pareja o Amigos, chat en tiempo real, distancia en vivo, widgets temáticos, Varka AI con Gemini, sueño automático y sincronización Wear OS.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

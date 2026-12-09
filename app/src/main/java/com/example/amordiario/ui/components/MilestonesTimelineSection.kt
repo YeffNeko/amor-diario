@@ -40,6 +40,9 @@ import com.example.amordiario.data.CoupleRecipeDoc
 import com.example.amordiario.data.CoupleRoomDoc
 import com.example.amordiario.data.CoupleWishlistItemDoc
 import com.example.amordiario.data.PetLifecycleHelper
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.ui.theme.AmorReadableBodyFont
 
 private data class CoupleAchievement(
     val id: String,
@@ -88,7 +91,7 @@ fun MilestonesTimelineSection(
         noteItCount
     ) {
         listOf(
-            CoupleAchievement("a_linked", "✨", "Vínculo Conectado", "Unieron sus salas en CoreLink", (coupleRoom?.memberUids?.size ?: 1) >= 2),
+            CoupleAchievement("a_linked", "✨", "Vínculo Conectado", "Unieron sus salas en Amor Diario", (coupleRoom?.memberUids?.size ?: 1) >= 2),
             CoupleAchievement("a_7d", "🌱", "Primera Semana", "7+ días caminando juntos", daysTogether >= 7),
             CoupleAchievement("a_30d", "🌙", "Primer Mes", "30+ días escribiendo historia", daysTogether >= 30),
             CoupleAchievement("a_100d", "💯", "100 Días de Amor", "Más de 100 días compartidos", daysTogether >= 100),
@@ -130,11 +133,13 @@ fun MilestonesTimelineSection(
                         Text(
                             text = "Historial de Logros e Hitos 🏆",
                             style = MaterialTheme.typography.titleMedium,
+                            fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "$unlockedCount de ${achievements.size} insignias desbloqueadas",
                             style = MaterialTheme.typography.labelSmall,
+                            fontFamily = AmorMetaSnasmFont,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -142,6 +147,7 @@ fun MilestonesTimelineSection(
                 Text(
                     text = "${(progress * 100).toInt()}%",
                     style = MaterialTheme.typography.titleMedium,
+                    fontFamily = AmorMetaSnasmFont,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -191,11 +197,13 @@ fun MilestonesTimelineSection(
                             Text(
                                 text = ach.title,
                                 style = MaterialTheme.typography.labelLarge,
+                                fontFamily = AmorMetaSnasmFont,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = ach.description,
                                 style = MaterialTheme.typography.labelSmall,
+                                fontFamily = AmorReadableBodyFont,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2
                             )
@@ -208,7 +216,12 @@ fun MilestonesTimelineSection(
             val unlockedList = achievements.filter { it.unlocked }
             if (unlockedList.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Línea de Hitos Recientes ✨", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Línea de Hitos Recientes ✨",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = AmorDisplayLetterFont,
+                        fontWeight = FontWeight.Bold
+                    )
                     unlockedList.take(5).forEach { item ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -224,8 +237,8 @@ fun MilestonesTimelineSection(
                                 Text(item.emoji, fontSize = 14.sp)
                             }
                             Column {
-                                Text(item.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                                Text(item.description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(item.title, style = MaterialTheme.typography.bodySmall, fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.Bold)
+                                Text(item.description, style = MaterialTheme.typography.labelSmall, fontFamily = AmorReadableBodyFont, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }

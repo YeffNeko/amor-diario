@@ -91,7 +91,7 @@ class DistanceMessageGlanceWidget : GlanceAppWidget() {
         val cityPair = if (snapshot.selfCity.isNotBlank() && snapshot.partnerCity.isNotBlank()) {
             "${snapshot.selfCity} ↔ ${snapshot.partnerCity}"
         } else {
-            snapshot.partnerCity.ifBlank { snapshot.selfCity }.ifBlank { "Radar CoreLink" }
+            snapshot.partnerCity.ifBlank { snapshot.selfCity }.ifBlank { "Radar Amor Diario" }
         }
 
         val messageHeader = when {

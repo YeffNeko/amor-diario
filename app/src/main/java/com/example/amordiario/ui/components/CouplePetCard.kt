@@ -74,6 +74,9 @@ import com.example.amordiario.data.PetLifecycleHelper
 import com.example.amordiario.data.PetOutfit
 import com.example.amordiario.data.PetReactionHelper
 import com.example.amordiario.data.PetSpecies
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.util.AppSoundEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -123,6 +126,7 @@ fun CouplePetCard(
     val outfit = computed.outfit
     val petName = computed.petName
     val scope = rememberCoroutineScope()
+    val playSound = rememberPlaySound()
 
     var showCustomize by remember { mutableStateOf(false) }
     var dialogTab by remember { mutableIntStateOf(0) } // 0 = Tienda de Ropa, 1 = Animalitos y Nombre
@@ -207,6 +211,7 @@ fun CouplePetCard(
                             if (computed.status == "active" || computed.status == "hungry") {
                                 detectTapGestures(
                                     onTap = {
+                                        playSound(AppSoundEffect.TAP)
                                         bounceTrigger = true
                                         lastGesture = PetGestureType.TAP
                                         val line = PetReactionHelper.buildContextualBubble(
@@ -223,6 +228,7 @@ fun CouplePetCard(
                                         onPetGesture(PetGestureType.TAP, line)
                                     },
                                     onDoubleTap = {
+                                        playSound(AppSoundEffect.KISS)
                                         doubleTapHop = true
                                         lastGesture = PetGestureType.DOUBLE_TAP
                                         val line = PetReactionHelper.buildContextualBubble(
@@ -239,6 +245,7 @@ fun CouplePetCard(
                                         onPetGesture(PetGestureType.DOUBLE_TAP, line)
                                     },
                                     onLongPress = {
+                                        playSound(AppSoundEffect.HEARTBEAT)
                                         cuddleSquish = true
                                         lastGesture = PetGestureType.LONG_PRESS
                                         val line = PetReactionHelper.buildContextualBubble(
@@ -283,11 +290,13 @@ fun CouplePetCard(
                         Text(
                             text = "$petName · ${species.displayName}",
                             style = MaterialTheme.typography.titleMedium,
+                            fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "Etapa ${computed.stage.stageNumber}/4: ${computed.stage.title} ${computed.stage.badgeEmoji} (Nv.${computed.level})",
                             style = MaterialTheme.typography.labelSmall,
+                            fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -307,6 +316,7 @@ fun CouplePetCard(
                                 Text(
                                     text = "🪙 ${computed.coins}",
                                     style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = AmorMetaSnasmFont,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -318,6 +328,7 @@ fun CouplePetCard(
 
                 IconButton(
                     onClick = {
+                        playSound(AppSoundEffect.CARD_OPEN)
                         dialogTab = 1
                         showCustomize = true
                     },
@@ -382,6 +393,7 @@ fun CouplePetCard(
                             )
                             Button(
                                 onClick = {
+                                    playSound(AppSoundEffect.SUCCESS)
                                     bounceTrigger = true
                                     onUpdatePet(
                                         species.key, petName, outfit.key,
@@ -424,6 +436,7 @@ fun CouplePetCard(
                             )
                             Button(
                                 onClick = {
+                                    playSound(AppSoundEffect.SUCCESS)
                                     bounceTrigger = true
                                     speechLine = "¡Volví a casa! Gracias por buscarme 💖"
                                     onUpdatePet(
@@ -472,6 +485,7 @@ fun CouplePetCard(
                     ) {
                         OutlinedButton(
                             onClick = {
+                                playSound(AppSoundEffect.TAP)
                                 bounceTrigger = true
                                 speechLine = "¡Qué rico snack, gracias!"
                                 onUpdatePet(
@@ -486,10 +500,11 @@ fun CouplePetCard(
                                 .heightIn(min = 48.dp)
                                 .testTag("pet_feed_button")
                         ) {
-                            Text("Snack 🍓")
+                            Text("Snack 🍓", fontFamily = AmorMetaSnasmFont)
                         }
                         OutlinedButton(
                             onClick = {
+                                playSound(AppSoundEffect.SPIN)
                                 bounceTrigger = true
                                 speechLine = "¡Jugar juntos es lo mejor!"
                                 onUpdatePet(
@@ -504,10 +519,11 @@ fun CouplePetCard(
                                 .heightIn(min = 48.dp)
                                 .testTag("pet_play_button")
                         ) {
-                            Text("Jugar 🎾")
+                            Text("Jugar 🎾", fontFamily = AmorMetaSnasmFont)
                         }
                         OutlinedButton(
                             onClick = {
+                                playSound(AppSoundEffect.SLEEP_LOG)
                                 bounceTrigger = true
                                 speechLine = "Zzz... recargando energía con amor"
                                 onUpdatePet(
@@ -522,7 +538,7 @@ fun CouplePetCard(
                                 .heightIn(min = 48.dp)
                                 .testTag("pet_rest_button")
                         ) {
-                            Text("Siesta 😴")
+                            Text("Siesta 😴", fontFamily = AmorMetaSnasmFont)
                         }
                     }
 
@@ -532,6 +548,7 @@ fun CouplePetCard(
                     ) {
                         Button(
                             onClick = {
+                                playSound(AppSoundEffect.CARD_OPEN)
                                 dialogTab = 0
                                 showCustomize = true
                             },
@@ -546,6 +563,7 @@ fun CouplePetCard(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Tienda (${computed.unlockedOutfits.size}/${PetOutfit.entries.size})",
+                                fontFamily = AmorMetaSnasmFont,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -553,6 +571,7 @@ fun CouplePetCard(
                         }
                         OutlinedButton(
                             onClick = {
+                                playSound(AppSoundEffect.CARD_OPEN)
                                 dialogTab = 1
                                 showCustomize = true
                             },
@@ -564,6 +583,7 @@ fun CouplePetCard(
                         ) {
                             Text(
                                 text = "Mascotas 🐾",
+                                fontFamily = AmorMetaSnasmFont,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -588,7 +608,10 @@ fun CouplePetCard(
         }
 
         AlertDialog(
-            onDismissRequest = { showCustomize = false },
+            onDismissRequest = {
+                playSound(AppSoundEffect.TAP)
+                showCustomize = false
+            },
             title = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -597,6 +620,7 @@ fun CouplePetCard(
                 ) {
                     Text(
                         text = if (dialogTab == 0) "Tienda de Ropa 🛍️" else "Mascota (${PetSpecies.entries.size}) 🐾",
+                        fontFamily = AmorDisplayLetterFont,
                         fontWeight = FontWeight.Bold
                     )
                     Surface(
@@ -606,6 +630,7 @@ fun CouplePetCard(
                         Text(
                             text = "🪙 ${computed.coins} monedas",
                             style = MaterialTheme.typography.labelMedium,
+                            fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -623,13 +648,19 @@ fun CouplePetCard(
                     TabRow(selectedTabIndex = dialogTab) {
                         Tab(
                             selected = dialogTab == 0,
-                            onClick = { dialogTab = 0 },
-                            text = { Text("Ropa 🛍️") }
+                            onClick = {
+                                playSound(AppSoundEffect.NAV_TAB)
+                                dialogTab = 0
+                            },
+                            text = { Text("Ropa 🛍️", fontFamily = AmorMetaSnasmFont) }
                         )
                         Tab(
                             selected = dialogTab == 1,
-                            onClick = { dialogTab = 1 },
-                            text = { Text("Animalitos 🐾") }
+                            onClick = {
+                                playSound(AppSoundEffect.NAV_TAB)
+                                dialogTab = 1
+                            },
+                            text = { Text("Animalitos 🐾", fontFamily = AmorMetaSnasmFont) }
                         )
                     }
 
@@ -681,8 +712,11 @@ fun CouplePetCard(
                             categories.forEach { cat ->
                                 FilterChip(
                                     selected = selectedCategory == cat,
-                                    onClick = { selectedCategory = cat },
-                                    label = { Text(cat) }
+                                    onClick = {
+                                        playSound(AppSoundEffect.CHIP_SELECT)
+                                        selectedCategory = cat
+                                    },
+                                    label = { Text(cat, fontFamily = AmorMetaSnasmFont) }
                                 )
                             }
                         }
@@ -705,7 +739,10 @@ fun CouplePetCard(
                                 } else null,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { previewOutfit = fit }
+                                    .clickable {
+                                        playSound(AppSoundEffect.TAP)
+                                        previewOutfit = fit
+                                    }
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -725,12 +762,14 @@ fun CouplePetCard(
                                             Text(
                                                 text = if (isUnlocked) "${fit.category} · En tu armario" else "${fit.category} · Precio: ${fit.priceCoins} 🪙",
                                                 style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = AmorMetaSnasmFont,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
                                     Button(
                                         onClick = {
+                                            playSound(AppSoundEffect.SUCCESS)
                                             previewOutfit = fit
                                             onPurchaseOrEquipOutfit(fit)
                                         },
@@ -745,7 +784,8 @@ fun CouplePetCard(
                                                 canAfford -> "Comprar ${fit.priceCoins}🪙"
                                                 else -> "Faltan 🪙"
                                             },
-                                            style = MaterialTheme.typography.labelMedium
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontFamily = AmorMetaSnasmFont
                                         )
                                     }
                                 }
@@ -764,6 +804,7 @@ fun CouplePetCard(
                         Text(
                             text = "Elige animalito (${PetSpecies.entries.size} modelos):",
                             style = MaterialTheme.typography.labelMedium,
+                            fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.Bold
                         )
                         FlowRow(
@@ -773,8 +814,11 @@ fun CouplePetCard(
                             PetSpecies.entries.forEach { sp ->
                                 FilterChip(
                                     selected = editedSpecies == sp,
-                                    onClick = { editedSpecies = sp },
-                                    label = { Text("${sp.emoji} ${sp.displayName}") }
+                                    onClick = {
+                                        playSound(AppSoundEffect.CHIP_SELECT)
+                                        editedSpecies = sp
+                                    },
+                                    label = { Text("${sp.emoji} ${sp.displayName}", fontFamily = AmorMetaSnasmFont) }
                                 )
                             }
                         }
@@ -784,6 +828,7 @@ fun CouplePetCard(
             confirmButton = {
                 if (dialogTab == 1) {
                     Button(onClick = {
+                        playSound(AppSoundEffect.SUCCESS)
                         val finalName = editedName.trim().ifBlank { editedSpecies.displayName }
                         speechLine = editedSpecies.soundLine
                         onUpdatePet(
@@ -804,14 +849,20 @@ fun CouplePetCard(
                         Text("Guardar Mascota")
                     }
                 } else {
-                    TextButton(onClick = { showCustomize = false }) {
-                        Text("Listo")
+                    TextButton(onClick = {
+                        playSound(AppSoundEffect.TAP)
+                        showCustomize = false
+                    }) {
+                        Text("Listo", fontFamily = AmorMetaSnasmFont)
                     }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCustomize = false }) {
-                    Text("Cerrar")
+                TextButton(onClick = {
+                    playSound(AppSoundEffect.TAP)
+                    showCustomize = false
+                }) {
+                    Text("Cerrar", fontFamily = AmorMetaSnasmFont)
                 }
             }
         )
@@ -833,6 +884,7 @@ private fun PetStatBar(label: String, value: Long) {
             Text(
                 text = "$value%",
                 style = MaterialTheme.typography.labelSmall,
+                fontFamily = AmorMetaSnasmFont,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
