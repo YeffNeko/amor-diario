@@ -18,6 +18,7 @@ data class AutoSleepTrackerState(
     val pendingSyncDayKey: String = "",
     val pendingSyncBedMinutes: Int = -1,
     val pendingSyncWakeMinutes: Int = -1,
+    val pendingSyncNote: String = "",
     val lastDetectedSummary: String = ""
 ) {
     val hasPendingSync: Boolean

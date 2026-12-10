@@ -1,10 +1,13 @@
 package com.example.amordiario.wear
 
+import android.content.ComponentName
 import android.content.Context
 import android.util.Log
 import androidx.wear.tiles.TileService
+import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import com.example.amordiario.wear.tiles.LiveDistanceTileService
 import com.example.amordiario.wear.tiles.QuickConnectTileService
+import com.example.amordiario.wear.watchface.AmorCoupleComplicationService
 import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Wearable
@@ -38,8 +41,11 @@ data class WearCoupleSnapshot(
     val myQuestionAnswered: Boolean = false,
     val partnerQuestionAnswered: Boolean = false,
     val recentMessagesCompact: String = "",
-    val appVersion: String = "5.0.0",
-    val bondMode: String = "couple"
+    val appVersion: String = "7.3.G",
+    val bondMode: String = "couple",
+    val mySleepSummary: String = "",
+    val partnerSleepSummary: String = "",
+    val sleepSourceLabel: String = ""
 ) {
     fun recentMessageLines(): List<String> =
         recentMessagesCompact
@@ -77,6 +83,9 @@ object WearStateStore {
     private const val KEY_RECENT_MSGS = "recent_msgs"
     private const val KEY_APP_VERSION = "app_version"
     private const val KEY_BOND_MODE = "bond_mode"
+    private const val KEY_MY_SLEEP = "my_sleep"
+    private const val KEY_PARTNER_SLEEP = "partner_sleep"
+    private const val KEY_SLEEP_SOURCE = "sleep_source"
 
     private val _snapshot = MutableStateFlow(WearCoupleSnapshot())
     val snapshot = _snapshot.asStateFlow()
@@ -110,8 +119,11 @@ object WearStateStore {
             myQuestionAnswered = prefs.getBoolean(KEY_MY_Q_ANSWERED, false),
             partnerQuestionAnswered = prefs.getBoolean(KEY_PARTNER_Q_ANSWERED, false),
             recentMessagesCompact = prefs.getString(KEY_RECENT_MSGS, "") ?: "",
-            appVersion = prefs.getString(KEY_APP_VERSION, "5.0.0") ?: "5.0.0",
-            bondMode = prefs.getString(KEY_BOND_MODE, "couple") ?: "couple"
+            appVersion = prefs.getString(KEY_APP_VERSION, "7.3.G") ?: "7.3.G",
+            bondMode = prefs.getString(KEY_BOND_MODE, "couple") ?: "couple",
+            mySleepSummary = prefs.getString(KEY_MY_SLEEP, "") ?: "",
+            partnerSleepSummary = prefs.getString(KEY_PARTNER_SLEEP, "") ?: "",
+            sleepSourceLabel = prefs.getString(KEY_SLEEP_SOURCE, "") ?: ""
         )
         _snapshot.value = loaded
         return loaded
@@ -148,9 +160,13 @@ object WearStateStore {
             .putString(KEY_RECENT_MSGS, snapshot.recentMessagesCompact)
             .putString(KEY_APP_VERSION, snapshot.appVersion)
             .putString(KEY_BOND_MODE, snapshot.bondMode)
+            .putString(KEY_MY_SLEEP, snapshot.mySleepSummary)
+            .putString(KEY_PARTNER_SLEEP, snapshot.partnerSleepSummary)
+            .putString(KEY_SLEEP_SOURCE, snapshot.sleepSourceLabel)
             .apply()
         _snapshot.value = snapshot
         requestTileRefresh(appCtx)
+        requestComplicationRefresh(appCtx)
     }
 
     fun requestTileRefresh(context: Context) {
@@ -161,6 +177,23 @@ object WearStateStore {
             updater.requestUpdate(QuickConnectTileService::class.java)
         } catch (_: Throwable) {
             // Safe ignore when Tiles host is unavailable
+        }
+    }
+
+    fun requestComplicationRefresh(context: Context) {
+        val appCtx = context.applicationContext
+        try {
+            ComplicationDataSourceUpdateRequester
+                .create(
+                    context = appCtx,
+                    complicationDataSourceComponent = ComponentName(
+                        appCtx,
+                        AmorCoupleComplicationService::class.java
+                    )
+                )
+                .requestUpdateAll()
+        } catch (_: Throwable) {
+            // Safe ignore if watch face complication host is unavailable
         }
     }
 
@@ -222,8 +255,11 @@ object WearStateStore {
                 myQuestionAnswered = map.getBoolean("myQuestionAnswered", false),
                 partnerQuestionAnswered = map.getBoolean("partnerQuestionAnswered", false),
                 recentMessagesCompact = map.getString("recentMessagesCompact", ""),
-                appVersion = map.getString("appVersion", "5.0.0"),
-                bondMode = map.getString("bondMode", "couple")
+                appVersion = map.getString("appVersion", "7.3.G"),
+                bondMode = map.getString("bondMode", "couple"),
+                mySleepSummary = map.getString("mySleepSummary", ""),
+                partnerSleepSummary = map.getString("partnerSleepSummary", ""),
+                sleepSourceLabel = map.getString("sleepSourceLabel", "")
             )
         )
     }

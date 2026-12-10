@@ -65,11 +65,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.amordiario.R
 import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
@@ -134,11 +136,12 @@ fun LongDistanceScreen(
     val selfStatus = coupleMembers.firstOrNull { it.userId == currentUserId }
     val partnerStatus = coupleMembers.firstOrNull { it.userId != currentUserId }
 
+    val defaultMoodLabel = stringResource(R.string.distance_default_mood_label)
     var selectedEmoji by remember(selfStatus?.moodEmoji) {
         mutableStateOf(selfStatus?.moodEmoji ?: "🥰")
     }
-    var selectedLabel by remember(selfStatus?.moodLabel) {
-        mutableStateOf(selfStatus?.moodLabel ?: "Feliz contigo")
+    var selectedLabel by remember(selfStatus?.moodLabel, defaultMoodLabel) {
+        mutableStateOf(selfStatus?.moodLabel ?: defaultMoodLabel)
     }
     var moodNote by remember(selfStatus?.moodNote) {
         mutableStateOf(selfStatus?.moodNote.orEmpty())
@@ -165,7 +168,7 @@ fun LongDistanceScreen(
                 val city = DistanceHelper.resolveCityName(context, location.latitude, location.longitude)
                 onUpdateGpsLocation(location.latitude, location.longitude, city)
             } else {
-                gpsError = "No pudimos leer tu ubicación. Verifica que el GPS del teléfono esté encendido."
+                gpsError = context.getString(R.string.distance_gps_read_error)
             }
             gpsLoading = false
         }
@@ -179,7 +182,7 @@ fun LongDistanceScreen(
         if (granted) {
             triggerGpsRead()
         } else {
-            gpsError = "Necesitamos permiso de ubicación para calcular los kilómetros y buscar lugares en Google Maps."
+            gpsError = context.getString(R.string.distance_gps_perm_needed)
         }
     }
 
@@ -188,13 +191,13 @@ fun LongDistanceScreen(
             val parsed = Uri.parse(url.trim())
             val scheme = parsed.scheme?.lowercase().orEmpty()
             if (scheme != "https" && scheme != "geo") {
-                gpsError = "El enlace externo no tiene un formato seguro compatible."
+                gpsError = context.getString(R.string.distance_unsafe_link)
                 return
             }
             val intent = Intent(Intent.ACTION_VIEW, parsed)
             context.startActivity(intent)
         } catch (_: Exception) {
-            gpsError = "No encontramos un navegador o app de mapas disponible para abrir este enlace."
+            gpsError = context.getString(R.string.distance_no_browser_maps)
         }
     }
 
@@ -234,18 +237,17 @@ fun LongDistanceScreen(
                 val isGlass = isLiquidGlassTheme()
                 Column {
                     Text(
-                        text = "Distancia, Viajes y Mapa 🌍",
+                        text = stringResource(R.string.distance_header_title),
                         style = MaterialTheme.typography.headlineMedium,
                         fontFamily = AmorDisplayLetterFont,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = if (bondMode == BondMode.FRIENDS) {
-                            "GPS real, estimación de viaje y lugares geniales para salir con Google Maps"
-                        } else {
-                            "GPS real, estimación de boletos de avión/bus y lugares románticos con Google Maps"
-                        },
+                        text = stringResource(
+                            if (bondMode == BondMode.FRIENDS) R.string.distance_header_sub_friends
+                            else R.string.distance_header_sub_couple
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -267,7 +269,7 @@ fun LongDistanceScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.LocationOn,
-                            contentDescription = "Distancia GPS",
+                            contentDescription = stringResource(R.string.distance_gps_icon_desc),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(34.dp)
                         )
@@ -275,12 +277,12 @@ fun LongDistanceScreen(
                         Text(
                             text = when {
                                 distanceKm != null -> {
-                                    if (distanceKm < 1.0) "¡Están a menos de 1 km! 💖"
-                                    else "${String.format(Locale.US, "%.1f", distanceKm)} km de distancia"
+                                    if (distanceKm < 1.0) stringResource(R.string.distance_less_than_1km)
+                                    else stringResource(R.string.distance_km_away_fmt, String.format(Locale.US, "%.1f", distanceKm))
                                 }
                                 selfStatus?.locationShared == true && partnerStatus?.locationShared != true ->
-                                    "Esperando que tu pareja active su GPS 📍"
-                                else -> "Activen el GPS para medir su distancia"
+                                    stringResource(R.string.distance_waiting_partner_gps)
+                                else -> stringResource(R.string.distance_enable_gps_prompt)
                             },
                             style = MaterialTheme.typography.headlineSmall,
                             fontFamily = AmorMetaSnasmFont,
@@ -293,15 +295,15 @@ fun LongDistanceScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             CityPillCard(
-                                title = "Tu ubicación",
-                                city = selfStatus?.cityLabel ?: "Sin activar",
+                                title = stringResource(R.string.distance_your_location),
+                                city = selfStatus?.cityLabel ?: stringResource(R.string.distance_not_enabled),
                                 batteryPercent = selfStatus?.batteryPercent,
                                 isCharging = selfStatus?.charging == true,
                                 modifier = Modifier.weight(1f)
                             )
                             CityPillCard(
-                                title = partnerStatus?.displayName ?: (profile?.girlfriendName ?: "Tu Pareja"),
-                                city = partnerStatus?.cityLabel ?: "Sin compartir",
+                                title = partnerStatus?.displayName ?: (profile?.girlfriendName ?: stringResource(R.string.distance_partner_fallback)),
+                                city = partnerStatus?.cityLabel ?: stringResource(R.string.distance_not_shared),
                                 batteryPercent = partnerStatus?.batteryPercent,
                                 isCharging = partnerStatus?.charging == true,
                                 modifier = Modifier.weight(1f)
@@ -353,12 +355,15 @@ fun LongDistanceScreen(
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Ubicando por GPS...")
+                                Text(stringResource(R.string.distance_locating_gps))
                             } else {
                                 Icon(Icons.Default.MyLocation, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    if (selfStatus?.locationShared == true) "Actualizar Mi GPS 📍" else "Activar GPS y Medir Distancia 📍",
+                                    stringResource(
+                                        if (selfStatus?.locationShared == true) R.string.distance_update_my_gps_btn
+                                        else R.string.distance_enable_gps_btn
+                                    ),
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
@@ -370,8 +375,8 @@ fun LongDistanceScreen(
             // Real Weather Card with manual city search
             item {
                 CoupleRealWeatherCard(
-                    myName = selfStatus?.displayName ?: (profile?.boyfriendName ?: "Tú"),
-                    partnerName = partnerStatus?.displayName ?: (profile?.girlfriendNickname?.ifBlank { profile.girlfriendName } ?: "Tu Pareja"),
+                    myName = selfStatus?.displayName ?: (profile?.boyfriendName ?: stringResource(R.string.common_you)),
+                    partnerName = partnerStatus?.displayName ?: (profile?.girlfriendNickname?.ifBlank { profile.girlfriendName } ?: stringResource(R.string.distance_partner_fallback)),
                     myWeather = myWeather,
                     partnerWeather = partnerWeather,
                     isLoading = weatherLoading,
@@ -402,16 +407,21 @@ fun LongDistanceScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Estimación de Viaje y Boletos ✈️🚌",
+                            text = stringResource(R.string.distance_travel_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = if (distanceKm != null) {
-                                "Calculado entre ${selfStatus?.cityLabel ?: "tu ciudad"} y ${partnerStatus?.cityLabel ?: "su ciudad"} (${effectiveKm.roundToInt()} km reales por GPS)."
+                                stringResource(
+                                    R.string.distance_travel_gps_fmt,
+                                    selfStatus?.cityLabel ?: stringResource(R.string.distance_your_city),
+                                    partnerStatus?.cityLabel ?: stringResource(R.string.distance_partner_city),
+                                    effectiveKm.roundToInt()
+                                )
                             } else {
-                                "Sin GPS de ambos aún — estimación rápida para ${effectiveKm.roundToInt()} km (mueve el control o activen GPS):"
+                                stringResource(R.string.distance_travel_sim_fmt, effectiveKm.roundToInt())
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -441,13 +451,13 @@ fun LongDistanceScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.DirectionsBus, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Autobús", fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.distance_bus_label), fontWeight = FontWeight.Bold)
                                     }
                                     Text(
                                         text = if (effectiveKm > 2800.0) {
-                                            "Distancia larga (>2,800 km)"
+                                            stringResource(R.string.distance_bus_long)
                                         } else {
-                                            "~${String.format(Locale.US, "%.1f", busHours)} h viaje"
+                                            stringResource(R.string.distance_bus_hours_fmt, String.format(Locale.US, "%.1f", busHours))
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         fontFamily = AmorMetaSnasmFont
@@ -474,10 +484,10 @@ fun LongDistanceScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.Flight, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Avión", fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.distance_flight_label), fontWeight = FontWeight.Bold)
                                     }
                                     Text(
-                                        text = "~${String.format(Locale.US, "%.1f", flightHours)} h con traslado",
+                                        text = stringResource(R.string.distance_flight_hours_fmt, String.format(Locale.US, "%.1f", flightHours)),
                                         style = MaterialTheme.typography.bodySmall,
                                         fontFamily = AmorMetaSnasmFont
                                     )
@@ -512,16 +522,23 @@ fun LongDistanceScreen(
                             ) {
                                 Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Ruta en Maps", fontFamily = AmorMetaSnasmFont)
+                                Text(stringResource(R.string.distance_route_maps_btn), fontFamily = AmorMetaSnasmFont)
                             }
                             Button(
                                 onClick = {
                                     playSound(AppSoundEffect.SUCCESS)
-                                    val origin = selfStatus?.cityLabel ?: "Tu ciudad"
-                                    val dest = partnerStatus?.cityLabel ?: "Ciudad de tu pareja"
+                                    val origin = selfStatus?.cityLabel ?: context.getString(R.string.distance_your_city)
+                                    val dest = partnerStatus?.cityLabel ?: context.getString(R.string.distance_partner_city)
                                     onSavePlanToMemory(
-                                        "Viaje de Reencuentro ($origin → $dest)",
-                                        "Distancia: ${effectiveKm.roundToInt()} km | Bus est.: $$busLowUsd-$$busHighUsd USD | Vuelo est.: $$flightLowUsd-$$flightHighUsd USD"
+                                        context.getString(R.string.distance_reunion_trip_title_fmt, origin, dest),
+                                        context.getString(
+                                            R.string.distance_reunion_trip_body_fmt,
+                                            effectiveKm.roundToInt(),
+                                            busLowUsd,
+                                            busHighUsd,
+                                            flightLowUsd,
+                                            flightHighUsd
+                                        )
                                     )
                                 },
                                 shape = RoundedCornerShape(14.dp),
@@ -529,7 +546,7 @@ fun LongDistanceScreen(
                                     .weight(1f)
                                     .testTag("save_travel_budget_button")
                             ) {
-                                Text("Guardar Meta ✈️")
+                                Text(stringResource(R.string.distance_save_goal_btn))
                             }
                         }
                     }
@@ -541,8 +558,13 @@ fun LongDistanceScreen(
                 val curatedIdeas = remember(selectedSpotCategory.id) {
                     CoupleContentRepository.spotsForCategory(selectedSpotCategory.id)
                 }
+                val notEnabledLabel = stringResource(R.string.distance_not_enabled)
                 val activeLocationLabel = selfStatus?.cityLabel
-                    ?.takeIf { it.isNotBlank() && !it.equals("Sin activar", ignoreCase = true) }
+                    ?.takeIf {
+                        it.isNotBlank() &&
+                            !it.equals("Sin activar", ignoreCase = true) &&
+                            !it.equals(notEnabledLabel, ignoreCase = true)
+                    }
 
                 Card(
                     shape = RoundedCornerShape(24.dp),
@@ -555,20 +577,24 @@ fun LongDistanceScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Place, contentDescription = "Google Maps Lugares", tint = MaterialTheme.colorScheme.tertiary)
+                            Icon(Icons.Default.Place, contentDescription = stringResource(R.string.distance_maps_places_desc), tint = MaterialTheme.colorScheme.tertiary)
                             Spacer(modifier = Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Google Maps: Lugares y Paisajes 🌄",
+                                    text = stringResource(R.string.distance_maps_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontFamily = AmorDisplayLetterFont,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = if (activeLocationLabel != null) {
-                                        if (bondMode == BondMode.FRIENDS) "Planes recomendados cerca de $activeLocationLabel" else "Sitios bonitos para pareja cerca de $activeLocationLabel"
+                                        stringResource(
+                                            if (bondMode == BondMode.FRIENDS) R.string.distance_maps_near_friends_fmt
+                                            else R.string.distance_maps_near_couple_fmt,
+                                            activeLocationLabel
+                                        )
                                     } else {
-                                        "Miradores, cafés acogedores, paseos y rincones para fotos"
+                                        stringResource(R.string.distance_maps_default_sub)
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -618,7 +644,7 @@ fun LongDistanceScreen(
                             ) {
                                 Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Buscar con Maps")
+                                Text(stringResource(R.string.distance_search_maps_btn))
                             }
                             OutlinedButton(
                                 onClick = {
@@ -633,21 +659,21 @@ fun LongDistanceScreen(
                             ) {
                                 Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Ver Ideas ✨", fontFamily = AmorMetaSnasmFont)
+                                Text(stringResource(R.string.distance_view_ideas_btn), fontFamily = AmorMetaSnasmFont)
                             }
                         }
 
                         // Curated Local Couple Spot Cards (always available offline/online without quota limits)
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                text = "Ideas recomendadas · ${selectedSpotCategory.title}",
+                                text = stringResource(R.string.distance_recommended_ideas_fmt, selectedSpotCategory.title),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontFamily = AmorMetaSnasmFont,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             curatedIdeas.forEach { idea ->
-                                val citySuffix = activeLocationLabel?.let { " cerca de $it" }.orEmpty()
+                                val citySuffix = activeLocationLabel?.let { " · $it" }.orEmpty()
                                 Surface(
                                     shape = RoundedCornerShape(18.dp),
                                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
@@ -733,7 +759,7 @@ fun LongDistanceScreen(
                                             ) {
                                                 Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(15.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Guardar plan", style = MaterialTheme.typography.labelMedium, fontFamily = AmorMetaSnasmFont, maxLines = 1)
+                                                Text(stringResource(R.string.distance_save_plan_btn), style = MaterialTheme.typography.labelMedium, fontFamily = AmorMetaSnasmFont, maxLines = 1)
                                             }
                                             Button(
                                                 onClick = {
@@ -744,8 +770,13 @@ fun LongDistanceScreen(
                                                     )
                                                     val mapsLink = "https://www.google.com/maps/search/?api=1&query=${Uri.encode(query)}"
                                                     onShareSpotToChat(
-                                                        "📍 Propuesta de lugar bonito (${selectedSpotCategory.title}): ${idea.emoji} ${idea.title}$citySuffix\n" +
-                                                            "${idea.description}\n🗺️ Abrir en Maps: $mapsLink\n\n¿Elegimos este lugar para nuestra cita? 💕"
+                                                        context.getString(
+                                                            R.string.distance_share_spot_chat_fmt,
+                                                            selectedSpotCategory.title,
+                                                            "${idea.emoji} ${idea.title}$citySuffix",
+                                                            idea.description,
+                                                            mapsLink
+                                                        )
                                                     )
                                                 },
                                                 shape = amorControlShape(),
@@ -757,7 +788,7 @@ fun LongDistanceScreen(
                                             ) {
                                                 Icon(Icons.Default.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(15.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Al Chat", style = MaterialTheme.typography.labelMedium, fontFamily = AmorMetaSnasmFont, maxLines = 1)
+                                                Text(stringResource(R.string.common_to_chat), style = MaterialTheme.typography.labelMedium, fontFamily = AmorMetaSnasmFont, maxLines = 1)
                                             }
                                         }
                                     }
@@ -776,7 +807,7 @@ fun LongDistanceScreen(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "🗺️ Accesos directos a Google Maps (${mapsDiscoveryState.categoryTitle})",
+                                        text = stringResource(R.string.distance_maps_shortcuts_fmt, mapsDiscoveryState.categoryTitle),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
@@ -801,7 +832,7 @@ fun LongDistanceScreen(
                                             )
                                             Icon(
                                                 Icons.Default.OpenInNew,
-                                                contentDescription = "Abrir en Google Maps",
+                                                contentDescription = stringResource(R.string.distance_open_maps_desc),
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
@@ -831,13 +862,13 @@ fun LongDistanceScreen(
                         ) {
                             Icon(Icons.Default.FlightTakeoff, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                             Text(
-                                text = "$daysToReunion días",
+                                text = stringResource(R.string.home_days_short_fmt, daysToReunion.toInt()),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontFamily = AmorMetaSnasmFont,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                text = "Para volver a vernos",
+                                text = stringResource(R.string.distance_until_reunion),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -856,7 +887,7 @@ fun LongDistanceScreen(
                         ) {
                             Text("🫂", fontSize = 24.sp)
                             Text(
-                                text = "Abrazo Virtual",
+                                text = stringResource(R.string.home_action_virtual_hug),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontFamily = AmorDisplayLetterFont,
                                 fontWeight = FontWeight.Bold
@@ -872,7 +903,7 @@ fun LongDistanceScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("send_virtual_hug_button")
                             ) {
-                                Text("Enviar 🫂")
+                                Text(stringResource(R.string.distance_send_hug_btn))
                             }
                         }
                     }
@@ -902,7 +933,10 @@ fun LongDistanceScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Cómo se siente ${partnerStatus?.displayName ?: (profile?.girlfriendName ?: "tu pareja")}",
+                                    text = stringResource(
+                                        R.string.distance_partner_feels_fmt,
+                                        partnerStatus?.displayName ?: (profile?.girlfriendName ?: stringResource(R.string.distance_partner_fallback))
+                                    ),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold,
@@ -920,7 +954,7 @@ fun LongDistanceScreen(
                                         ) {
                                             Icon(
                                                 imageVector = if (partnerStatus.charging == true) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
-                                                contentDescription = "Batería de pareja",
+                                                contentDescription = stringResource(R.string.home_battery_desc),
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(14.dp)
                                             )
@@ -936,7 +970,7 @@ fun LongDistanceScreen(
                                 }
                             }
                             Text(
-                                text = partnerStatus?.moodLabel ?: "Aún sin conectar o sin actualizar estado",
+                                text = partnerStatus?.moodLabel ?: stringResource(R.string.distance_mood_pending),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontFamily = AmorDisplayLetterFont,
                                 fontWeight = FontWeight.Bold
@@ -966,7 +1000,7 @@ fun LongDistanceScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = if (bondMode == BondMode.FRIENDS) "¿Cómo va tu ánimo hoy? ✨" else "¿Cómo te sientes hoy hacia tu pareja? 💞",
+                            text = stringResource(if (bondMode == BondMode.FRIENDS) R.string.distance_my_mood_friends else R.string.distance_my_mood_couple),
                             style = MaterialTheme.typography.titleMedium,
                             fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
@@ -992,8 +1026,8 @@ fun LongDistanceScreen(
                         OutlinedTextField(
                             value = moodNote,
                             onValueChange = { moodNote = it },
-                            label = { Text("Nota rápida para tu pareja (opcional)") },
-                            placeholder = { Text("Ej. Escuchando nuestra canción...") },
+                            label = { Text(stringResource(R.string.distance_mood_note_label)) },
+                            placeholder = { Text(stringResource(R.string.distance_mood_note_placeholder)) },
                             singleLine = true,
                             shape = amorControlShape(),
                             modifier = Modifier
@@ -1014,7 +1048,7 @@ fun LongDistanceScreen(
                         ) {
                             Icon(Icons.Default.Favorite, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Compartir Estado: $selectedEmoji $selectedLabel")
+                            Text(stringResource(R.string.distance_share_mood_btn_fmt, "$selectedEmoji $selectedLabel"))
                         }
                     }
                 }
@@ -1024,9 +1058,9 @@ fun LongDistanceScreen(
             item {
                 DailyMoodTimelineCard(
                     currentUserId = currentUserId,
-                    myName = selfStatus?.displayName ?: (profile?.boyfriendName ?: "Tú"),
+                    myName = selfStatus?.displayName ?: (profile?.boyfriendName ?: stringResource(R.string.common_you)),
                     partnerName = partnerStatus?.displayName
-                        ?: (profile?.girlfriendNickname?.ifBlank { profile.girlfriendName } ?: "Tu Pareja"),
+                        ?: (profile?.girlfriendNickname?.ifBlank { profile.girlfriendName } ?: stringResource(R.string.distance_partner_fallback)),
                     memories = memories,
                     compact = false,
                     onLogMood = { emoji, label, note, slot ->
@@ -1051,11 +1085,10 @@ fun LongDistanceScreen(
                     Icon(Icons.Default.AutoAwesome, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (bondMode == BondMode.FRIENDS) {
-                            "Pedir a Varka un Plan a Distancia ✨"
-                        } else {
-                            "Pedir a Varka una Cita a Distancia ✨"
-                        },
+                        text = stringResource(
+                            if (bondMode == BondMode.FRIENDS) R.string.distance_varka_friends_btn
+                            else R.string.distance_varka_couple_btn
+                        ),
                         fontFamily = AmorMetaSnasmFont,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1098,7 +1131,7 @@ private fun CityPillCard(
                     ) {
                         Icon(
                             imageVector = if (isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
-                            contentDescription = "Batería",
+                            contentDescription = stringResource(R.string.home_battery_desc),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(13.dp)
                         )

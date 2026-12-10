@@ -152,6 +152,18 @@ object GlanceWidgetThemeHelper {
                 isGlass = false,
                 isPipBoy = true
             )
+            AmorThemePreset.POKEDEX_TRAINER.key -> GlanceWidgetPalette(
+                outerBg = Color(0xF4121926),
+                cardBg = Color(0xE81A2436),
+                borderColor = Color(0xAA00E5FF),
+                primaryColor = Color(0xFFFF3B4E),
+                onPrimaryColor = Color.White,
+                titleColor = Color(0xFFF3F7FF),
+                bodyColor = Color(0xFFA9C3DE),
+                chipBg = Color(0xFF004856),
+                chipText = Color(0xFFBFF8FF),
+                isGlass = false
+            )
             AmorThemePreset.FALLOUT_VAULT4.key -> GlanceWidgetPalette(
                 outerBg = Color(0xF20D1F33),
                 cardBg = Color(0xE615304D),

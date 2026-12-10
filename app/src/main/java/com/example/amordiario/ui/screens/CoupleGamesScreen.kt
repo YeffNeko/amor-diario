@@ -70,15 +70,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.R
 import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.CoupleQuestion
 import com.example.amordiario.data.UserProfileDoc
+import com.example.amordiario.ui.components.Couple3DGameSection
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
 import com.example.amordiario.ui.components.amorCardShape
@@ -93,13 +97,14 @@ import com.example.amordiario.util.GameSoundEffect
 import com.example.amordiario.util.GameSoundManager
 import kotlin.random.Random
 
-private enum class MiniGameTab(val title: String, val emoji: String) {
-    QUIZ("Preguntas 3D", "🎴"),
-    WHEEL("Ruleta", "🎡"),
-    TIC_TAC_TOE("3 en Raya", "⭕"),
-    MOST_LIKELY("¿Quién es más?", "🤭"),
-    TRUTH_OR_DARE("Verdad o Reto", "🔥"),
-    KISS_BATTLE("Duelo Besos", "💋")
+private enum class MiniGameTab(@StringRes val titleRes: Int, val emoji: String) {
+    GAME_3D(R.string.game_tab_3d, "💎"),
+    QUIZ(R.string.game_tab_quiz, "🎴"),
+    WHEEL(R.string.game_tab_wheel, "🎡"),
+    TIC_TAC_TOE(R.string.game_tab_tictactoe, "⭕"),
+    MOST_LIKELY(R.string.game_tab_most_likely, "🤭"),
+    TRUTH_OR_DARE(R.string.game_tab_truth_dare, "🔥"),
+    KISS_BATTLE(R.string.game_tab_kiss_battle, "💋")
 }
 
 @Composable
@@ -122,13 +127,18 @@ fun CoupleGamesScreen(
     onCreateCustomWorkout: (title: String, durationMinutes: Int, description: String) -> Unit,
     onTriggerHearts: () -> Unit,
     bondMode: BondMode = BondMode.COUPLE,
+    currentUserId: String = "",
+    partnerUid: String = "",
+    localWeeklyScores: Pair<Int, Int> = 0 to 0,
+    onAddWeekly3DPoints: (forMe: Boolean, pointsEarned: Int, currentDisplayedScore: Int) -> Unit = { _, _, _ -> },
     isWideLayout: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var activityHubTab by remember { mutableIntStateOf(0) } // 0 = Juegos, 1 = Karaoke, 2 = Físico
-    var selectedGame by remember { mutableStateOf(MiniGameTab.QUIZ) }
-    val myName = profile?.boyfriendName ?: "Tú"
-    val partnerName = profile?.girlfriendNickname?.ifBlank { profile.girlfriendName } ?: "Mi Amor"
+    var selectedGame by remember { mutableStateOf(MiniGameTab.GAME_3D) }
+    val myName = profile?.boyfriendName ?: stringResource(R.string.common_you)
+    val partnerName = profile?.girlfriendNickname?.ifBlank { profile.girlfriendName }
+        ?: stringResource(R.string.common_my_love)
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -148,14 +158,17 @@ fun CoupleGamesScreen(
                         val isGlass = isLiquidGlassTheme()
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (bondMode == BondMode.FRIENDS) "Actividades Compartidas 🎉" else "Actividades en Pareja 🎉",
+                                text = stringResource(
+                                    if (bondMode == BondMode.FRIENDS) R.string.games_header_friends
+                                    else R.string.games_header_couple
+                                ),
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontFamily = AmorDisplayLetterFont,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = "Minijuegos con sonido, Karaoke y retos físicos",
+                                text = stringResource(R.string.games_subtitle),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -169,12 +182,18 @@ fun CoupleGamesScreen(
                         ) {
                             Icon(
                                 imageVector = if (soundMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = if (soundMuted) "Activar sonido" else "Silenciar juegos"
+                                contentDescription = stringResource(
+                                    if (soundMuted) R.string.games_sound_enable else R.string.games_sound_mute
+                                )
                             )
                         }
                     }
 
-                    val hubTabs = listOf("Juegos 🎮", "Karaoke 🎤", "Físico 💪")
+                    val hubTabs = listOf(
+                        stringResource(R.string.games_tab_games),
+                        stringResource(R.string.games_tab_karaoke),
+                        stringResource(R.string.games_tab_fitness)
+                    )
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         hubTabs.forEachIndexed { idx, label ->
                             SegmentedButton(
@@ -186,7 +205,7 @@ fun CoupleGamesScreen(
                                 shape = SegmentedButtonDefaults.itemShape(index = idx, count = hubTabs.size),
                                 modifier = Modifier.testTag("activities_tab_$idx")
                             ) {
-                                Text(label, style = MaterialTheme.typography.labelLarge, fontFamily = AmorMetaSnasmFont)
+                                Text(label, style = MaterialTheme.typography.labelLarge, fontFamily = AmorMetaSnasmFont, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -208,7 +227,15 @@ fun CoupleGamesScreen(
                                     soundManager.play(GameSoundEffect.CHIP_SELECT)
                                     selectedGame = tab
                                 },
-                                label = { Text("${tab.emoji} ${tab.title}", fontFamily = AmorMetaSnasmFont) },
+                                label = {
+                                    Text(
+                                        text = "${tab.emoji} ${stringResource(tab.titleRes)}",
+                                        fontFamily = AmorMetaSnasmFont,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 2.dp)
+                                    )
+                                },
                                 modifier = Modifier.testTag("game_tab_${tab.name.lowercase()}")
                             )
                         }
@@ -225,6 +252,17 @@ fun CoupleGamesScreen(
                         label = "game_switch"
                     ) { game ->
                         when (game) {
+                            MiniGameTab.GAME_3D -> Couple3DGameSection(
+                                myUid = currentUserId,
+                                partnerUid = partnerUid,
+                                myName = myName,
+                                partnerName = partnerName,
+                                memories = memories,
+                                localWeeklyScores = localWeeklyScores,
+                                soundManager = soundManager,
+                                onAddWeeklyPoints = onAddWeekly3DPoints,
+                                onCelebrate = onTriggerHearts
+                            )
                             MiniGameTab.QUIZ -> AnimatedCoupleQuizGame(
                                 myName = myName,
                                 partnerName = partnerName,
@@ -312,7 +350,12 @@ private fun AnimatedCoupleQuizGame(
         label = "quiz_card_flip"
     )
 
-    val quickAnswers = listOf("Nuestro primer abrazo", "Ver películas juntos", "Viajar a la playa", "Nuestra risa")
+    val quickAnswers = listOf(
+        stringResource(R.string.games_quiz_quick1),
+        stringResource(R.string.games_quiz_quick2),
+        stringResource(R.string.games_quiz_quick3),
+        stringResource(R.string.games_quiz_quick4)
+    )
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(
@@ -325,7 +368,7 @@ private fun AnimatedCoupleQuizGame(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Afinidad de la Pareja 💘", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.games_quiz_affinity_title), fontWeight = FontWeight.Bold)
                     Text(
                         "$affinityScore%",
                         fontFamily = AmorMetaSnasmFont,
@@ -381,7 +424,7 @@ private fun AnimatedCoupleQuizGame(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "Categoría: ${q.category} · Toca para girar 🎴",
+                                text = stringResource(R.string.games_quiz_category_fmt, q.category),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontFamily = AmorMetaSnasmFont,
                                 fontWeight = FontWeight.Bold,
@@ -394,13 +437,14 @@ private fun AnimatedCoupleQuizGame(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Escribe ambas respuestas abajo y gira la tarjeta para revelar la coincidencia.",
+                                text = stringResource(R.string.games_quiz_flip_hint),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 } else {
+                    val emptyAnswerText = stringResource(R.string.games_quiz_no_answer)
                     Column(
                         modifier = Modifier
                             .padding(20.dp)
@@ -408,19 +452,19 @@ private fun AnimatedCoupleQuizGame(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "¡Respuestas Reveladas! ✨",
+                            text = stringResource(R.string.games_quiz_revealed_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.tertiary
                         )
                         Text(
-                            text = "$myName: ${myAnswer.ifBlank { "(Sin respuesta aún)" }}",
+                            text = "$myName: ${myAnswer.ifBlank { emptyAnswerText }}",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "$partnerName: ${partnerAnswer.ifBlank { "(Sin respuesta aún)" }}",
+                            text = "$partnerName: ${partnerAnswer.ifBlank { emptyAnswerText }}",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -438,7 +482,7 @@ private fun AnimatedCoupleQuizGame(
                         ) {
                             Icon(Icons.Default.Favorite, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("¡Coincidimos! +7% Afinidad 💖")
+                            Text(stringResource(R.string.games_quiz_match_btn))
                         }
                     }
                 }
@@ -479,7 +523,7 @@ private fun AnimatedCoupleQuizGame(
         OutlinedTextField(
             value = myAnswer,
             onValueChange = { myAnswer = it },
-            label = { Text("Respuesta de $myName") },
+            label = { Text(stringResource(R.string.games_quiz_answer_label_fmt, myName)) },
             shape = amorControlShape(),
             modifier = Modifier
                 .fillMaxWidth()
@@ -488,7 +532,7 @@ private fun AnimatedCoupleQuizGame(
         OutlinedTextField(
             value = partnerAnswer,
             onValueChange = { partnerAnswer = it },
-            label = { Text("Respuesta de $partnerName") },
+            label = { Text(stringResource(R.string.games_quiz_answer_label_fmt, partnerName)) },
             shape = amorControlShape(),
             modifier = Modifier
                 .fillMaxWidth()
@@ -512,7 +556,7 @@ private fun AnimatedCoupleQuizGame(
             ) {
                 Icon(Icons.Default.Flip, contentDescription = null)
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(if (revealed) "Ver Pregunta" else "Revelar 3D")
+                Text(stringResource(if (revealed) R.string.games_quiz_show_question else R.string.games_quiz_reveal_3d))
             }
             OutlinedButton(
                 onClick = {
@@ -528,7 +572,7 @@ private fun AnimatedCoupleQuizGame(
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null)
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Siguiente", fontFamily = AmorMetaSnasmFont)
+                Text(stringResource(R.string.onboarding_next), fontFamily = AmorMetaSnasmFont)
             }
         }
 
@@ -549,7 +593,7 @@ private fun AnimatedCoupleQuizGame(
             ) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Al Chat", fontFamily = AmorMetaSnasmFont)
+                Text(stringResource(R.string.common_to_chat), fontFamily = AmorMetaSnasmFont)
             }
             OutlinedButton(
                 onClick = {
@@ -564,7 +608,7 @@ private fun AnimatedCoupleQuizGame(
                     .weight(1f)
                     .testTag("quiz_save_jar_button")
             ) {
-                Text("Guardar Recuerdo 🍯", fontFamily = AmorMetaSnasmFont)
+                Text(stringResource(R.string.games_quiz_save_memory), fontFamily = AmorMetaSnasmFont)
             }
         }
     }
@@ -572,23 +616,22 @@ private fun AnimatedCoupleQuizGame(
 
 @Composable
 private fun LoveWheelGame(soundManager: GameSoundManager, onCelebrate: () -> Unit) {
-    val options = remember {
-        listOf(
-            "🎬 Maratón de pelis juntos en llamada",
-            "💌 Escribirse 3 cosas que aman del otro",
-            "🎧 Escuchar la misma playlist sincronizada",
-            "💋 Promesa de 10 besos en el próximo encuentro",
-            "📸 Mandarse una selfie haciendo corazones",
-            "🍽️ Cenar lo mismo por videollamada"
-        )
-    }
-    var result by remember { mutableStateOf("¡Gira la ruleta romántica!") }
+    val options = listOf(
+        stringResource(R.string.games_wheel_opt1),
+        stringResource(R.string.games_wheel_opt2),
+        stringResource(R.string.games_wheel_opt3),
+        stringResource(R.string.games_wheel_opt4),
+        stringResource(R.string.games_wheel_opt5),
+        stringResource(R.string.games_wheel_opt6)
+    )
+    var selectedIdx by remember { mutableIntStateOf(-1) }
     var spinCount by remember { mutableIntStateOf(0) }
     val rotation by animateFloatAsState(
         targetValue = spinCount * 360f + 45f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessVeryLow),
         label = "wheel_spin"
     )
+    val result = if (selectedIdx in options.indices) options[selectedIdx] else stringResource(R.string.games_wheel_prompt)
 
     Card(
         shape = amorCardShape(),
@@ -616,7 +659,7 @@ private fun LoveWheelGame(soundManager: GameSoundManager, onCelebrate: () -> Uni
                 onClick = {
                     soundManager.play(GameSoundEffect.SPIN)
                     spinCount++
-                    result = options.random()
+                    selectedIdx = Random.nextInt(options.size)
                     onCelebrate()
                 },
                 shape = amorControlShape(),
@@ -627,7 +670,7 @@ private fun LoveWheelGame(soundManager: GameSoundManager, onCelebrate: () -> Uni
             ) {
                 Icon(Icons.Default.Casino, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Girar Ruleta de Citas")
+                Text(stringResource(R.string.games_wheel_spin_btn))
             }
         }
     }
@@ -648,7 +691,7 @@ private fun LoveTicTacToeGame(soundManager: GameSoundManager, onCelebrate: () ->
         for ((a, b, c) in lines) {
             if (board[a].isNotEmpty() && board[a] == board[b] && board[b] == board[c]) return board[a]
         }
-        return if (board.none { it.isEmpty() }) "Empate" else null
+        return if (board.none { it.isEmpty() }) "DRAW" else null
     }
 
     Card(
@@ -664,9 +707,9 @@ private fun LoveTicTacToeGame(soundManager: GameSoundManager, onCelebrate: () ->
         ) {
             Text(
                 text = when (winner) {
-                    null -> "Turno de $turn"
-                    "Empate" -> "¡Empate de amor! 🤝"
-                    else -> "¡Ganó $winner! Premio: un abrazo 🫂"
+                    null -> stringResource(R.string.games_ttt_turn_fmt, turn)
+                    "DRAW" -> stringResource(R.string.games_ttt_draw)
+                    else -> stringResource(R.string.games_ttt_win_fmt, winner.orEmpty())
                 },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
@@ -712,7 +755,7 @@ private fun LoveTicTacToeGame(soundManager: GameSoundManager, onCelebrate: () ->
                 },
                 shape = amorControlShape()
             ) {
-                Text("Reiniciar Tablero")
+                Text(stringResource(R.string.games_ttt_reset_btn))
             }
         }
     }
@@ -720,15 +763,13 @@ private fun LoveTicTacToeGame(soundManager: GameSoundManager, onCelebrate: () ->
 
 @Composable
 private fun MostLikelyGame(myName: String, partnerName: String, soundManager: GameSoundManager) {
-    val prompts = remember {
-        listOf(
-            "¿Quién es más probable que se duerma primero en videollamada?",
-            "¿Quién tarda menos en responder los mensajes?",
-            "¿Quién planea las sorpresas más románticas?",
-            "¿Quién dice 'te amo' más veces al día?",
-            "¿Quién llora primero con una película de amor?"
-        )
-    }
+    val prompts = listOf(
+        stringResource(R.string.games_likely_1),
+        stringResource(R.string.games_likely_2),
+        stringResource(R.string.games_likely_3),
+        stringResource(R.string.games_likely_4),
+        stringResource(R.string.games_likely_5)
+    )
     var idx by remember { mutableIntStateOf(0) }
     var voted by remember { mutableStateOf<String?>(null) }
 
@@ -750,7 +791,7 @@ private fun MostLikelyGame(myName: String, partnerName: String, soundManager: Ga
             )
             if (voted != null) {
                 Text(
-                    text = "Voto elegido: $voted 🤭",
+                    text = stringResource(R.string.games_likely_vote_fmt, voted.orEmpty()),
                     fontFamily = AmorMetaSnasmFont,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
@@ -780,7 +821,7 @@ private fun MostLikelyGame(myName: String, partnerName: String, soundManager: Ga
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Siguiente Pregunta", fontFamily = AmorMetaSnasmFont)
+                Text(stringResource(R.string.games_likely_next_btn), fontFamily = AmorMetaSnasmFont)
             }
         }
     }
@@ -788,21 +829,23 @@ private fun MostLikelyGame(myName: String, partnerName: String, soundManager: Ga
 
 @Composable
 private fun TruthOrDareGame(soundManager: GameSoundManager, onCelebrate: () -> Unit) {
-    val truths = remember {
-        listOf(
-            "¿En qué momento exacto supiste que te gustaba muchísimo?",
-            "¿Cuál es tu recuerdo favorito de nosotros dos?",
-            "¿Qué manía mía te da ternura secreta?"
-        )
+    val truths = listOf(
+        stringResource(R.string.games_tod_truth1),
+        stringResource(R.string.games_tod_truth2),
+        stringResource(R.string.games_tod_truth3)
+    )
+    val dares = listOf(
+        stringResource(R.string.games_tod_dare1),
+        stringResource(R.string.games_tod_dare2),
+        stringResource(R.string.games_tod_dare3)
+    )
+    var modeChoice by remember { mutableIntStateOf(0) } // 0 = idle, 1 = truth, 2 = dare
+    var pickIdx by remember { mutableIntStateOf(0) }
+    val challenge = when (modeChoice) {
+        1 -> stringResource(R.string.games_tod_truth_fmt, truths[pickIdx % truths.size])
+        2 -> stringResource(R.string.games_tod_dare_fmt, dares[pickIdx % dares.size])
+        else -> stringResource(R.string.games_tod_prompt)
     }
-    val dares = remember {
-        listOf(
-            "Graba una nota de voz de 10 segundos diciendo 3 razones por las que me amas.",
-            "Cambia el apodo de la mascota de pareja por hoy.",
-            "Manda una carta de amor al chat ahora mismo."
-        )
-    }
-    var challenge by remember { mutableStateOf("Elige Verdad o Reto para empezar 🔥") }
 
     Card(
         shape = amorCardShape(),
@@ -821,18 +864,20 @@ private fun TruthOrDareGame(soundManager: GameSoundManager, onCelebrate: () -> U
                 Button(
                     onClick = {
                         soundManager.play(GameSoundEffect.FLIP)
-                        challenge = "💬 VERDAD: ${truths.random()}"
+                        modeChoice = 1
+                        pickIdx = Random.nextInt(truths.size)
                     },
                     modifier = Modifier.weight(1f)
-                ) { Text("Verdad 💬") }
+                ) { Text(stringResource(R.string.games_tod_truth_btn)) }
                 Button(
                     onClick = {
                         soundManager.play(GameSoundEffect.SUCCESS)
-                        challenge = "🔥 RETO: ${dares.random()}"
+                        modeChoice = 2
+                        pickIdx = Random.nextInt(dares.size)
                         onCelebrate()
                     },
                     modifier = Modifier.weight(1f)
-                ) { Text("Reto 🔥") }
+                ) { Text(stringResource(R.string.games_tod_dare_btn)) }
             }
         }
     }
@@ -860,13 +905,13 @@ private fun KissBattleGame(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                "Duelo de Besos 💋",
+                stringResource(R.string.games_kiss_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontFamily = AmorDisplayLetterFont,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Toca rápido para acumular besos pendientes en el próximo reencuentro",
+                text = stringResource(R.string.games_kiss_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center
             )
@@ -909,7 +954,7 @@ private fun KissBattleGame(
                 scoreA = 0
                 scoreB = 0
             }) {
-                Text("Reiniciar Marcador", fontFamily = AmorMetaSnasmFont)
+                Text(stringResource(R.string.games_kiss_reset_btn), fontFamily = AmorMetaSnasmFont)
             }
         }
     }

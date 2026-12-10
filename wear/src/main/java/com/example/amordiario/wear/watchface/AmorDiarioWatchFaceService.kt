@@ -1,0 +1,642 @@
+package com.example.amordiario.wear.watchface
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.os.SystemClock
+import android.text.TextPaint
+import android.text.TextUtils
+import android.text.format.DateFormat
+import android.view.SurfaceHolder
+import androidx.wear.watchface.CanvasType
+import androidx.wear.watchface.ComplicationSlot
+import androidx.wear.watchface.ComplicationSlotsManager
+import androidx.wear.watchface.DrawMode
+import androidx.wear.watchface.Renderer
+import androidx.wear.watchface.TapType
+import androidx.wear.watchface.WatchFace
+import androidx.wear.watchface.WatchFaceService
+import androidx.wear.watchface.WatchFaceType
+import androidx.wear.watchface.WatchState
+import androidx.wear.watchface.complications.ComplicationSlotBounds
+import androidx.wear.watchface.complications.DefaultComplicationDataSourcePolicy
+import androidx.wear.watchface.complications.SystemDataSources
+import androidx.wear.watchface.complications.data.ComplicationData
+import androidx.wear.watchface.complications.data.ComplicationType
+import androidx.wear.watchface.complications.data.EmptyComplicationData
+import androidx.wear.watchface.complications.data.LongTextComplicationData
+import androidx.wear.watchface.complications.data.NoDataComplicationData
+import androidx.wear.watchface.complications.data.ShortTextComplicationData
+import androidx.wear.watchface.complications.rendering.CanvasComplicationDrawable
+import androidx.wear.watchface.complications.rendering.ComplicationDrawable
+import androidx.wear.watchface.style.CurrentUserStyleRepository
+import androidx.wear.watchface.style.UserStyleSchema
+import androidx.wear.watchface.style.UserStyleSetting
+import androidx.wear.watchface.style.WatchFaceLayer
+import com.example.amordiario.wear.R
+import com.example.amordiario.wear.WearCoupleSnapshot
+import com.example.amordiario.wear.WearHaptics
+import com.example.amordiario.wear.WearMainActivity
+import com.example.amordiario.wear.WearStateStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+class AmorDiarioWatchFaceService : WatchFaceService() {
+
+    override fun createUserStyleSchema(): UserStyleSchema {
+        val themeSetting = UserStyleSetting.ListUserStyleSetting(
+            id = UserStyleSetting.Id(STYLE_THEME_ID),
+            resources = resources,
+            displayNameResourceId = R.string.style_theme_label,
+            descriptionResourceId = R.string.style_theme_desc,
+            icon = null,
+            options = listOf(
+                UserStyleSetting.ListUserStyleSetting.ListOption(
+                    id = UserStyleSetting.Option.Id("auto"),
+                    resources = resources,
+                    displayNameResourceId = R.string.style_theme_auto,
+                    screenReaderNameResourceId = R.string.style_theme_auto,
+                    icon = null
+                ),
+                UserStyleSetting.ListUserStyleSetting.ListOption(
+                    id = UserStyleSetting.Option.Id("rose_classic"),
+                    resources = resources,
+                    displayNameResourceId = R.string.style_theme_rose,
+                    screenReaderNameResourceId = R.string.style_theme_rose,
+                    icon = null
+                ),
+                UserStyleSetting.ListUserStyleSetting.ListOption(
+                    id = UserStyleSetting.Option.Id("pokedex_trainer"),
+                    resources = resources,
+                    displayNameResourceId = R.string.style_theme_pokedex,
+                    screenReaderNameResourceId = R.string.style_theme_pokedex,
+                    icon = null
+                ),
+                UserStyleSetting.ListUserStyleSetting.ListOption(
+                    id = UserStyleSetting.Option.Id("fallout_vault3"),
+                    resources = resources,
+                    displayNameResourceId = R.string.style_theme_pipboy,
+                    screenReaderNameResourceId = R.string.style_theme_pipboy,
+                    icon = null
+                ),
+                UserStyleSetting.ListUserStyleSetting.ListOption(
+                    id = UserStyleSetting.Option.Id("liquid_glass"),
+                    resources = resources,
+                    displayNameResourceId = R.string.style_theme_glass,
+                    screenReaderNameResourceId = R.string.style_theme_glass,
+                    icon = null
+                )
+            ),
+            affectsWatchFaceLayers = listOf(
+                WatchFaceLayer.BASE,
+                WatchFaceLayer.COMPLICATIONS,
+                WatchFaceLayer.COMPLICATIONS_OVERLAY
+            )
+        )
+        return UserStyleSchema(listOf(themeSetting))
+    }
+
+    override fun createComplicationSlotsManager(
+        currentUserStyleRepository: CurrentUserStyleRepository
+    ): ComplicationSlotsManager {
+        val complicationDrawable = ComplicationDrawable(this)
+        val coupleSlot = ComplicationSlot.createRoundRectComplicationSlotBuilder(
+            id = COUPLE_SLOT_ID,
+            canvasComplicationFactory = { watchState, listener ->
+                CanvasComplicationDrawable(complicationDrawable, watchState, listener)
+            },
+            supportedTypes = listOf(ComplicationType.LONG_TEXT, ComplicationType.SHORT_TEXT),
+            defaultDataSourcePolicy = DefaultComplicationDataSourcePolicy(
+                primaryDataSource = ComponentName(this, AmorCoupleComplicationService::class.java),
+                primaryDataSourceDefaultType = ComplicationType.LONG_TEXT,
+                systemDataSourceFallback = SystemDataSources.DATA_SOURCE_DAY_AND_DATE,
+                systemDataSourceFallbackDefaultType = ComplicationType.SHORT_TEXT
+            ),
+            bounds = ComplicationSlotBounds(RectF(0.14f, 0.66f, 0.86f, 0.86f))
+        ).build()
+
+        return ComplicationSlotsManager(
+            listOf(coupleSlot),
+            currentUserStyleRepository
+        )
+    }
+
+    override suspend fun createWatchFace(
+        surfaceHolder: SurfaceHolder,
+        watchState: WatchState,
+        complicationSlotsManager: ComplicationSlotsManager,
+        currentUserStyleRepository: CurrentUserStyleRepository
+    ): WatchFace {
+        WearStateStore.load(applicationContext)
+        WearStateStore.syncFromDataLayer(applicationContext)
+
+        val renderer = AmorDiarioCanvasRenderer(
+            context = applicationContext,
+            surfaceHolder = surfaceHolder,
+            watchState = watchState,
+            complicationSlotsManager = complicationSlotsManager,
+            currentUserStyleRepository = currentUserStyleRepository
+        )
+
+        return WatchFace(
+            watchFaceType = WatchFaceType.DIGITAL,
+            renderer = renderer
+        ).setTapListener(object : WatchFace.TapListener {
+            override fun onTapEvent(
+                tapType: Int,
+                tapEvent: androidx.wear.watchface.TapEvent,
+                complicationSlot: ComplicationSlot?
+            ) {
+                if (tapType == TapType.UP) {
+                    renderer.triggerPulse()
+                    WearHaptics.performSoftTap(applicationContext)
+                    val tapY = tapEvent.yPos.toFloat()
+                    val height = renderer.lastHeight.coerceAtLeast(1)
+                    // Lower couple card zone opens the companion Wear app cleanly
+                    if (tapY >= height * 0.64f) {
+                        runCatching {
+                            val launchIntent = Intent(applicationContext, WearMainActivity::class.java).apply {
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            }
+                            startActivity(launchIntent)
+                        }
+                    }
+                }
+            }
+        })
+    }
+
+    private class AmorDiarioCanvasRenderer(
+        private val context: Context,
+        surfaceHolder: SurfaceHolder,
+        private val watchState: WatchState,
+        private val complicationSlotsManager: ComplicationSlotsManager,
+        private val currentUserStyleRepository: CurrentUserStyleRepository
+    ) : Renderer.CanvasRenderer2<AmorDiarioCanvasRenderer.SharedAssets>(
+        surfaceHolder = surfaceHolder,
+        currentUserStyleRepository = currentUserStyleRepository,
+        watchState = watchState,
+        canvasType = CanvasType.HARDWARE,
+        interactiveDrawModeUpdateDelayMillis = 1000L,
+        clearWithBackgroundTintBeforeRenderingHighlightLayer = false
+    ) {
+        class SharedAssets : Renderer.SharedAssets {
+            override fun onDestroy() = Unit
+        }
+
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private var pulseJob: Job? = null
+        @Volatile
+        private var pulseStartElapsedMs: Long = SystemClock.elapsedRealtime()
+        @Volatile
+        private var styleThemeId: String = "auto"
+        @Volatile
+        private var latestSnapshot: WearCoupleSnapshot = WearStateStore.load(context)
+        @Volatile
+        var lastHeight: Int = 400
+            private set
+
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+        private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+        private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val cardStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+        private val heartPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            letterSpacing = 0.08f
+        }
+        private val timePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        }
+        private val ambientTimePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        }
+        private val secPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.LEFT
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        private val datePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        private val coupleTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        private val coupleBodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        private val heartPath = Path()
+        private val coupleCardRect = RectF()
+
+        private val dateFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.forLanguageTag("es-ES"))
+
+        init {
+            scope.launch {
+                currentUserStyleRepository.userStyle.collectLatest { style ->
+                    val setting = currentUserStyleRepository.schema.rootUserStyleSettings.firstOrNull()
+                    if (setting != null) {
+                        styleThemeId = style[setting]?.id?.toString() ?: "auto"
+                    }
+                    invalidate()
+                }
+            }
+            scope.launch {
+                WearStateStore.snapshot.collectLatest { snap ->
+                    latestSnapshot = snap
+                    invalidate()
+                }
+            }
+            scope.launch {
+                watchState.isAmbient.collectLatest { ambient ->
+                    if (ambient == false) {
+                        triggerPulse()
+                    } else {
+                        pulseJob?.cancel()
+                        invalidate()
+                    }
+                }
+            }
+        }
+
+        fun triggerPulse() {
+            pulseStartElapsedMs = SystemClock.elapsedRealtime()
+            pulseJob?.cancel()
+            pulseJob = scope.launch {
+                while (true) {
+                    val elapsed = SystemClock.elapsedRealtime() - pulseStartElapsedMs
+                    invalidate()
+                    if (elapsed >= WearWatchFaceHelper.PULSE_DURATION_MS ||
+                        watchState.isAmbient.value == true
+                    ) {
+                        break
+                    }
+                    delay(40L)
+                }
+            }
+        }
+
+        override suspend fun createSharedAssets(): SharedAssets = SharedAssets()
+
+        override fun onDestroy() {
+            pulseJob?.cancel()
+            scope.cancel()
+            super.onDestroy()
+        }
+
+        override fun render(
+            canvas: Canvas,
+            bounds: Rect,
+            zonedDateTime: ZonedDateTime,
+            sharedAssets: SharedAssets
+        ) {
+            lastHeight = bounds.height()
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            val cx = bounds.exactCenterX()
+            val cy = bounds.exactCenterY()
+            val radius = (minOf(w, h) * 0.5f)
+            val isAmbient = renderParameters.drawMode == DrawMode.AMBIENT
+
+            val resolvedTheme = WearWatchFaceHelper.resolveThemeKey(styleThemeId, latestSnapshot.themeKey)
+            val palette = WearWatchFaceHelper.paletteForTheme(resolvedTheme)
+
+            if (isAmbient) {
+                renderAmbient(canvas, bounds, zonedDateTime, palette, cx, cy, radius, w, h)
+            } else {
+                renderInteractive(canvas, bounds, zonedDateTime, palette, cx, cy, radius, w, h)
+            }
+        }
+
+        private fun renderAmbient(
+            canvas: Canvas,
+            bounds: Rect,
+            zonedDateTime: ZonedDateTime,
+            palette: WearWatchFacePalette,
+            cx: Float,
+            cy: Float,
+            radius: Float,
+            w: Float,
+            h: Float
+        ) {
+            // Pure black AMOLED canvas for minimal burn-in and maximum AOD battery life
+            canvas.drawColor(Color.BLACK)
+
+            // Thin subtle outer ring (<15% illuminated pixel budget)
+            ringPaint.shader = null
+            ringPaint.color = palette.ambientAccent
+            ringPaint.alpha = 90
+            ringPaint.strokeWidth = (radius * 0.012f).coerceAtLeast(1.5f)
+            canvas.drawCircle(cx, cy, radius - radius * 0.045f, ringPaint)
+
+            // Crisp outlined / light time
+            val timeStr = formatHourMinute(zonedDateTime)
+            ambientTimePaint.color = palette.ambientText
+            ambientTimePaint.textSize = h * 0.24f
+            canvas.drawText(timeStr, cx, cy - h * 0.01f, ambientTimePaint)
+
+            // Date line
+            datePaint.color = palette.ambientAccent
+            datePaint.textSize = h * 0.058f
+            val dateStr = dateFormatter.format(zonedDateTime).replaceFirstChar { it.uppercase() }
+            canvas.drawText(dateStr, cx, cy + h * 0.11f, datePaint)
+
+            // Subtle mini heart outline
+            drawHeart(
+                canvas = canvas,
+                cx = cx,
+                cy = h * 0.22f,
+                size = h * 0.055f,
+                color = palette.ambientAccent,
+                alpha = 180
+            )
+
+            // Compact single-line couple indicator in AOD
+            val coupleSummary = resolveDisplaySummary()
+            coupleBodyPaint.color = palette.ambientText
+            coupleBodyPaint.alpha = 200
+            coupleBodyPaint.textSize = h * 0.056f
+            val ambientCouple = TextUtils.ellipsize(
+                coupleSummary.shortTitle + " · " + coupleSummary.shortText,
+                coupleBodyPaint,
+                w * 0.68f,
+                TextUtils.TruncateAt.END
+            ).toString()
+            canvas.drawText(ambientCouple, cx, h * 0.78f, coupleBodyPaint)
+        }
+
+        private fun renderInteractive(
+            canvas: Canvas,
+            bounds: Rect,
+            zonedDateTime: ZonedDateTime,
+            palette: WearWatchFacePalette,
+            cx: Float,
+            cy: Float,
+            radius: Float,
+            w: Float,
+            h: Float
+        ) {
+            val elapsedPulse = SystemClock.elapsedRealtime() - pulseStartElapsedMs
+            val pulse = WearWatchFaceHelper.computePulseIntensity(elapsedPulse)
+
+            // Radial background
+            bgPaint.shader = RadialGradient(
+                cx,
+                cy * 0.85f,
+                radius * 1.05f,
+                intArrayOf(palette.backgroundInner, palette.backgroundOuter),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(bounds, bgPaint)
+
+            // Subtle outer border + wake/tap glow
+            val ringStroke = (radius * 0.022f).coerceAtLeast(3f)
+            ringPaint.strokeWidth = ringStroke
+            ringPaint.shader = LinearGradient(
+                0f,
+                0f,
+                w,
+                h,
+                palette.accentPrimary,
+                palette.accentSecondary,
+                Shader.TileMode.CLAMP
+            )
+            ringPaint.alpha = (165 + (pulse * 90).toInt()).coerceIn(0, 255)
+            canvas.drawCircle(cx, cy, radius - ringStroke * 1.4f, ringPaint)
+
+            // Gentle expanding halo during wake/tap pulse
+            if (pulse > 0.01f) {
+                haloPaint.color = palette.accentPrimary
+                haloPaint.strokeWidth = ringStroke * 1.6f
+                haloPaint.alpha = (pulse * 120).toInt().coerceIn(0, 255)
+                val haloRadius = radius * (0.78f + (1f - pulse) * 0.14f)
+                canvas.drawCircle(cx, cy, haloRadius, haloPaint)
+            }
+
+            // Heart emblem with lub-dub scale pulse
+            val heartScale = 1f + pulse * 0.24f
+            drawHeart(
+                canvas = canvas,
+                cx = cx,
+                cy = h * 0.165f,
+                size = h * 0.068f * heartScale,
+                color = palette.accentPrimary,
+                alpha = 255
+            )
+
+            // Brand / days header
+            titlePaint.color = palette.accentSecondary
+            titlePaint.textSize = h * 0.048f
+            val daysLabel = "AMOR DIARIO · ${latestSnapshot.daysTogether.coerceAtLeast(1L)}D"
+            canvas.drawText(daysLabel, cx, h * 0.275f, titlePaint)
+
+            // Main digital time
+            val hm = formatHourMinute(zonedDateTime)
+            timePaint.color = palette.textPrimary
+            timePaint.textSize = h * 0.245f
+            val timeBaseline = cy + h * 0.015f
+            canvas.drawText(hm, cx - w * 0.03f, timeBaseline, timePaint)
+
+            // Subtle seconds next to time
+            val hmWidth = timePaint.measureText(hm)
+            val secStr = String.format(Locale.US, ":%02d", zonedDateTime.second)
+            secPaint.color = palette.accentPrimary
+            secPaint.textSize = h * 0.072f
+            canvas.drawText(secStr, (cx - w * 0.03f) + hmWidth * 0.51f, timeBaseline, secPaint)
+
+            // Date & presence line
+            val formattedDate = dateFormatter.format(zonedDateTime).replaceFirstChar { it.uppercase() }
+            datePaint.color = palette.textSecondary
+            datePaint.textSize = h * 0.056f
+            canvas.drawText(formattedDate, cx, cy + h * 0.125f, datePaint)
+
+            // Dedicated Couple Card / Complication Zone
+            coupleCardRect.set(w * 0.13f, h * 0.655f, w * 0.87f, h * 0.865f)
+            val corner = coupleCardRect.height() * 0.42f
+            cardPaint.color = palette.cardBackground
+            cardPaint.alpha = 232
+            canvas.drawRoundRect(coupleCardRect, corner, corner, cardPaint)
+
+            cardStrokePaint.color = palette.cardBorder
+            cardStrokePaint.strokeWidth = (radius * 0.01f).coerceAtLeast(2f)
+            cardStrokePaint.alpha = (160 + (pulse * 95).toInt()).coerceIn(0, 255)
+            canvas.drawRoundRect(coupleCardRect, corner, corner, cardStrokePaint)
+
+            // If user selected a 3rd-party complication that is NOT our AmorCoupleComplicationService,
+            // let ComplicationDrawable render it; otherwise render our Amor Diario synced couple pill!
+            val coupleSlot = complicationSlotsManager[COUPLE_SLOT_ID]
+            val slotData = coupleSlot?.complicationData?.value
+            val isExternalComplication = slotData != null &&
+                slotData !is EmptyComplicationData &&
+                slotData !is NoDataComplicationData &&
+                !isOurCoupleComplication(slotData)
+
+            if (isExternalComplication) {
+                coupleSlot.render(canvas, zonedDateTime, renderParameters)
+            } else {
+                val summary = resolveDisplaySummary(slotData)
+                val maxTextWidth = coupleCardRect.width() - w * 0.08f
+                coupleTitlePaint.color = palette.accentPrimary
+                coupleTitlePaint.textSize = h * 0.056f
+                val ellipsizedTitle = TextUtils.ellipsize(
+                    summary.longTitle,
+                    coupleTitlePaint,
+                    maxTextWidth,
+                    TextUtils.TruncateAt.END
+                ).toString()
+                canvas.drawText(
+                    ellipsizedTitle,
+                    coupleCardRect.centerX(),
+                    coupleCardRect.top + coupleCardRect.height() * 0.42f,
+                    coupleTitlePaint
+                )
+
+                coupleBodyPaint.color = if (summary.isSynced) palette.textPrimary else palette.textSecondary
+                coupleBodyPaint.textSize = h * 0.050f
+                val ellipsizedBody = TextUtils.ellipsize(
+                    summary.longText,
+                    coupleBodyPaint,
+                    maxTextWidth,
+                    TextUtils.TruncateAt.END
+                ).toString()
+                canvas.drawText(
+                    ellipsizedBody,
+                    coupleCardRect.centerX(),
+                    coupleCardRect.top + coupleCardRect.height() * 0.77f,
+                    coupleBodyPaint
+                )
+            }
+        }
+
+        private fun resolveDisplaySummary(slotData: ComplicationData? = null): CoupleComplicationContent {
+            val snapSummary = WearWatchFaceHelper.buildCoupleComplicationSummary(latestSnapshot)
+            if (snapSummary.isSynced) return snapSummary
+            return when (slotData) {
+                is LongTextComplicationData -> {
+                    val now = Instant.now()
+                    val t = slotData.title?.getTextAt(context.resources, now)?.toString().orEmpty()
+                    val b = slotData.text.getTextAt(context.resources, now).toString()
+                    if (b.isNotBlank()) snapSummary.copy(
+                        longTitle = t.ifBlank { snapSummary.longTitle },
+                        longText = b
+                    ) else snapSummary
+                }
+                is ShortTextComplicationData -> {
+                    val now = Instant.now()
+                    val t = slotData.title?.getTextAt(context.resources, now)?.toString().orEmpty()
+                    val b = slotData.text.getTextAt(context.resources, now).toString()
+                    if (b.isNotBlank()) snapSummary.copy(
+                        longTitle = t.ifBlank { snapSummary.longTitle },
+                        longText = b
+                    ) else snapSummary
+                }
+                else -> snapSummary
+            }
+        }
+
+        private fun isOurCoupleComplication(data: ComplicationData): Boolean {
+            val now = Instant.now()
+            val desc = when (data) {
+                is LongTextComplicationData -> data.contentDescription?.getTextAt(context.resources, now)?.toString()
+                is ShortTextComplicationData -> data.contentDescription?.getTextAt(context.resources, now)?.toString()
+                else -> null
+            } ?: return false
+            return desc.contains("Pareja", ignoreCase = true) ||
+                desc.contains("Vínculo", ignoreCase = true) ||
+                desc.contains("Amor Diario", ignoreCase = true)
+        }
+
+        override fun renderHighlightLayer(
+            canvas: Canvas,
+            bounds: Rect,
+            zonedDateTime: ZonedDateTime,
+            sharedAssets: SharedAssets
+        ) {
+            canvas.drawColor(renderParameters.highlightLayer?.backgroundTint ?: Color.TRANSPARENT)
+            complicationSlotsManager[COUPLE_SLOT_ID]?.renderHighlightLayer(
+                canvas,
+                zonedDateTime,
+                renderParameters
+            )
+        }
+
+        private fun formatHourMinute(zonedDateTime: ZonedDateTime): String {
+            val is24h = DateFormat.is24HourFormat(context)
+            val hour = if (is24h) {
+                zonedDateTime.hour
+            } else {
+                val h12 = zonedDateTime.hour % 12
+                if (h12 == 0) 12 else h12
+            }
+            return String.format(Locale.US, "%02d:%02d", hour, zonedDateTime.minute)
+        }
+
+        private fun drawHeart(
+            canvas: Canvas,
+            cx: Float,
+            cy: Float,
+            size: Float,
+            color: Int,
+            alpha: Int
+        ) {
+            heartPath.reset()
+            val half = size * 0.5f
+            heartPath.moveTo(cx, cy + half * 0.85f)
+            heartPath.cubicTo(
+                cx - half * 1.35f, cy + half * 0.1f,
+                cx - half * 1.1f, cy - half * 0.95f,
+                cx, cy - half * 0.35f
+            )
+            heartPath.cubicTo(
+                cx + half * 1.1f, cy - half * 0.95f,
+                cx + half * 1.35f, cy + half * 0.1f,
+                cx, cy + half * 0.85f
+            )
+            heartPath.close()
+            heartPaint.color = color
+            heartPaint.alpha = alpha
+            canvas.drawPath(heartPath, heartPaint)
+        }
+    }
+
+    companion object {
+        private const val STYLE_THEME_ID = "amor_theme_style"
+        private const val COUPLE_SLOT_ID = 100
+    }
+}

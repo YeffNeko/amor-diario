@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,9 +37,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.R
 import com.example.amordiario.data.BlindQuestionAnswerDoc
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
@@ -55,7 +58,16 @@ fun BlindDailyQuestionCard(
     onShareUnlockedToChat: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val dayKey = remember { CoupleContentRepository.currentDayKey() }
+    var dayKey by remember { mutableStateOf(CoupleContentRepository.currentDayKey()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000L)
+            val latestKey = CoupleContentRepository.currentDayKey()
+            if (latestKey != dayKey) {
+                dayKey = latestKey
+            }
+        }
+    }
     val todayQuestion = remember(dayKey) { CoupleContentRepository.getDailyBlindQuestion(dayKey) }
 
     val todayAnswers = remember(blindAnswers, dayKey, todayQuestion.id) {
@@ -81,6 +93,7 @@ fun BlindDailyQuestionCard(
 
     val isPipBoy = isPipBoyTerminalTheme()
     val isGlass = isLiquidGlassTheme()
+    val isPokedex = isPokedexTheme()
     val playSound = rememberPlaySound()
 
     AmorGlassCard(
@@ -102,22 +115,28 @@ fun BlindDailyQuestionCard(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Icon(
                         imageVector = if (bothAnswered) Icons.Default.LockOpen else Icons.Default.Lock,
-                        contentDescription = if (bothAnswered) "Respuestas desbloqueadas" else "Pregunta sellada",
+                        contentDescription = stringResource(
+                            if (bothAnswered) R.string.blind_unlocked_desc else R.string.blind_locked_desc
+                        ),
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = if (isPipBoy) "PREGUNTA_CIEGA // LOCKED" else "Pregunta Ciega del Día 🔒",
+                            text = when {
+                                isPipBoy -> "PREGUNTA_CIEGA // LOCKED"
+                                isPokedex -> "DEX // PREGUNTA DIARIA"
+                                else -> stringResource(R.string.blind_title)
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = if (bothAnswered) {
-                                if (isPipBoy) "STATUS: UNLOCKED // 2/2" else "¡Desbloqueada! Ambos respondieron hoy 🔓"
+                                if (isPipBoy) "STATUS: UNLOCKED // 2/2" else stringResource(R.string.blind_unlocked_sub)
                             } else {
-                                "Tu pareja no ve tu respuesta hasta responder"
+                                stringResource(R.string.blind_rotation_sub)
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = AmorMetaSnasmFont,
@@ -167,7 +186,7 @@ fun BlindDailyQuestionCard(
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    label = { Text("Tu respuesta secreta ($myName)") },
+                    label = { Text(stringResource(R.string.blind_input_label_fmt, myName)) },
                     minLines = 2,
                     maxLines = 4,
                     shape = amorControlShape(),
@@ -188,7 +207,7 @@ fun BlindDailyQuestionCard(
                             shape = amorControlShape(),
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Text("Cancelar", fontFamily = AmorMetaSnasmFont)
+                            Text(stringResource(R.string.common_cancel), fontFamily = AmorMetaSnasmFont)
                         }
                     }
                     Button(
@@ -206,7 +225,7 @@ fun BlindDailyQuestionCard(
                             .heightIn(min = 48.dp)
                             .testTag("blind_question_submit")
                     ) {
-                        Text("Sellar mi Respuesta (+12 🪙)")
+                        Text(stringResource(R.string.blind_submit_btn))
                     }
                 }
             } else {
@@ -233,7 +252,7 @@ fun BlindDailyQuestionCard(
                                     playSound(AppSoundEffect.TAP)
                                     editing = true
                                 }) {
-                                    Text("Editar", style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont)
+                                    Text(stringResource(R.string.blind_edit_btn), style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont)
                                 }
                             }
                             Text(myAnswer.answerText, style = MaterialTheme.typography.bodyMedium)
@@ -270,7 +289,7 @@ fun BlindDailyQuestionCard(
                                 ) {
                                     Text(
                                         text = if (partnerAnswer != null) "••••••••••••••"
-                                        else "Se desbloqueará en cuanto ambos respondan",
+                                        else stringResource(R.string.blind_unlock_hint),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                     )
@@ -280,12 +299,12 @@ fun BlindDailyQuestionCard(
                                     ) {
                                         Icon(
                                             Icons.Default.VisibilityOff,
-                                            contentDescription = "Respuesta oculta",
+                                            contentDescription = stringResource(R.string.blind_hidden_desc),
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Text(
-                                            text = "Esperando respuesta de $partnerName 🔒",
+                                            text = stringResource(R.string.blind_waiting_fmt, partnerName),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.primary
@@ -314,7 +333,7 @@ fun BlindDailyQuestionCard(
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Compartir Respuestas al Chat", fontFamily = AmorMetaSnasmFont)
+                            Text(stringResource(R.string.blind_share_chat_btn), fontFamily = AmorMetaSnasmFont)
                         }
                     }
                 }
@@ -329,7 +348,8 @@ fun BlindDailyQuestionCard(
                     modifier = Modifier.align(Alignment.End)
                 ) {
                     Text(
-                        if (showPastHistory) "Ocultar días anteriores" else "Ver ${pastUnlockedDays.size} preguntas desbloqueadas 📜",
+                        if (showPastHistory) stringResource(R.string.blind_hide_history)
+                        else stringResource(R.string.blind_show_history_fmt, pastUnlockedDays.size),
                         fontFamily = AmorMetaSnasmFont
                     )
                 }

@@ -37,10 +37,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.R
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.FitnessChallenge
@@ -57,6 +60,7 @@ fun FitnessActivitiesSection(
     onCompleteWorkout: (title: String, summary: String, emoji: String) -> Unit,
     onCreateCustomChallenge: (title: String, durationMinutes: Int, description: String) -> Unit
 ) {
+    val context = LocalContext.current
     val playSound = rememberPlaySound()
     val completedSessions = remember(savedMemories) {
         savedMemories.filter { it.memoryType == "fitness" && it.category != "custom" }
@@ -93,7 +97,11 @@ fun FitnessActivitiesSection(
             timerRunning = false
             onCompleteWorkout(
                 activeChallenge.title,
-                "¡Completaron ${activeChallenge.durationMinutes} min juntos (~${activeChallenge.kcalEstimate} kcal)! 💪💖",
+                context.getString(
+                    R.string.fitness_auto_complete_fmt,
+                    activeChallenge.durationMinutes,
+                    activeChallenge.kcalEstimate
+                ),
                 activeChallenge.emoji
             )
         }
@@ -107,13 +115,13 @@ fun FitnessActivitiesSection(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Actividad Física en Pareja 💪",
+                    stringResource(R.string.fitness_title),
                     style = MaterialTheme.typography.titleLarge,
                     fontFamily = AmorDisplayLetterFont,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    "Rutinas sincronizadas juntos o por llamada · ${completedSessions.size} completadas",
+                    stringResource(R.string.fitness_subtitle_fmt, completedSessions.size),
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = AmorMetaSnasmFont,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -128,7 +136,7 @@ fun FitnessActivitiesSection(
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Reto", fontFamily = AmorMetaSnasmFont)
+                Text(stringResource(R.string.fitness_btn_challenge), fontFamily = AmorMetaSnasmFont)
             }
         }
 
@@ -150,7 +158,11 @@ fun FitnessActivitiesSection(
                     Column {
                         Text(activeChallenge.title, style = MaterialTheme.typography.titleMedium, fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.ExtraBold)
                         Text(
-                            "${activeChallenge.durationMinutes} min · ~${activeChallenge.kcalEstimate} kcal",
+                            stringResource(
+                                R.string.fitness_duration_kcal_fmt,
+                                activeChallenge.durationMinutes,
+                                activeChallenge.kcalEstimate
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = AmorMetaSnasmFont,
                             color = MaterialTheme.colorScheme.tertiary
@@ -196,7 +208,11 @@ fun FitnessActivitiesSection(
                     ) {
                         Icon(if (timerRunning) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (timerRunning) "Pausar" else "Iniciar Rutina")
+                        Text(
+                            stringResource(
+                                if (timerRunning) R.string.fitness_btn_pause else R.string.fitness_btn_start
+                            )
+                        )
                     }
                     OutlinedButton(
                         onClick = {
@@ -205,7 +221,11 @@ fun FitnessActivitiesSection(
                             remainingSeconds = activeChallenge.durationMinutes * 60
                             onCompleteWorkout(
                                 activeChallenge.title,
-                                "Rutina en pareja completada: ${activeChallenge.durationMinutes} min (~${activeChallenge.kcalEstimate} kcal) 💪",
+                                context.getString(
+                                    R.string.fitness_manual_complete_fmt,
+                                    activeChallenge.durationMinutes,
+                                    activeChallenge.kcalEstimate
+                                ),
                                 activeChallenge.emoji
                             )
                         },
@@ -217,7 +237,7 @@ fun FitnessActivitiesSection(
                     ) {
                         Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("¡Logrado!", fontFamily = AmorMetaSnasmFont)
+                        Text(stringResource(R.string.fitness_btn_done), fontFamily = AmorMetaSnasmFont)
                     }
                 }
             }
@@ -251,7 +271,11 @@ fun FitnessActivitiesSection(
                     Text(item.emoji, fontSize = 26.sp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(item.title, fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
-                        Text("${item.durationMinutes} min · ~${item.kcalEstimate} kcal", style = MaterialTheme.typography.bodySmall, fontFamily = AmorMetaSnasmFont)
+                        Text(
+                            stringResource(R.string.fitness_duration_kcal_fmt, item.durationMinutes, item.kcalEstimate),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = AmorMetaSnasmFont
+                        )
                     }
                     Icon(Icons.Default.FitnessCenter, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 }
@@ -269,27 +293,27 @@ fun FitnessActivitiesSection(
                 playSound(AppSoundEffect.TAP)
                 showCreateCustom = false
             },
-            title = { Text("Nuevo Reto Físico en Pareja 💪", fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.fitness_new_dialog_title), fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
-                        label = { Text("Actividad (ej. Salto de cuerda)") },
+                        label = { Text(stringResource(R.string.fitness_new_name_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = minutesText,
                         onValueChange = { minutesText = it.filter { ch -> ch.isDigit() }.take(3) },
-                        label = { Text("Minutos") },
+                        label = { Text(stringResource(R.string.fitness_new_minutes_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = desc,
                         onValueChange = { desc = it },
-                        label = { Text("Descripción rápida") },
+                        label = { Text(stringResource(R.string.fitness_new_desc_label)) },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -300,7 +324,7 @@ fun FitnessActivitiesSection(
                     if (title.isNotBlank()) {
                         playSound(AppSoundEffect.SUCCESS)
                         val cleanTitle = title.trim()
-                        val cleanDesc = desc.trim().ifBlank { "Meta física personalizada en pareja" }
+                        val cleanDesc = desc.trim().ifBlank { context.getString(R.string.fitness_new_default_desc) }
                         onCreateCustomChallenge(cleanTitle, mins, cleanDesc)
                         activeChallenge = FitnessChallenge(
                             id = "custom_${System.currentTimeMillis()}",
@@ -317,13 +341,13 @@ fun FitnessActivitiesSection(
                     } else {
                         playSound(AppSoundEffect.ERROR)
                     }
-                }) { Text("Usar Reto") }
+                }) { Text(stringResource(R.string.fitness_new_use_btn)) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     playSound(AppSoundEffect.TAP)
                     showCreateCustom = false
-                }) { Text("Cancelar", fontFamily = AmorMetaSnasmFont) }
+                }) { Text(stringResource(R.string.common_cancel), fontFamily = AmorMetaSnasmFont) }
             }
         )
     }

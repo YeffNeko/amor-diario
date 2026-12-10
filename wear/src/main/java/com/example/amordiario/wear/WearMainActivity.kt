@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FlightTakeoff
@@ -67,7 +68,8 @@ private enum class WearSection {
     DISTANCE,
     CHAT,
     MOODS,
-    DAILY_QUESTION
+    DAILY_QUESTION,
+    SLEEP
 }
 
 class WearMainActivity : ComponentActivity() {
@@ -139,6 +141,7 @@ class WearMainActivity : ComponentActivity() {
             "CHAT" -> WearSection.CHAT
             "MOODS" -> WearSection.MOODS
             "DAILY_QUESTION" -> WearSection.DAILY_QUESTION
+            "SLEEP" -> WearSection.SLEEP
             else -> WearSection.SUMMARY
         }
     }
@@ -155,6 +158,16 @@ private fun wearColorSchemeForTheme(themeKey: String): ColorScheme {
             surfaceContainer = Color(0xFF102010),
             onSurface = Color(0xFFD6FFD0),
             onSurfaceVariant = Color(0xFF8ECC84)
+        )
+        "pokedex_trainer" -> ColorScheme(
+            primary = Color(0xFFFF3B4E),
+            onPrimary = Color(0xFFFFFFFF),
+            primaryContainer = Color(0xFF42101A),
+            onPrimaryContainer = Color(0xFFFFD6DC),
+            secondary = Color(0xFF00E5FF),
+            surfaceContainer = Color(0xFF121926),
+            onSurface = Color(0xFFF3F7FF),
+            onSurfaceVariant = Color(0xFF9AC8E2)
         )
         "fallout_vault4" -> ColorScheme(
             primary = Color(0xFFF6C62A),
@@ -631,8 +644,29 @@ private fun WearAmorWatchApp(
                         }
 
                         item {
+                            FilledTonalButton(
+                                onClick = { currentSection = WearSection.SLEEP },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                icon = { Icon(Icons.Default.Bedtime, contentDescription = "Sueño") },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text(
+                                    text = if (snapshot.mySleepSummary.isNotBlank()) {
+                                        "Sueño · ${snapshot.mySleepSummary}"
+                                    } else {
+                                        "Sueño y descanso"
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        item {
                             Text(
-                                text = "Amor Diario v${snapshot.appVersion.ifBlank { "5.0.0" }}",
+                                text = "Amor Diario v${snapshot.appVersion.ifBlank { "7.3.G" }}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -939,6 +973,87 @@ private fun WearAmorWatchApp(
                                     text = "Respóndela en tu teléfono para desbloquear ambas respuestas 💌",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+
+                    WearSection.SLEEP -> {
+                        item {
+                            ListHeader(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec),
+                                transformation = SurfaceTransformation(transformationSpec)
+                            ) {
+                                Text("Sueño y Descanso 🌙")
+                            }
+                        }
+
+                        item {
+                            Card(
+                                onClick = {},
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "Tú: ${snapshot.mySleepSummary.ifBlank { "Sin registro aún" }}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "Vínculo: ${snapshot.partnerSleepSummary.ifBlank { "Pendiente" }}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    if (snapshot.sleepSourceLabel.isNotBlank()) {
+                                        Text(
+                                            text = snapshot.sleepSourceLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            FilledTonalButton(
+                                onClick = { onSendQuickAction("mood", "😴", "Descansando ahora") },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text("😴 Voy a dormir", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        item {
+                            FilledTonalButton(
+                                onClick = { onSendQuickAction("mood", "☀️", "Ya desperté") },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text("☀️ Ya desperté", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        if (!statusNote.isNullOrBlank()) {
+                            item {
+                                Text(
+                                    text = statusNote,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth()
                                 )

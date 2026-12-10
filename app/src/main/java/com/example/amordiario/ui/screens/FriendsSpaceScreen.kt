@@ -58,6 +58,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.annotation.StringRes
+import androidx.compose.ui.platform.LocalConfiguration
 import com.example.amordiario.R
 import com.example.amordiario.data.FriendConnectionDoc
 import com.example.amordiario.data.FriendNoteDoc
@@ -73,11 +75,18 @@ import java.util.Locale
 
 private val FRIEND_AVATAR_EMOJIS = listOf("🤝", "☕", "🎮", "🎨", "🌟", "🍀", "🎵", "⚡")
 
+private data class QuickGreetingRes(
+    val emoji: String,
+    @StringRes val labelRes: Int,
+    @StringRes val messageRes: Int,
+    val type: String
+)
+
 private val FRIEND_QUICK_GREETINGS = listOf(
-    Triple("👋", "¡Hola! ¿Cómo va tu día?", "greeting"),
-    Triple("☕", "¿Un café o charla pronto?", "greeting"),
-    Triple("🎉", "¡Qué alegría saber de ti!", "reaction"),
-    Triple("⚡", "¡Mucha buena vibra hoy!", "reaction")
+    QuickGreetingRes("👋", R.string.friends_quick1_label, R.string.friends_quick1_msg, "greeting"),
+    QuickGreetingRes("☕", R.string.friends_quick2_label, R.string.friends_quick2_msg, "greeting"),
+    QuickGreetingRes("🎉", R.string.friends_quick3_label, R.string.friends_quick3_msg, "reaction"),
+    QuickGreetingRes("⚡", R.string.friends_quick4_label, R.string.friends_quick4_msg, "reaction")
 )
 
 @Composable
@@ -104,7 +113,8 @@ fun FriendsSpaceScreen(
     var noteDraft by remember { mutableStateOf("") }
     var pendingDeleteFriend by remember { mutableStateOf<FriendConnectionDoc?>(null) }
 
-    val timeFmt = remember { SimpleDateFormat("dd MMM · HH:mm", Locale.getDefault()) }
+    val activeLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val timeFmt = remember(activeLocale) { SimpleDateFormat("dd MMM · HH:mm", activeLocale) }
 
     Box(
         modifier = Modifier
@@ -330,15 +340,19 @@ fun FriendsSpaceScreen(
                                         )
                                     }
                                     Text(
-                                        text = friend.friendHandle ?: "Contacto rápido",
+                                        text = friend.friendHandle ?: stringResource(R.string.friends_quick_contact_label),
                                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    friend.lastReactionEmoji?.let { lastEmoji ->
+                                    val noteSummary = listOf(
+                                        friend.lastReactionEmoji.orEmpty().trim(),
+                                        friend.lastNoteText.orEmpty().trim()
+                                    ).filter { it.isNotBlank() }.joinToString(" ")
+                                    if (noteSummary.isNotBlank()) {
                                         Text(
-                                            text = "$lastEmoji ${friend.lastNoteText.orEmpty()}".trim(),
+                                            text = noteSummary,
                                             style = MaterialTheme.typography.bodySmall,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -373,9 +387,9 @@ fun FriendsSpaceScreen(
                                     )
                                     Text(
                                         text = if (activeFriend.friendUid != null) {
-                                            "Conectado en tiempo real · ${activeFriend.friendHandle.orEmpty()}"
+                                            stringResource(R.string.friends_realtime_connected_fmt, activeFriend.friendHandle.orEmpty())
                                         } else {
-                                            "Contacto ligero personal · Notas guardadas para ti"
+                                            stringResource(R.string.friends_personal_contact_desc)
                                         },
                                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -391,7 +405,7 @@ fun FriendsSpaceScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.DeleteOutline,
-                                            contentDescription = "Quitar amistad",
+                                            contentDescription = stringResource(R.string.friends_remove_desc),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -400,7 +414,7 @@ fun FriendsSpaceScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "Saludos y reacciones en 1 toque",
+                                text = stringResource(R.string.friends_quick_actions_title),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.secondary
@@ -413,14 +427,16 @@ fun FriendsSpaceScreen(
                                     .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                FRIEND_QUICK_GREETINGS.forEachIndexed { idx, (emoji, message, type) ->
+                                FRIEND_QUICK_GREETINGS.forEachIndexed { idx, item ->
+                                    val labelText = stringResource(item.labelRes)
+                                    val msgText = stringResource(item.messageRes)
                                     FilterChip(
                                         selected = false,
-                                        onClick = { onSendQuickAction(activeFriend, type, emoji, message) },
+                                        onClick = { onSendQuickAction(activeFriend, item.type, item.emoji, msgText) },
                                         modifier = Modifier.testTag("friend_quick_action_$idx"),
                                         label = {
                                             Text(
-                                                "$emoji ${message.substringBefore("!")}",
+                                                "${item.emoji} $labelText",
                                                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont)
                                             )
                                         }
@@ -440,7 +456,7 @@ fun FriendsSpaceScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("friend_note_input"),
-                                    placeholder = { Text("Escribe una nota corta a ${activeFriend.friendName}...") },
+                                    placeholder = { Text(stringResource(R.string.friends_note_placeholder_fmt, activeFriend.friendName)) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(16.dp)
                                 )
@@ -448,7 +464,7 @@ fun FriendsSpaceScreen(
                                     onClick = {
                                         val clean = noteDraft.trim()
                                         if (clean.isNotBlank()) {
-                                            onSendQuickAction(activeFriend, "note", "💬", clean)
+                                            onSendQuickAction(activeFriend, "note", "", clean)
                                             noteDraft = ""
                                         }
                                     },
@@ -462,7 +478,7 @@ fun FriendsSpaceScreen(
                                     ),
                                     shape = RoundedCornerShape(16.dp)
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Enviar nota")
+                                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.friends_send_note_desc))
                                 }
                             }
                             }
@@ -476,7 +492,7 @@ fun FriendsSpaceScreen(
                                 shape = amorCardShape()
                             ) {
                                 Text(
-                                    text = "Envía el primer saludo o nota corta a ${activeFriend.friendName} arriba 👋",
+                                    text = stringResource(R.string.friends_notes_empty_fmt, activeFriend.friendName),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(16.dp)
@@ -502,14 +518,16 @@ fun FriendsSpaceScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text(note.emoji.ifBlank { "💬" }, fontSize = 22.sp)
+                                    if (note.emoji.isNotBlank()) {
+                                        Text(note.emoji, fontSize = 22.sp)
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Text(
-                                                text = if (isMine) "Tú" else note.senderName,
+                                                text = if (isMine) stringResource(R.string.common_you) else note.senderName,
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -555,8 +573,8 @@ fun FriendsSpaceScreen(
                 soundManager?.play(AppSoundEffect.TAP)
                 pendingDeleteFriend = null
             },
-            title = { Text("Quitar a ${friend.friendName}") },
-            text = { Text("Se quitará de tu Espacio Amigos. Podrás volver a agregarlo cuando quieras.") },
+            title = { Text(stringResource(R.string.friends_remove_title_fmt, friend.friendName)) },
+            text = { Text(stringResource(R.string.friends_remove_body)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -565,7 +583,7 @@ fun FriendsSpaceScreen(
                         pendingDeleteFriend = null
                     }
                 ) {
-                    Text("Quitar", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.friends_remove_btn), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
@@ -573,7 +591,7 @@ fun FriendsSpaceScreen(
                     soundManager?.play(AppSoundEffect.TAP)
                     pendingDeleteFriend = null
                 }) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
@@ -592,18 +610,18 @@ private fun AddFriendDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Agregar amistad 🤝", fontFamily = AmorDisplayLetterFont) },
+        title = { Text(stringResource(R.string.friends_add_dialog_title), fontFamily = AmorDisplayLetterFont) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Agrega por @ID si usa Amor Diario, o escribe solo su nombre para notas rápidas.",
+                    text = stringResource(R.string.friends_add_dialog_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(40) },
-                    label = { Text("Nombre o apodo") },
+                    label = { Text(stringResource(R.string.friends_add_name_label)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -612,8 +630,8 @@ private fun AddFriendDialog(
                 OutlinedTextField(
                     value = handle,
                     onValueChange = { handle = it.take(33) },
-                    label = { Text("@usuario Amor Diario (opcional)") },
-                    placeholder = { Text("@sofi.26") },
+                    label = { Text(stringResource(R.string.friends_add_handle_label)) },
+                    placeholder = { Text(stringResource(R.string.friends_add_handle_placeholder)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -654,12 +672,12 @@ private fun AddFriendDialog(
                 enabled = name.trim().isNotBlank() || handle.trim().isNotBlank(),
                 modifier = Modifier.testTag("confirm_add_friend_button")
             ) {
-                Text("Agregar")
+                Text(stringResource(R.string.friends_add_confirm_btn))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(stringResource(R.string.common_cancel))
             }
         }
     )

@@ -34,8 +34,11 @@ data class WearSummaryPayload(
     val myQuestionAnswered: Boolean = false,
     val partnerQuestionAnswered: Boolean = false,
     val recentMessagesCompact: String = "",
-    val appVersion: String = "5.0.0",
-    val bondMode: String = "couple"
+    val appVersion: String = "7.3.G",
+    val bondMode: String = "couple",
+    val mySleepSummary: String = "",
+    val partnerSleepSummary: String = "",
+    val sleepSourceLabel: String = ""
 )
 
 data class WearIncomingAction(
@@ -88,14 +91,42 @@ object PhoneWearSyncManager {
                 dataMap.putString("recentMessagesCompact", payload.recentMessagesCompact)
                 dataMap.putString("appVersion", payload.appVersion)
                 dataMap.putString("bondMode", payload.bondMode)
+                dataMap.putString("mySleepSummary", payload.mySleepSummary)
+                dataMap.putString("partnerSleepSummary", payload.partnerSleepSummary)
+                dataMap.putString("sleepSourceLabel", payload.sleepSourceLabel)
                 dataMap.putLong("updatedAt", System.currentTimeMillis())
             }.asPutDataRequest().setUrgent()
 
-            val dataClient = Wearable.getDataClient(context.applicationContext)
-            awaitTaskBoolean(dataClient.putDataItem(request))
+            val appCtx = context.applicationContext
+            val dataClient = Wearable.getDataClient(appCtx)
+            val saved = awaitTaskBoolean(dataClient.putDataItem(request))
+            if (saved) {
+                pingConnectedWatchNodes(appCtx)
+            }
+            saved
         } catch (e: Throwable) {
             Log.d(TAG, "Wear OS sync skipped (Wear API unavailable): ${e.message}")
             false
+        }
+    }
+
+    private fun pingConnectedWatchNodes(context: Context) {
+        try {
+            val messageClient = Wearable.getMessageClient(context)
+            Wearable.getNodeClient(context).connectedNodes
+                .addOnSuccessListener { nodes ->
+                    val pingBytes = "sync".toByteArray(Charsets.UTF_8)
+                    nodes.forEach { node ->
+                        runCatching {
+                            messageClient.sendMessage(node.id, PATH_SUMMARY, pingBytes)
+                        }
+                    }
+                }
+                .addOnFailureListener { err ->
+                    Log.d(TAG, "No connected Wear nodes to ping: ${err.message}")
+                }
+        } catch (_: Throwable) {
+            // Disconnected or Wear API missing: DataItem will still sync on reconnect
         }
     }
 

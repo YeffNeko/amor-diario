@@ -162,7 +162,13 @@ fun CupidoAiDialog(
                 )
 
                 if (selectedMode == CupidoAiMode.MOVIES_SERIES) {
-                    val movieMoods = listOf("Romántica 💕", "Comedia 😂", "Suspenso 🕵️", "Anime ✨", "Serie adictiva 🍿")
+                    val movieMoods = listOf(
+                        stringResource(R.string.varka_movie_tag1),
+                        stringResource(R.string.varka_movie_tag2),
+                        stringResource(R.string.varka_movie_tag3),
+                        stringResource(R.string.varka_movie_tag4),
+                        stringResource(R.string.varka_movie_tag5)
+                    )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -194,21 +200,21 @@ fun CupidoAiDialog(
                     enabled = true,
                     label = {
                         Text(
-                            if (selectedMode == CupidoAiMode.MOVIES_SERIES) "Género, plataforma o película parecida"
-                            else "Cuéntale un detalle a Varka (opcional)"
+                            stringResource(
+                                if (selectedMode == CupidoAiMode.MOVIES_SERIES) R.string.varka_input_label_movies
+                                else R.string.varka_input_label_default
+                            )
                         )
                     },
                     placeholder = {
                         Text(
-                            when (selectedMode) {
-                                CupidoAiMode.MOVIES_SERIES -> "Ej. Algo entretenido para ver por videollamada..."
-                                CupidoAiMode.SMART_COACH -> "Ej. Queremos ideas inteligentes según el clima de hoy..."
-                                else -> if (isFriends) {
-                                    "Ej. Queremos celebrar un logro o armar un plan épico..."
-                                } else {
-                                    "Ej. Hoy cumplimos meses, le extraño mucho..."
+                            stringResource(
+                                when (selectedMode) {
+                                    CupidoAiMode.MOVIES_SERIES -> R.string.varka_input_hint_movies
+                                    CupidoAiMode.SMART_COACH -> R.string.varka_input_hint_coach
+                                    else -> if (isFriends) R.string.varka_input_hint_friends else R.string.varka_input_hint_couple
                                 }
-                            }
+                            )
                         )
                     },
                     trailingIcon = {
@@ -219,7 +225,7 @@ fun CupidoAiDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Enviar consulta a Varka",
+                                contentDescription = stringResource(R.string.varka_send_desc),
                                 tint = if (!isBusy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                             )
                         }
@@ -403,7 +409,7 @@ private fun AiResultCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "${mode.emoji} ${mode.label}" + if (isStreaming) " · escribiendo..." else "",
+                text = "${mode.emoji} ${mode.label}" + if (isStreaming) stringResource(R.string.varka_streaming_suffix) else "",
                 style = MaterialTheme.typography.labelLarge.copy(fontFamily = AmorMetaSnasmFont),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
@@ -440,7 +446,7 @@ private fun AiResultCard(
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                "Al Chat 💌",
+                                stringResource(R.string.varka_to_chat_btn),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -457,7 +463,7 @@ private fun AiResultCard(
                                 .testTag("save_ai_to_jar_button")
                         ) {
                             Text(
-                                "Al Frasco 🍯",
+                                stringResource(R.string.varka_to_jar_btn),
                                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                                 maxLines = 1,
                                 softWrap = false,
@@ -467,7 +473,7 @@ private fun AiResultCard(
                     }
                     if (onRetry != null) {
                         IconButton(onClick = onRetry) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Regenerar")
+                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.varka_regenerate_desc))
                         }
                     }
                 }

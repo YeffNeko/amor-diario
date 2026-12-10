@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.amordiario"
         minSdk = 30
         targetSdk = 36
-        versionCode = 6
-        versionName = "5.0.0"
+        versionCode = 7
+        versionName = "7.3.G"
     }
 
     signingConfigs {
@@ -66,5 +66,10 @@ dependencies {
     implementation(libs.androidx.wear.protolayout.material)
     implementation(libs.androidx.wear.protolayout.material3)
     implementation(libs.androidx.wear.protolayout.expression)
+    implementation(libs.androidx.wear.watchface)
+    implementation(libs.androidx.wear.watchface.complications.data.source.ktx)
+    implementation(libs.androidx.wear.watchface.complications.rendering)
+    implementation(libs.androidx.wear.watchface.style)
     implementation(libs.guava)
+    testImplementation(libs.junit)
 }

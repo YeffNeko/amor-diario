@@ -57,6 +57,7 @@ fun RomanticBackground(
             AmorThemePreset.MINT -> Triple(Color(0xFFE7F9F2), Color(0xFFD6F4EB), Color(0xFFF5FCFA))
             AmorThemePreset.ROSE_CLASSIC -> Triple(Color(0xFFFAF6F8), Color(0xFFF5EEF2), Color(0xFFFAF7F9))
             AmorThemePreset.FALLOUT_VAULT3 -> Triple(Color(0xFF020904), Color(0xFF041408), Color(0xFF020904))
+            AmorThemePreset.POKEDEX_TRAINER -> Triple(Color(0xFF1E0A12), Color(0xFF0F1626), Color(0xFF090E18))
             AmorThemePreset.FALLOUT_VAULT4 -> Triple(Color(0xFF0B1422), Color(0xFF14253D), Color(0xFF0D1726))
             AmorThemePreset.MINECRAFT_CRAFT -> Triple(Color(0xFFE2F5FF), Color(0xFFECFAE8), Color(0xFFF4EDE4))
             AmorThemePreset.FORTNITE_PULSE -> Triple(Color(0xFF120729), Color(0xFF230E4D), Color(0xFF101233))
@@ -84,6 +85,7 @@ fun RomanticBackground(
         AmorThemePreset.MINT -> Color(0xFF00BFA5).copy(alpha = 0.15f)
         AmorThemePreset.ROSE_CLASSIC -> Color(0xFFE11D48).copy(alpha = 0.055f)
         AmorThemePreset.FALLOUT_VAULT3 -> Color(0xFF39FF14).copy(alpha = 0.06f)
+        AmorThemePreset.POKEDEX_TRAINER -> Color(0xFFFF3B4E).copy(alpha = 0.16f)
         AmorThemePreset.FALLOUT_VAULT4 -> Color(0xFF3A8BFF).copy(alpha = 0.16f)
         AmorThemePreset.MINECRAFT_CRAFT -> Color(0xFF56C242).copy(alpha = 0.14f)
         AmorThemePreset.FORTNITE_PULSE -> Color(0xFF00E5FF).copy(alpha = 0.16f)
@@ -106,6 +108,7 @@ fun RomanticBackground(
         AmorThemePreset.MINT -> Color(0xFFFF80AB).copy(alpha = 0.12f)
         AmorThemePreset.ROSE_CLASSIC -> Color(0xFFFB7185).copy(alpha = 0.045f)
         AmorThemePreset.FALLOUT_VAULT3 -> Color(0xFFFFB000).copy(alpha = 0.04f)
+        AmorThemePreset.POKEDEX_TRAINER -> Color(0xFF00E5FF).copy(alpha = 0.14f)
         AmorThemePreset.FALLOUT_VAULT4 -> Color(0xFFF6C945).copy(alpha = 0.12f)
         AmorThemePreset.MINECRAFT_CRAFT -> Color(0xFF3CE0D0).copy(alpha = 0.13f)
         AmorThemePreset.FORTNITE_PULSE -> Color(0xFFFF2E93).copy(alpha = 0.15f)
@@ -206,6 +209,45 @@ fun RomanticBackground(
                         center = Offset(cx, cy),
                         style = Stroke(width = 1.1f)
                     )
+                }
+                AmorThemePreset.POKEDEX_TRAINER -> {
+                    // Pokédex visor HUD lens rings, scanner arc & digital grid lines
+                    val cx = w * 0.78f
+                    val cy = h * 0.18f
+                    drawCircle(
+                        color = Color(0xFF00E5FF).copy(alpha = 0.13f),
+                        radius = w * 0.24f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 3.0f)
+                    )
+                    drawCircle(
+                        color = Color(0xFFFF3B4E).copy(alpha = 0.14f),
+                        radius = w * 0.15f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.8f)
+                    )
+                    drawLine(
+                        color = Color(0xFFFF3B4E).copy(alpha = 0.15f),
+                        start = Offset(0f, h * 0.14f),
+                        end = Offset(w * 0.48f, h * 0.14f),
+                        strokeWidth = 2.5f
+                    )
+                    drawLine(
+                        color = Color(0xFF00E5FF).copy(alpha = 0.12f),
+                        start = Offset(w * 0.48f, h * 0.14f),
+                        end = Offset(w * 0.56f, h * 0.18f),
+                        strokeWidth = 2.5f
+                    )
+                    drawLine(
+                        color = Color(0xFF00E5FF).copy(alpha = 0.12f),
+                        start = Offset(w * 0.56f, h * 0.18f),
+                        end = Offset(w, h * 0.18f),
+                        strokeWidth = 2.5f
+                    )
+                    // 3 subtle status LEDs (crimson / gold / emerald)
+                    drawCircle(color = Color(0xFFFF3B4E).copy(alpha = 0.28f), radius = 7f, center = Offset(w * 0.12f, h * 0.115f))
+                    drawCircle(color = Color(0xFFFFD447).copy(alpha = 0.26f), radius = 6f, center = Offset(w * 0.17f, h * 0.115f))
+                    drawCircle(color = Color(0xFF00E5FF).copy(alpha = 0.28f), radius = 6f, center = Offset(w * 0.22f, h * 0.115f))
                 }
                 AmorThemePreset.MINECRAFT_CRAFT -> {
                     // Subtle floating voxel squares

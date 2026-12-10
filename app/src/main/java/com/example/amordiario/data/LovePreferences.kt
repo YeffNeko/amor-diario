@@ -63,7 +63,11 @@ class LovePreferences(private val context: Context) {
         val AUTO_SLEEP_PENDING_SYNC_DAY_KEY = stringPreferencesKey("auto_sleep_pending_sync_day_key")
         val AUTO_SLEEP_PENDING_SYNC_BED_MIN = intPreferencesKey("auto_sleep_pending_sync_bed_min")
         val AUTO_SLEEP_PENDING_SYNC_WAKE_MIN = intPreferencesKey("auto_sleep_pending_sync_wake_min")
+        val AUTO_SLEEP_PENDING_SYNC_NOTE = stringPreferencesKey("auto_sleep_pending_sync_note")
         val AUTO_SLEEP_LAST_SUMMARY = stringPreferencesKey("auto_sleep_last_summary")
+        val GAME3D_WEEK_KEY = stringPreferencesKey("game3d_week_key")
+        val GAME3D_MY_SCORE = intPreferencesKey("game3d_my_score")
+        val GAME3D_PARTNER_SCORE = intPreferencesKey("game3d_partner_score")
     }
 
     val themePresetFlow: Flow<AmorThemePreset> = context.loveDataStore.data.map { prefs ->
@@ -185,6 +189,7 @@ class LovePreferences(private val context: Context) {
             pendingSyncDayKey = prefs[Keys.AUTO_SLEEP_PENDING_SYNC_DAY_KEY] ?: "",
             pendingSyncBedMinutes = prefs[Keys.AUTO_SLEEP_PENDING_SYNC_BED_MIN] ?: -1,
             pendingSyncWakeMinutes = prefs[Keys.AUTO_SLEEP_PENDING_SYNC_WAKE_MIN] ?: -1,
+            pendingSyncNote = prefs[Keys.AUTO_SLEEP_PENDING_SYNC_NOTE] ?: "",
             lastDetectedSummary = prefs[Keys.AUTO_SLEEP_LAST_SUMMARY] ?: ""
         )
     }
@@ -335,6 +340,7 @@ class LovePreferences(private val context: Context) {
             prefs[Keys.AUTO_SLEEP_PENDING_SYNC_DAY_KEY] = state.pendingSyncDayKey
             prefs[Keys.AUTO_SLEEP_PENDING_SYNC_BED_MIN] = state.pendingSyncBedMinutes
             prefs[Keys.AUTO_SLEEP_PENDING_SYNC_WAKE_MIN] = state.pendingSyncWakeMinutes
+            prefs[Keys.AUTO_SLEEP_PENDING_SYNC_NOTE] = state.pendingSyncNote
             prefs[Keys.AUTO_SLEEP_LAST_SUMMARY] = state.lastDetectedSummary
         }
     }
@@ -348,6 +354,7 @@ class LovePreferences(private val context: Context) {
                 prefs[Keys.AUTO_SLEEP_PENDING_SYNC_DAY_KEY] = ""
                 prefs[Keys.AUTO_SLEEP_PENDING_SYNC_BED_MIN] = -1
                 prefs[Keys.AUTO_SLEEP_PENDING_SYNC_WAKE_MIN] = -1
+                prefs[Keys.AUTO_SLEEP_PENDING_SYNC_NOTE] = ""
             }
         }
     }
@@ -368,6 +375,7 @@ class LovePreferences(private val context: Context) {
                 prefs[Keys.AUTO_SLEEP_PENDING_SYNC_DAY_KEY] = ""
                 prefs[Keys.AUTO_SLEEP_PENDING_SYNC_BED_MIN] = -1
                 prefs[Keys.AUTO_SLEEP_PENDING_SYNC_WAKE_MIN] = -1
+                prefs[Keys.AUTO_SLEEP_PENDING_SYNC_NOTE] = ""
             }
         }
     }
@@ -382,7 +390,34 @@ class LovePreferences(private val context: Context) {
                 prefs[Keys.AUTO_SLEEP_PENDING_SYNC_DAY_KEY] = ""
                 prefs[Keys.AUTO_SLEEP_PENDING_SYNC_BED_MIN] = -1
                 prefs[Keys.AUTO_SLEEP_PENDING_SYNC_WAKE_MIN] = -1
+                prefs[Keys.AUTO_SLEEP_PENDING_SYNC_NOTE] = ""
             }
         }
+    }
+
+    fun game3dScoresFlow(activeWeekKey: String): Flow<Pair<Int, Int>> = context.loveDataStore.data.map { prefs ->
+        val storedWeek = prefs[Keys.GAME3D_WEEK_KEY].orEmpty()
+        if (storedWeek != activeWeekKey) {
+            0 to 0
+        } else {
+            (prefs[Keys.GAME3D_MY_SCORE] ?: 0).coerceAtLeast(0) to
+                (prefs[Keys.GAME3D_PARTNER_SCORE] ?: 0).coerceAtLeast(0)
+        }
+    }
+
+    suspend fun addGame3dScore(weekKey: String, forMe: Boolean, delta: Int, floorMinScore: Int = 0): Pair<Int, Int> {
+        var result = 0 to 0
+        context.loveDataStore.edit { prefs ->
+            val storedWeek = prefs[Keys.GAME3D_WEEK_KEY].orEmpty()
+            val baseMine = if (storedWeek == weekKey) (prefs[Keys.GAME3D_MY_SCORE] ?: 0) else 0
+            val basePartner = if (storedWeek == weekKey) (prefs[Keys.GAME3D_PARTNER_SCORE] ?: 0) else 0
+            val nextMine = if (forMe) (maxOf(baseMine, floorMinScore) + delta).coerceAtLeast(0) else baseMine
+            val nextPartner = if (!forMe) (maxOf(basePartner, floorMinScore) + delta).coerceAtLeast(0) else basePartner
+            prefs[Keys.GAME3D_WEEK_KEY] = weekKey
+            prefs[Keys.GAME3D_MY_SCORE] = nextMine
+            prefs[Keys.GAME3D_PARTNER_SCORE] = nextPartner
+            result = nextMine to nextPartner
+        }
+        return result
     }
 }

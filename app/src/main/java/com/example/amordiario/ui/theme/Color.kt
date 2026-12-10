@@ -105,6 +105,7 @@ fun themePreviewSwatchColor(preset: AmorThemePreset): Color = when (preset) {
     AmorThemePreset.SUNSET -> SunsetPrimary
     AmorThemePreset.MINT -> MintPrimary
     AmorThemePreset.FALLOUT_VAULT3 -> Color(0xFF2EE86C)
+    AmorThemePreset.POKEDEX_TRAINER -> Color(0xFFFF3B4E)
     AmorThemePreset.FALLOUT_VAULT4 -> Color(0xFF2979FF)
     AmorThemePreset.MINECRAFT_CRAFT -> Color(0xFF4CAF50)
     AmorThemePreset.FORTNITE_PULSE -> Color(0xFF9D4EDD)

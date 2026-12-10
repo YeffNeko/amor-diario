@@ -1916,6 +1916,62 @@ class LoveRepository(
         }
     }
 
+    suspend fun saveWeekly3DGameScore(
+        coupleId: String,
+        memberUids: List<String>,
+        weekKey: String,
+        authorName: String,
+        newTotalScore: Int
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return@withContext Result.failure(IllegalStateException("Sin sesión"))
+        if (coupleId.isBlank()) return@withContext Result.success(Unit)
+        val docId = WeeklyGameLogic.memoryDocId(weekKey, uid)
+        val path = "couples/$coupleId/memories/$docId"
+        return@withContext try {
+            val docRef = db.collection("couples").document(coupleId)
+                .collection("memories").document(docId)
+            val cleanMembers = memberUids.ifEmpty { listOf(uid) }.let { list ->
+                if (uid in list) list else listOf(uid) + list
+            }.distinct().take(2)
+            val safeScore = newTotalScore.coerceAtLeast(0)
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                val existingScore = existing.getString("title")?.trim()?.toIntOrNull() ?: 0
+                val bestScore = maxOf(existingScore, safeScore)
+                docRef.update(
+                    mapOf(
+                        "title" to bestScore.toString(),
+                        "body" to authorName.trim().take(60).ifBlank { "Tú" },
+                        "eventTimestamp" to System.currentTimeMillis(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val payload = mapOf(
+                    "coupleId" to coupleId,
+                    "authorUid" to uid,
+                    "memberUids" to cleanMembers,
+                    "memoryType" to "quiz",
+                    "title" to safeScore.toString(),
+                    "body" to authorName.trim().take(60).ifBlank { "Tú" },
+                    "category" to WeeklyGameLogic.categoryForWeek(weekKey),
+                    "emoji" to "💎",
+                    "eventTimestamp" to System.currentTimeMillis(),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(payload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(FirestoreOperationException(OperationType.WRITE, path, e))
+        }
+    }
+
     suspend fun markCapsuleOpened(coupleId: String, memoryId: String): Result<Unit> {
         val path = "couples/$coupleId/memories/$memoryId"
         return try {
@@ -2753,6 +2809,7 @@ class LoveRepository(
                 .orEmpty()
             val members = if (uid in rawMembers) rawMembers else (listOf(uid) + rawMembers).distinct().take(2)
 
+            val resolvedNote = state.pendingSyncNote.trim().ifBlank { SleepHelper.AUTO_NOTE_DEFAULT }
             val saveRes = saveSleepRecord(
                 coupleId = coupleId,
                 memberUids = members,
@@ -2760,7 +2817,7 @@ class LoveRepository(
                 dayKey = dayKey,
                 bedTimeMinutes = bedMin,
                 wakeTimeMinutes = wakeMin,
-                note = SleepHelper.AUTO_NOTE_DEFAULT,
+                note = resolvedNote,
                 skipIfManualExists = true
             )
             if (saveRes.isSuccess) {
@@ -2956,7 +3013,11 @@ class LoveRepository(
             val uid = requireUserId()
             val members = connection.memberUids.ifEmpty { listOf(uid) }.distinct().take(2)
             val safeType = if (noteType in listOf("note", "greeting", "reaction")) noteType else "note"
-            val safeEmoji = emoji.trim().take(16).ifBlank { "👋" }
+            val safeEmoji = if (safeType == "note") {
+                emoji.trim().take(16)
+            } else {
+                emoji.trim().take(16).ifBlank { "👋" }
+            }
             val safeText = text.trim().take(280).ifBlank { safeEmoji }
             val cleanSender = senderName.trim().take(60).ifBlank { "Tú" }
             val nowMs = System.currentTimeMillis()

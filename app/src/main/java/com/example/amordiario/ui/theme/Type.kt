@@ -341,6 +341,17 @@ val PipBoyTerminalTypography = buildTypography(
     labelTrackingOffset = 0.55f
 )
 
+// Pokédex Visor HUD: Midnight Letters + Snasm + Multilingual Sans fallback
+val PokedexHudTypography = buildTypography(
+    displayFont = MidnightLettersFontFamily,
+    bodyFont = MultilingualFallbackSans,
+    labelFont = SnasmFontFamily,
+    displaySizeBoostSp = 1.5f,
+    bodySizeOffsetSp = 0.2f,
+    displayTrackingOffset = 0.25f,
+    labelTrackingOffset = 0.28f
+)
+
 // Gaming HUD themes
 val GamingHudTypography = buildTypography(
     displayFont = MidnightLettersFontFamily,
@@ -363,6 +374,7 @@ fun typographyFor(
         return when (themePreset) {
             AmorThemePreset.LIQUID_GLASS -> LiquidGlassTypography
             AmorThemePreset.FALLOUT_VAULT3 -> PipBoyTerminalTypography
+            AmorThemePreset.POKEDEX_TRAINER -> PokedexHudTypography
             AmorThemePreset.CHAMPAGNE_WEDDING,
             AmorThemePreset.VINTAGE_LETTERS -> EditorialRomanticTypography
             else -> if (themePreset.category == ThemeCategory.GAMING) GamingHudTypography else CoreCleanSansTypography

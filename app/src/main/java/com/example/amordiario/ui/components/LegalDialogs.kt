@@ -45,8 +45,8 @@ import com.example.amordiario.ui.theme.AmorReadableBodyFont
 import com.example.amordiario.util.AppSoundEffect
 
 const val CREATOR_DISCORD_HANDLE = "d4v1.xpl"
-const val APP_VERSION_SHORT = "v5.0.0"
-const val APP_VERSION_LABEL = "CoreLink v5.0.0 (Build 6)"
+const val APP_VERSION_SHORT = "v7.3.G"
+const val APP_VERSION_LABEL = "Amor Diario v7.3.G (Build 7)"
 
 @Composable
 fun ContactSupportCard(modifier: Modifier = Modifier) {
@@ -159,8 +159,8 @@ fun PrivacyAndTermsDialog(
                 Text(
                     text = if (initialTabIsTerms) {
                         """
-                        1. Uso de CoreLink ($APP_VERSION_LABEL)
-                        CoreLink es un espacio privado diseñado para que dos personas vinculadas (en modo Pareja o Amigos) compartan mensajes, cartas, estados de ánimo, notas de voz, juegos y distancia aproximada.
+                        1. Uso de Amor Diario ($APP_VERSION_LABEL)
+                        Amor Diario es un espacio privado diseñado para que dos personas vinculadas (en modo Pareja o Amigos) compartan mensajes, cartas, estados de ánimo, notas de voz, juegos y distancia aproximada.
 
                         2. Cuenta y Responsabilidad
                         El acceso requiere iniciar sesión con una cuenta válida de Google. Cada usuario es responsable del @ID que comparte y del contenido que publica en su sala privada.
@@ -175,7 +175,7 @@ fun PrivacyAndTermsDialog(
                         """
                         1. Datos que recopilamos
                         • Cuenta de Google: UID, nombre visible y correo únicamente para autenticar tu sesión y proteger tus datos con reglas de seguridad de Firebase.
-                        • Sala Privada CoreLink: mensajes de texto, dedicatorias, estados de ánimo, mascota virtual y recuerdos compartidos únicamente entre los 2 UIDs miembros de tu sala.
+                        • Sala Privada Amor Diario: mensajes de texto, dedicatorias, estados de ánimo, mascota virtual y recuerdos compartidos únicamente entre los 2 UIDs miembros de tu sala.
 
                         2. Permisos del dispositivo (Opcionales y bajo tu control)
                         • Ubicación GPS (ACCESS_COARSE_LOCATION / ACCESS_FINE_LOCATION): Se solicita solo cuando activas el radar de Distancia para calcular los kilómetros que los separan. Nunca rastreamos ubicación en segundo plano.

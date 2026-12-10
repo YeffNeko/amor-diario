@@ -58,10 +58,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.amordiario.R
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.KaraokeSong
@@ -71,6 +73,8 @@ import com.example.amordiario.ui.theme.AmorReadableBodyFont
 import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.VoiceNoteRecorder
 import kotlinx.coroutines.delay
+
+private const val ALL_PLAYLIST_KEY = "__ALL__"
 
 @Composable
 fun KaraokeSection(
@@ -83,6 +87,20 @@ fun KaraokeSection(
 ) {
     val context = LocalContext.current
     val playSound = rememberPlaySound()
+
+    fun parseKaraokeLinks(raw: String?): Pair<String, String> {
+        val clean = raw.orEmpty().trim()
+        if (clean.isBlank()) return "" to ""
+        if ("||" in clean) {
+            val parts = clean.split("||", limit = 2)
+            return parts.getOrNull(0).orEmpty().trim() to parts.getOrNull(1).orEmpty().trim()
+        }
+        return if (clean.contains("spotify.com", ignoreCase = true)) {
+            "" to clean
+        } else {
+            clean to ""
+        }
+    }
 
     fun openYouTubeMusic(song: KaraokeSong) {
         val trimmedUrl = song.youtubeUrl.trim()
@@ -108,24 +126,60 @@ fun KaraokeSection(
         } catch (_: Exception) {
             android.widget.Toast.makeText(
                 context,
-                "No encontramos YouTube Music ni un navegador disponible.",
+                context.getString(R.string.karaoke_ytm_missing),
                 android.widget.Toast.LENGTH_SHORT
             ).show()
         }
     }
 
-    val customSongs = remember(savedMemories) {
+    fun openSpotify(song: KaraokeSong) {
+        val trimmedUrl = song.spotifyUrl.trim()
+        val parsedCustom = trimmedUrl.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val safeUri = if (
+            parsedCustom != null &&
+            parsedCustom.scheme.equals("https", ignoreCase = true) &&
+            !parsedCustom.host.isNullOrBlank()
+        ) {
+            parsedCustom
+        } else {
+            Uri.parse("https://open.spotify.com/search/${Uri.encode("${song.title} ${song.artist}")}")
+        }
+        val spotifyIntent = Intent(Intent.ACTION_VIEW, safeUri).apply {
+            setPackage("com.spotify.music")
+        }
+        try {
+            if (spotifyIntent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(spotifyIntent)
+            } else {
+                context.startActivity(Intent(Intent.ACTION_VIEW, safeUri))
+            }
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(
+                context,
+                context.getString(R.string.karaoke_spotify_missing),
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    val defaultArtistLabel = stringResource(R.string.karaoke_default_artist)
+    val defaultPlaylistLabel = stringResource(R.string.karaoke_default_playlist)
+    val defaultLyricFallback = stringResource(R.string.karaoke_default_lyric_line)
+
+    val customSongs = remember(savedMemories, defaultArtistLabel, defaultPlaylistLabel, defaultLyricFallback) {
         savedMemories.filter { it.memoryType == "karaoke" }.map { mem ->
             val parts = mem.title.split(" — ", limit = 2)
+            val (ytLink, spLink) = parseKaraokeLinks(mem.mediaUrl)
             KaraokeSong(
                 id = mem.id,
                 title = parts.firstOrNull().orEmpty().ifBlank { mem.title },
-                artist = parts.getOrNull(1) ?: "Playlist Propia",
-                playlist = mem.category?.ifBlank { "Nuestra Playlist" } ?: "Nuestra Playlist",
+                artist = parts.getOrNull(1) ?: defaultArtistLabel,
+                playlist = mem.category?.ifBlank { defaultPlaylistLabel } ?: defaultPlaylistLabel,
                 lyrics = mem.body.lines().map { it.trim() }.filter { it.isNotBlank() }
-                    .ifEmpty { listOf("🎤 Canta libremente este tema especial para tu pareja 💖") },
+                    .ifEmpty { listOf(defaultLyricFallback) },
                 emoji = mem.emoji ?: "🎤",
-                youtubeUrl = mem.mediaUrl.orEmpty()
+                youtubeUrl = ytLink,
+                spotifyUrl = spLink
             )
         }
     }
@@ -134,12 +188,12 @@ fun KaraokeSection(
         customSongs + CoupleContentRepository.starterKaraokeSongs
     }
     val playlists = remember(allSongs) {
-        listOf("Todas") + allSongs.map { it.playlist }.distinct()
+        listOf(ALL_PLAYLIST_KEY) + allSongs.map { it.playlist }.distinct()
     }
 
-    var selectedPlaylist by remember { mutableStateOf("Todas") }
+    var selectedPlaylist by remember { mutableStateOf(ALL_PLAYLIST_KEY) }
     val filteredSongs = remember(allSongs, selectedPlaylist) {
-        if (selectedPlaylist == "Todas") allSongs
+        if (selectedPlaylist == ALL_PLAYLIST_KEY) allSongs
         else allSongs.filter { it.playlist == selectedPlaylist }
     }
 
@@ -172,7 +226,7 @@ fun KaraokeSection(
             micNote = null
             isRecording = voiceRecorder.startRecording()
         } else {
-            micNote = "Permiso de micrófono requerido para grabar tu voz en karaoke."
+            micNote = context.getString(R.string.karaoke_mic_perm_needed)
         }
     }
 
@@ -185,13 +239,13 @@ fun KaraokeSection(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Karaoke de Pareja 🎤",
+                    stringResource(R.string.karaoke_title),
                     style = MaterialTheme.typography.titleLarge,
                     fontFamily = AmorDisplayLetterFont,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    "Elijan su playlist propia, canten por turnos y graben clips al chat",
+                    stringResource(R.string.karaoke_subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = AmorReadableBodyFont,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -207,7 +261,7 @@ fun KaraokeSection(
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Canción")
+                Text(stringResource(R.string.karaoke_add_song_btn))
             }
         }
 
@@ -218,6 +272,7 @@ fun KaraokeSection(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val allLabel = stringResource(R.string.hub_filter_all)
             playlists.forEach { pl ->
                 FilterChip(
                     selected = selectedPlaylist == pl,
@@ -225,7 +280,7 @@ fun KaraokeSection(
                         playSound(AppSoundEffect.CHIP_SELECT)
                         selectedPlaylist = pl
                     },
-                    label = { Text("🎶 $pl", fontFamily = AmorMetaSnasmFont) }
+                    label = { Text("🎶 ${if (pl == ALL_PLAYLIST_KEY) allLabel else pl}", fontFamily = AmorMetaSnasmFont) }
                 )
             }
         }
@@ -270,10 +325,10 @@ fun KaraokeSection(
                     ) {
                         Icon(
                             if (isPlayingStage) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlayingStage) "Pausar letra" else "Iniciar karaoke"
+                            contentDescription = stringResource(if (isPlayingStage) R.string.karaoke_pause_lyrics_desc else R.string.karaoke_start_desc)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (isPlayingStage) "Pausar" else "Cantar")
+                        Text(stringResource(if (isPlayingStage) R.string.karaoke_pause_btn else R.string.karaoke_sing_btn))
                     }
                 }
 
@@ -329,7 +384,7 @@ fun KaraokeSection(
                                     onSendVoiceClipToChat(res.first, res.second, activeSong.title)
                                     micNote = null
                                 } else {
-                                    micNote = "Graba al menos 1 segundo para enviar tu dueto."
+                                    micNote = context.getString(R.string.karaoke_min_1s_msg)
                                 }
                             } else {
                                 val hasMic = ContextCompat.checkSelfPermission(
@@ -355,7 +410,7 @@ fun KaraokeSection(
                     ) {
                         Icon(if (isRecording) Icons.Default.Stop else Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isRecording) "Enviar Voz 🎙️" else "Grabar Dueto")
+                        Text(stringResource(if (isRecording) R.string.karaoke_send_voice_btn else R.string.karaoke_record_duet_btn))
                     }
 
                     OutlinedButton(
@@ -371,27 +426,52 @@ fun KaraokeSection(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Invitar", fontFamily = AmorMetaSnasmFont)
+                        Text(stringResource(R.string.karaoke_invite_btn), fontFamily = AmorMetaSnasmFont)
                     }
                 }
 
-                Button(
-                    onClick = {
-                        playSound(AppSoundEffect.OPEN_LINK)
-                        openYouTubeMusic(activeSong)
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.tertiary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("karaoke_youtube_music_button")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.LibraryMusic, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Escuchar y Cantar en YouTube Music 🎵", fontWeight = FontWeight.SemiBold)
+                    Button(
+                        onClick = {
+                            playSound(AppSoundEffect.OPEN_LINK)
+                            openYouTubeMusic(activeSong)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.tertiary
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("karaoke_youtube_music_button")
+                    ) {
+                        Icon(Icons.Default.LibraryMusic, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("YouTube Music", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    }
+
+                    Button(
+                        onClick = {
+                            playSound(AppSoundEffect.OPEN_LINK)
+                            openSpotify(activeSong)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = androidx.compose.ui.graphics.Color(0xFF1DB954),
+                            contentColor = androidx.compose.ui.graphics.Color(0xFF061B0D)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("karaoke_spotify_button")
+                    ) {
+                        Icon(Icons.Default.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Spotify", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                    }
                 }
 
                 OutlinedButton(
@@ -404,14 +484,14 @@ fun KaraokeSection(
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Crear Letra Personalizada con Varka ✨", fontFamily = AmorMetaSnasmFont)
+                    Text(stringResource(R.string.karaoke_varka_lyrics_btn), fontFamily = AmorMetaSnasmFont)
                 }
             }
         }
 
         // Song list
         Text(
-            "Canciones en la Playlist (${filteredSongs.size})",
+            stringResource(R.string.karaoke_playlist_count_fmt, filteredSongs.size),
             style = MaterialTheme.typography.titleSmall,
             fontFamily = AmorDisplayLetterFont,
             fontWeight = FontWeight.Bold
@@ -458,7 +538,7 @@ fun KaraokeSection(
                         }) {
                             Icon(
                                 Icons.Default.OpenInNew,
-                                contentDescription = "Abrir en YouTube Music",
+                                contentDescription = stringResource(R.string.karaoke_open_ytm_desc),
                                 tint = MaterialTheme.colorScheme.tertiary
                             )
                         }
@@ -467,7 +547,7 @@ fun KaraokeSection(
                                 playSound(AppSoundEffect.TAP)
                                 onDeleteSong(song.id)
                             }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Eliminar canción")
+                                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.karaoke_delete_song_desc))
                             }
                         }
                     }
@@ -479,52 +559,62 @@ fun KaraokeSection(
     if (showAddDialog) {
         var title by remember { mutableStateOf("") }
         var artist by remember { mutableStateOf("") }
-        var playlist by remember { mutableStateOf("Nuestra Playlist") }
+        var playlist by remember { mutableStateOf(defaultPlaylistLabel) }
         var youtubeUrl by remember { mutableStateOf("") }
+        var spotifyUrl by remember { mutableStateOf("") }
         var lyricsText by remember { mutableStateOf("") }
+        val defaultLyricsFallback = stringResource(R.string.karaoke_dialog_default_lyrics)
 
         AlertDialog(
             onDismissRequest = {
                 playSound(AppSoundEffect.TAP)
                 showAddDialog = false
             },
-            title = { Text("Agregar Canción a Playlist 🎶", fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.karaoke_add_dialog_title), fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
-                        label = { Text("Nombre de la canción") },
+                        label = { Text(stringResource(R.string.karaoke_add_song_name_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = artist,
                         onValueChange = { artist = it },
-                        label = { Text("Artista (opcional)") },
+                        label = { Text(stringResource(R.string.karaoke_add_artist_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = playlist,
                         onValueChange = { playlist = it },
-                        label = { Text("Nombre de tu playlist") },
+                        label = { Text(stringResource(R.string.karaoke_add_playlist_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = youtubeUrl,
                         onValueChange = { youtubeUrl = it },
-                        label = { Text("Link YouTube Music (opcional)") },
+                        label = { Text(stringResource(R.string.karaoke_add_ytm_label)) },
                         placeholder = { Text("https://music.youtube.com/watch?v=...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = spotifyUrl,
+                        onValueChange = { spotifyUrl = it },
+                        label = { Text(stringResource(R.string.karaoke_add_spotify_label)) },
+                        placeholder = { Text("https://open.spotify.com/track/...") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = lyricsText,
                         onValueChange = { lyricsText = it },
-                        label = { Text("Letra o versos por línea") },
-                        placeholder = { Text("Escribe cada verso en una línea...") },
+                        label = { Text(stringResource(R.string.karaoke_add_lyrics_label)) },
+                        placeholder = { Text(stringResource(R.string.karaoke_add_lyrics_placeholder)) },
                         minLines = 3,
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
@@ -537,11 +627,19 @@ fun KaraokeSection(
                         if (title.isNotBlank()) {
                             playSound(AppSoundEffect.SUCCESS)
                             val combinedTitle = if (artist.isNotBlank()) "${title.trim()} — ${artist.trim()}" else title.trim()
+                            val cleanYt = youtubeUrl.trim()
+                            val cleanSp = spotifyUrl.trim()
+                            val encodedMedia = when {
+                                cleanYt.isNotBlank() && cleanSp.isNotBlank() -> "$cleanYt||$cleanSp"
+                                cleanYt.isNotBlank() -> cleanYt
+                                cleanSp.isNotBlank() -> cleanSp
+                                else -> null
+                            }
                             onAddCustomSong(
                                 combinedTitle,
-                                playlist.trim().ifBlank { "Nuestra Playlist" },
-                                lyricsText.ifBlank { "🎤 [Juntos]: ¡Nuestra canción favorita!" },
-                                youtubeUrl.trim().takeIf { it.isNotBlank() }
+                                playlist.trim().ifBlank { defaultPlaylistLabel },
+                                lyricsText.ifBlank { defaultLyricsFallback },
+                                encodedMedia
                             )
                             showAddDialog = false
                         } else {
@@ -549,14 +647,14 @@ fun KaraokeSection(
                         }
                     }
                 ) {
-                    Text("Guardar")
+                    Text(stringResource(R.string.common_save))
                 }
             },
             dismissButton = {
                 TextButton(onClick = {
                     playSound(AppSoundEffect.TAP)
                     showAddDialog = false
-                }) { Text("Cancelar", fontFamily = AmorMetaSnasmFont) }
+                }) { Text(stringResource(R.string.common_cancel), fontFamily = AmorMetaSnasmFont) }
             }
         )
     }

@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.amordiario"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "5.0.0"
+        versionCode = 7
+        versionName = "7.3.G"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -84,6 +84,7 @@ dependencies {
     implementation(libs.androidx.glance.material3)
     implementation(libs.stream.webrtc.android)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.health.connect.client)
     testImplementation(libs.junit)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

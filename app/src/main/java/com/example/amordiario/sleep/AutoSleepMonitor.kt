@@ -20,6 +20,7 @@ import androidx.work.WorkerParameters
 import com.example.amordiario.data.LovePreferences
 import com.example.amordiario.data.LoveRepository
 import com.example.amordiario.data.SleepDetectionLogic
+import com.example.amordiario.data.SleepHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -143,11 +144,67 @@ object AutoSleepMonitor {
         }
     }
 
+    suspend fun syncHealthConnectSleep(context: Context): Boolean {
+        val appCtx = context.applicationContext
+        val hcSession = HealthConnectSleepReader.readLatestSleepSession(appCtx) ?: return false
+        val prefs = LovePreferences(appCtx)
+        val hcNote = if (hcSession.fromWatch) {
+            SleepHelper.AUTO_NOTE_HEALTH_CONNECT_WATCH
+        } else {
+            SleepHelper.AUTO_NOTE_HEALTH_CONNECT
+        }
+        val summary =
+            "${SleepHelper.formatClockMinutes(hcSession.bedTimeMinutes)} → ${SleepHelper.formatClockMinutes(hcSession.wakeTimeMinutes)} (${SleepHelper.formatDuration(hcSession.durationMinutes)})"
+
+        val shouldSync = stateMutex.withLock {
+            val current = prefs.readAutoSleepState()
+            if (!current.enabled || current.manualDayKey == hcSession.dayKey) {
+                false
+            } else if (current.lastSyncedDayKey == hcSession.dayKey &&
+                current.lastDetectedSummary == summary
+            ) {
+                false
+            } else {
+                prefs.writeAutoSleepState(
+                    current.copy(
+                        pendingSyncDayKey = hcSession.dayKey,
+                        pendingSyncBedMinutes = hcSession.bedTimeMinutes,
+                        pendingSyncWakeMinutes = hcSession.wakeTimeMinutes,
+                        pendingSyncNote = hcNote,
+                        lastDetectedSummary = summary
+                    )
+                )
+                true
+            }
+        }
+        if (shouldSync) {
+            val res = LoveRepository(appCtx).syncPendingAutoSleep(prefs)
+            if (res.isFailure) {
+                triggerSyncNow(appCtx, 0L)
+            }
+        }
+        return true
+    }
+
     suspend fun onAppResumed(context: Context) {
         val appCtx = context.applicationContext
         registerScreenReceiver(appCtx)
+        val hcFound = syncHealthConnectSleep(appCtx)
         val prefs = LovePreferences(appCtx)
         val nowMs = System.currentTimeMillis()
+        if (hcFound) {
+            stateMutex.withLock {
+                val current = prefs.readAutoSleepState()
+                prefs.writeAutoSleepState(
+                    current.copy(
+                        candidateBedMillis = 0L,
+                        pendingWakeMillis = 0L,
+                        lastActivityMillis = nowMs
+                    )
+                )
+            }
+            return
+        }
         val transition = stateMutex.withLock {
             val current = prefs.readAutoSleepState()
             if (!current.enabled) return
@@ -226,6 +283,14 @@ class AutoSleepPeriodicWorker(
 
     override suspend fun doWork(): Result {
         val prefs = LovePreferences(applicationContext)
+        val currentState = prefs.readAutoSleepState()
+        if (!currentState.enabled) {
+            return Result.success()
+        }
+        val hcSynced = AutoSleepMonitor.syncHealthConnectSleep(applicationContext)
+        if (hcSynced) {
+            return Result.success()
+        }
         val pm = applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val isInteractive = pm?.isInteractive ?: true
         val nowMs = System.currentTimeMillis()

@@ -54,12 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.ui.res.stringResource
-import com.example.amordiario.data.AppLanguage
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import com.example.amordiario.util.AppSoundEffect
@@ -76,8 +71,6 @@ import kotlinx.coroutines.delay
 fun AuthScreen(
     themePreset: AmorThemePreset = AmorThemePreset.ROSE_CLASSIC,
     isDark: Boolean = themePreset.isDark,
-    appLanguage: AppLanguage = AppLanguage.ES,
-    onSelectLanguage: (AppLanguage) -> Unit = {},
     onAuthSuccess: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -113,8 +106,6 @@ fun AuthScreen(
     AuthScreenContent(
         themePreset = themePreset,
         isDark = isDark,
-        appLanguage = appLanguage,
-        onSelectLanguage = onSelectLanguage,
         isLoading = isLoading,
         errorMessage = errorMessage,
         cancelledMessage = cancelledMessage,
@@ -169,8 +160,6 @@ fun AuthScreen(
 private fun AuthScreenContent(
     themePreset: AmorThemePreset,
     isDark: Boolean,
-    appLanguage: AppLanguage = AppLanguage.ES,
-    onSelectLanguage: (AppLanguage) -> Unit = {},
     isLoading: Boolean,
     errorMessage: String?,
     cancelledMessage: String?,
@@ -181,8 +170,17 @@ private fun AuthScreenContent(
 ) {
     val isGlass = themePreset == AmorThemePreset.LIQUID_GLASS
     val isPipBoy = themePreset == AmorThemePreset.FALLOUT_VAULT3
-    val emblemShape = if (isPipBoy) RoundedCornerShape(10.dp) else RoundedCornerShape(28.dp)
-    val pillShape = if (isPipBoy) RoundedCornerShape(4.dp) else RoundedCornerShape(999.dp)
+    val isPokedex = themePreset == AmorThemePreset.POKEDEX_TRAINER
+    val emblemShape = when {
+        isPipBoy -> RoundedCornerShape(10.dp)
+        isPokedex -> RoundedCornerShape(18.dp)
+        else -> RoundedCornerShape(28.dp)
+    }
+    val pillShape = when {
+        isPipBoy -> RoundedCornerShape(4.dp)
+        isPokedex -> RoundedCornerShape(10.dp)
+        else -> RoundedCornerShape(999.dp)
+    }
 
     RomanticBackground(themePreset = themePreset, isDark = isDark, modifier = modifier) {
         Column(
@@ -208,18 +206,29 @@ private fun AuthScreenContent(
                 ) {
                     Surface(
                         shape = pillShape,
-                        color = if (isGlass) {
-                            Color.White.copy(alpha = 0.28f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
+                        color = when {
+                            isGlass -> Color.White.copy(alpha = 0.28f)
+                            isPokedex -> Color(0xFF141D2D).copy(alpha = 0.92f)
+                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
                         },
-                        border = if (isGlass) liquidGlassSpecularBorder(0.95f) else BorderStroke(
-                            width = 0.9.dp,
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                        )
+                        border = when {
+                            isGlass -> liquidGlassSpecularBorder(0.95f)
+                            isPokedex -> BorderStroke(
+                                1.1.dp,
+                                Brush.horizontalGradient(listOf(Color(0xFFFF3B4E), Color(0xFF00E5FF)))
+                            )
+                            else -> BorderStroke(
+                                width = 0.9.dp,
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                            )
+                        }
                     ) {
                         Text(
-                            text = if (isPipBoy) "SYS // ${stringResource(R.string.auth_mode_badge).uppercase()}" else stringResource(R.string.auth_mode_badge),
+                            text = when {
+                                isPipBoy -> "SYS // ${stringResource(R.string.auth_mode_badge).uppercase()}"
+                                isPokedex -> "DEX // ${stringResource(R.string.auth_mode_badge)}"
+                                else -> stringResource(R.string.auth_mode_badge)
+                            },
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                             fontWeight = FontWeight.SemiBold,
                             color = if (isGlass) Color.White else MaterialTheme.colorScheme.onSurface,
@@ -232,36 +241,6 @@ private fun AuthScreenContent(
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
                         color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-
-                // Compact live language bar (ES / EN / JA / KO / HI)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AppLanguage.entries.forEach { lang ->
-                        val selected = lang == appLanguage
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSelectLanguage(lang) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ),
-                            label = {
-                                Text(
-                                    text = "${lang.flagEmoji} ${lang.badge}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1
-                                )
-                            },
-                            modifier = Modifier.testTag("auth_lang_${lang.code}")
-                        )
-                    }
                 }
             }
 
@@ -279,10 +258,10 @@ private fun AuthScreenContent(
                         .clip(emblemShape)
                         .background(
                             Brush.linearGradient(
-                                colors = if (isPipBoy) {
-                                    listOf(Color(0xFF07130A), Color(0xFF0D2411))
-                                } else {
-                                    listOf(
+                                colors = when {
+                                    isPipBoy -> listOf(Color(0xFF07130A), Color(0xFF0D2411))
+                                    isPokedex -> listOf(Color(0xFF1F0C14), Color(0xFF0D1D2E))
+                                    else -> listOf(
                                         MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                                         MaterialTheme.colorScheme.secondary.copy(alpha = 0.10f)
                                     )
@@ -293,6 +272,10 @@ private fun AuthScreenContent(
                             border = when {
                                 isGlass -> liquidGlassSpecularBorder(1f)
                                 isPipBoy -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                                isPokedex -> BorderStroke(
+                                    1.8.dp,
+                                    Brush.linearGradient(listOf(Color(0xFFFF3B4E), Color(0xFF00E5FF)))
+                                )
                                 else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                             },
                             shape = emblemShape
@@ -305,7 +288,7 @@ private fun AuthScreenContent(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(if (isPipBoy) RoundedCornerShape(6.dp) else RoundedCornerShape(22.dp))
+                            .clip(if (isPipBoy) RoundedCornerShape(6.dp) else if (isPokedex) RoundedCornerShape(13.dp) else RoundedCornerShape(22.dp))
                     )
                 }
 

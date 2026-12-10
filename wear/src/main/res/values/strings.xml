@@ -4,4 +4,14 @@
     <string name="tile_distance_desc">Muestra distancia entre ustedes, ciudades y última actualización GPS.</string>
     <string name="tile_quick_label">Conexión Rápida</string>
     <string name="tile_quick_desc">Envía un latido o abre respuestas rápidas y pregunta del día.</string>
+    <string name="watch_face_label">Amor Diario</string>
+    <string name="watch_face_description">Hora clara con pulso de corazón, Always-On de bajo consumo y estado de pareja sincronizado.</string>
+    <string name="complication_couple_label">Estado de Pareja</string>
+    <string name="style_theme_label">Estilo de carátula</string>
+    <string name="style_theme_desc">Sincroniza con el tema del teléfono o elige un color fijo</string>
+    <string name="style_theme_auto">Sincronizado</string>
+    <string name="style_theme_rose">Rosa Amor</string>
+    <string name="style_theme_pokedex">Pokédex</string>
+    <string name="style_theme_pipboy">Pip-Boy</string>
+    <string name="style_theme_glass">Cristal</string>
 </resources>

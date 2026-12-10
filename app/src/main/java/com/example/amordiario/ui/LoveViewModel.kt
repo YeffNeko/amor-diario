@@ -58,9 +58,12 @@ import com.example.amordiario.data.UserHandleDoc
 import com.example.amordiario.data.UserProfileDoc
 import com.example.amordiario.data.UsernameAvailabilityState
 import com.example.amordiario.data.UsernameHelper
+import com.example.amordiario.data.WeeklyGameLogic
 import com.example.amordiario.data.formatFirestoreErrorForUser
 import com.example.amordiario.notifications.LoveNotificationManager
 import com.example.amordiario.sleep.AutoSleepMonitor
+import com.example.amordiario.sleep.HealthConnectAvailability
+import com.example.amordiario.sleep.HealthConnectSleepReader
 import com.example.amordiario.util.AmorHaptics
 import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.GameSoundEffect
@@ -205,6 +208,16 @@ class LoveViewModel(
     private val _showTutorialModal = MutableStateFlow(false)
     val showTutorialModal: StateFlow<Boolean> = _showTutorialModal.asStateFlow()
 
+    // Health Connect sleep status
+    private val _healthConnectAvailability = MutableStateFlow(HealthConnectSleepReader.getAvailability(appContext))
+    val healthConnectAvailability: StateFlow<HealthConnectAvailability> = _healthConnectAvailability.asStateFlow()
+
+    private val _healthConnectGranted = MutableStateFlow(false)
+    val healthConnectGranted: StateFlow<Boolean> = _healthConnectGranted.asStateFlow()
+
+    private val _healthConnectSyncing = MutableStateFlow(false)
+    val healthConnectSyncing: StateFlow<Boolean> = _healthConnectSyncing.asStateFlow()
+
     val isAccountInitialized: StateFlow<Boolean> = _isAccountInitialized.asStateFlow()
 
     private var usernameCheckJob: Job? = null
@@ -318,6 +331,9 @@ class LoveViewModel(
 
     val autoSleepState: StateFlow<AutoSleepTrackerState> = preferences.autoSleepStateFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AutoSleepTrackerState())
+
+    fun localWeekly3dScoresFlow(weekKey: String): Flow<Pair<Int, Int>> =
+        preferences.game3dScoresFlow(weekKey)
 
     private val canObserveFirestore: Flow<Boolean> = combine(
         auth.authSessionFlow(),
@@ -689,7 +705,7 @@ class LoveViewModel(
                             "voice" -> "🎙️ Nota de voz (${latest.audioDurationSec ?: 0}s)"
                             "letter" -> "💌 Te envió una dedicatoria"
                             "quiz" -> "✨ Compartió un duelo de preguntas"
-                            "hug" -> "🫂 ¡Te envió un abrazo virtual!"
+                            "hug" -> "🫂 ¡Te envió un Abrazo Virtual!"
                             "call_invite", "voice_call" -> "📞 Actividad de llamada en Amor Diario"
                             "video_call" -> "📹 Actividad de videollamada en Amor Diario"
                             "noteit" -> "🎨 Te envió un dibujo/foto NoteIt"
@@ -2034,9 +2050,9 @@ class LoveViewModel(
                 memberUids = members,
                 senderName = senderName,
                 messageText = if (isFriends) {
-                    "¡Te envié un abrazo virtual y buena vibra! 🫂🤝"
+                    "¡Te envié un Abrazo Virtual y buena vibra! 🫂🤝"
                 } else {
-                    "¡Te envié un abrazo virtual enorme a través de la distancia! 🫂💞"
+                    "¡Te envié un Abrazo Virtual enorme a través de la distancia! 🫂💞"
                 },
                 stickerEmoji = "🫂",
                 msgType = "hug"
@@ -2044,9 +2060,9 @@ class LoveViewModel(
             emitSound(GameSoundEffect.HEARTBEAT)
             triggerHearts()
             _statusBanner.value = if (isFriends) {
-                "🫂 Abrazo enviado a tu amistad"
+                "🫂 Abrazo Virtual enviado a tu amistad"
             } else {
-                "🫂 Abrazo virtual enviado a tu pareja"
+                "🫂 Abrazo Virtual enviado a tu pareja"
             }
         }
     }
@@ -2094,7 +2110,9 @@ class LoveViewModel(
                         else -> GameSoundEffect.MSG_SENT
                     }
                 )
-                triggerHearts()
+                if (msgType != "text") {
+                    triggerHearts()
+                }
             } else {
                 val err = result.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
@@ -3243,8 +3261,110 @@ class LoveViewModel(
     fun syncPendingAutoSleepIfPossible() {
         if (auth.currentUser?.uid != currentUserId || _isSigningOut.value) return
         viewModelScope.launch(Dispatchers.IO) {
+            refreshHealthConnectStatusInternal()
             runCatching {
+                AutoSleepMonitor.syncHealthConnectSleep(appContext)
                 repository.syncPendingAutoSleep(preferences)
+            }
+        }
+    }
+
+    fun refreshHealthConnectStatus() {
+        viewModelScope.launch(Dispatchers.IO) {
+            refreshHealthConnectStatusInternal()
+        }
+    }
+
+    private suspend fun refreshHealthConnectStatusInternal() {
+        val avail = HealthConnectSleepReader.getAvailability(appContext)
+        _healthConnectAvailability.value = avail
+        _healthConnectGranted.value = if (avail == HealthConnectAvailability.AVAILABLE) {
+            HealthConnectSleepReader.hasSleepPermission(appContext)
+        } else {
+            false
+        }
+    }
+
+    fun syncSleepFromHealthConnect() {
+        if (_healthConnectSyncing.value) return
+        emitSound(AppSoundEffect.TAP)
+        viewModelScope.launch(Dispatchers.IO) {
+            _healthConnectSyncing.value = true
+            try {
+                refreshHealthConnectStatusInternal()
+                val hcSession = HealthConnectSleepReader.readLatestSleepSession(appContext)
+                if (hcSession != null) {
+                    val synced = AutoSleepMonitor.syncHealthConnectSleep(appContext)
+                    if (synced) {
+                        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+                            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+                        if (!coupleId.isNullOrBlank()) {
+                            val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+                            val myName = userProfile.value?.boyfriendName ?: "Tú"
+                            val hcNote = if (hcSession.fromWatch) {
+                                SleepHelper.AUTO_NOTE_HEALTH_CONNECT_WATCH
+                            } else {
+                                SleepHelper.AUTO_NOTE_HEALTH_CONNECT
+                            }
+                            repository.saveSleepRecord(
+                                coupleId = coupleId,
+                                memberUids = members,
+                                authorName = myName,
+                                dayKey = hcSession.dayKey,
+                                bedTimeMinutes = hcSession.bedTimeMinutes,
+                                wakeTimeMinutes = hcSession.wakeTimeMinutes,
+                                note = hcNote,
+                                skipIfManualExists = true
+                            )
+                        }
+                        emitSound(AppSoundEffect.SLEEP_LOG)
+                        val dur = SleepHelper.formatDuration(hcSession.durationMinutes)
+                        _statusBanner.value = if (hcSession.fromWatch) {
+                            "⌚ Health Connect sincronizado: $dur"
+                        } else {
+                            "🌙 Health Connect sincronizado: $dur"
+                        }
+                    } else {
+                        _statusBanner.value = "Tu descanso de hoy ya está actualizado."
+                    }
+                } else {
+                    repository.syncPendingAutoSleep(preferences)
+                    emitSound(AppSoundEffect.ALERT)
+                    _statusBanner.value = if (_healthConnectGranted.value) {
+                        "Sin sesión nueva en Health Connect; respaldo por sensores/manual activo."
+                    } else {
+                        "Conecta Health Connect o usa el respaldo automático/manual."
+                    }
+                }
+            } finally {
+                _healthConnectSyncing.value = false
+            }
+        }
+    }
+
+    fun recordWeekly3DGameScore(forMe: Boolean, pointsEarned: Int, currentDisplayedScore: Int) {
+        if (pointsEarned <= 0) return
+        val weekKey = WeeklyGameLogic.currentWeekKey()
+        viewModelScope.launch(Dispatchers.IO) {
+            val (nextMine, _) = preferences.addGame3dScore(
+                weekKey = weekKey,
+                forMe = forMe,
+                delta = pointsEarned,
+                floorMinScore = currentDisplayedScore
+            )
+            if (forMe && auth.currentUser?.uid == currentUserId && !_isSigningOut.value) {
+                val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+                    ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+                    ?: return@launch
+                val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+                val myName = userProfile.value?.boyfriendName ?: "Tú"
+                repository.saveWeekly3DGameScore(
+                    coupleId = coupleId,
+                    memberUids = members,
+                    weekKey = weekKey,
+                    authorName = myName,
+                    newTotalScore = nextMine
+                )
             }
         }
     }

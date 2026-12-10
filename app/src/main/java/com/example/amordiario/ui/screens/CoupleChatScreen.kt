@@ -47,7 +47,6 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -94,8 +93,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -104,6 +105,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.example.amordiario.R
 import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleContentRepository
@@ -114,6 +116,7 @@ import com.example.amordiario.ui.components.amorCardColors
 import com.example.amordiario.ui.components.amorSubcardShape
 import com.example.amordiario.ui.components.isLiquidGlassTheme
 import com.example.amordiario.ui.components.isPipBoyTerminalTheme
+import com.example.amordiario.ui.components.isPokedexTheme
 import com.example.amordiario.ui.components.liquidGlassChrome
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
 import com.example.amordiario.ui.components.rememberPlaySound
@@ -171,12 +174,12 @@ fun CoupleChatScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val activeLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
     val playSound = rememberPlaySound()
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var messageInput by remember { mutableStateOf("") }
     var showLetterPicker by remember { mutableStateOf(false) }
-    var showStickersDrawer by remember { mutableStateOf(false) }
     var showHeaderMenu by remember { mutableStateOf(false) }
     var replyingToMessage by remember { mutableStateOf<CoupleChatMessageDoc?>(null) }
     var isSendCooldown by remember { mutableStateOf(false) }
@@ -278,16 +281,15 @@ fun CoupleChatScreen(
             voiceError = null
             isRecording = voiceRecorder.startRecording()
             if (!isRecording) {
-                voiceError = "No se pudo iniciar la grabación de audio."
+                voiceError = context.getString(R.string.chat_voice_start_error)
             }
         } else {
-            voiceError = "Permiso de micrófono necesario para enviar notas de voz."
+            voiceError = context.getString(R.string.chat_voice_perm_needed)
         }
     }
 
-    val stickers = listOf("❤️", "😘", "🫂", "🌹", "🥺", "✨", "🐥", "💍", "🔥", "🥰")
-    val partnerName = profile?.girlfriendNickname?.ifBlank { profile.girlfriendName } ?: "Mi Amor"
-    val myName = profile?.boyfriendName ?: "Tú"
+    val partnerName = profile?.girlfriendNickname?.ifBlank { profile.girlfriendName } ?: stringResource(R.string.common_my_love)
+    val myName = profile?.boyfriendName ?: stringResource(R.string.common_you)
     var showBubbleAvatars by remember { mutableStateOf(true) }
     var activeReactionPickerMsgId by remember { mutableStateOf<String?>(null) }
     val partnerAvatarBitmap = remember(partnerStatus?.avatarBase64) {
@@ -295,19 +297,23 @@ fun CoupleChatScreen(
     }
     val isGlass = isLiquidGlassTheme()
     val isPipBoy = isPipBoyTerminalTheme()
+    val isPokedex = isPokedexTheme()
 
     val isPartnerTyping = (partnerStatus?.typingUntilMillis ?: 0L) > nowMs
     val isPartnerOnline = partnerStatus?.onlineNow == true &&
         (nowMs - (partnerStatus.lastActiveAtMillis ?: 0L)) < 150_000L
 
     val presenceText = when {
-        isPartnerTyping -> "Escribiendo... ✍️"
-        isPartnerOnline -> "En línea · ${partnerStatus?.moodEmoji ?: "💞"} ${partnerStatus?.moodLabel ?: ""}".trim()
+        isPartnerTyping -> stringResource(R.string.chat_presence_typing)
+        isPartnerOnline -> stringResource(
+            R.string.chat_presence_online_fmt,
+            "${partnerStatus?.moodEmoji ?: "💞"} ${partnerStatus?.moodLabel ?: ""}".trim()
+        )
         (partnerStatus?.lastActiveAtMillis ?: 0L) > 0L ->
-            "Últ. vez ${formatLastSeen(partnerStatus!!.lastActiveAtMillis!!)}"
+            stringResource(R.string.chat_presence_last_seen_fmt, formatLastSeen(context, activeLocale, partnerStatus!!.lastActiveAtMillis!!))
         partnerStatus != null -> "${partnerStatus.moodEmoji} ${partnerStatus.moodLabel}"
-        bondMode == BondMode.FRIENDS -> "Sala privada Amor Diario 🤝"
-        else -> "Sala privada de pareja 💬"
+        bondMode == BondMode.FRIENDS -> stringResource(R.string.chat_room_friends)
+        else -> stringResource(R.string.chat_room_couple)
     }
 
     val presenceColor = when {
@@ -333,7 +339,7 @@ fun CoupleChatScreen(
             else -> AmorHaptics.performSoftTap(context)
         }
         val reply = replyingToMessage
-        val replyPreview = reply?.let { buildReplyPreview(it) }
+        val replyPreview = reply?.let { buildReplyPreview(context, it) }
         onSendMessage(
             text,
             stickerEmoji,
@@ -347,7 +353,6 @@ fun CoupleChatScreen(
             replyPreview
         )
         replyingToMessage = null
-        showStickersDrawer = false
         coroutineScope.launch {
             delay(450L)
             isSendCooldown = false
@@ -363,8 +368,16 @@ fun CoupleChatScreen(
             // Compact Top Chat Header with real-time presence, call icon & overflow menu
             Surface(
                 tonalElevation = if (isGlass) 0.dp else 2.dp,
-                color = if (isGlass) Color.White.copy(alpha = 0.54f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                border = if (isGlass) liquidGlassSpecularBorder(0.85f) else null,
+                color = when {
+                    isGlass -> Color.White.copy(alpha = 0.54f)
+                    isPokedex -> Color(0xFF101723).copy(alpha = 0.96f)
+                    else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                },
+                border = when {
+                    isGlass -> liquidGlassSpecularBorder(0.85f)
+                    isPokedex -> amorCardBorder()
+                    else -> null
+                },
                 shape = if (isGlass) RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp) else RoundedCornerShape(0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -435,7 +448,7 @@ fun CoupleChatScreen(
                                 .size(40.dp)
                                 .testTag("chat_call_button")
                         ) {
-                            Icon(Icons.Default.Call, contentDescription = "Llamada o videollamada")
+                            Icon(Icons.Default.Call, contentDescription = stringResource(R.string.chat_call_desc))
                         }
 
                         Box {
@@ -448,14 +461,14 @@ fun CoupleChatScreen(
                                     .size(40.dp)
                                     .testTag("chat_more_menu_button")
                             ) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "Más opciones de chat")
+                                Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.chat_more_options_desc))
                             }
                             DropdownMenu(
                                 expanded = showHeaderMenu,
                                 onDismissRequest = { showHeaderMenu = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Videollamada de pareja") },
+                                    text = { Text(stringResource(R.string.chat_menu_video_call)) },
                                     leadingIcon = { Icon(Icons.Default.Videocam, contentDescription = null) },
                                     onClick = {
                                         playSound(AppSoundEffect.CARD_OPEN)
@@ -464,7 +477,7 @@ fun CoupleChatScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Enviar Carta romántica") },
+                                    text = { Text(stringResource(R.string.chat_menu_send_letter)) },
                                     leadingIcon = { Icon(Icons.Default.MailOutline, contentDescription = null) },
                                     onClick = {
                                         playSound(AppSoundEffect.CARD_OPEN)
@@ -473,7 +486,7 @@ fun CoupleChatScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Preguntar a Varka") },
+                                    text = { Text(stringResource(R.string.chat_menu_ask_varka)) },
                                     leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
                                     onClick = {
                                         playSound(AppSoundEffect.AI_START)
@@ -483,7 +496,7 @@ fun CoupleChatScreen(
                                 )
                                 DropdownMenuItem(
                                     text = {
-                                        Text(if (showBubbleAvatars) "Ocultar avatares" else "Mostrar avatares")
+                                        Text(stringResource(if (showBubbleAvatars) R.string.chat_menu_hide_avatars else R.string.chat_menu_show_avatars))
                                     },
                                     leadingIcon = { Icon(Icons.Default.AccountCircle, contentDescription = null) },
                                     onClick = {
@@ -504,7 +517,7 @@ fun CoupleChatScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "📡 Sin conexión · Se enviará al volver",
+                        text = stringResource(R.string.chat_offline_banner),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -554,13 +567,13 @@ fun CoupleChatScreen(
                             ) {
                                 Text("💌", fontSize = if (isLandscape) 26.sp else 36.sp)
                                 Text(
-                                    text = "Su chat privado está listo",
+                                    text = stringResource(R.string.chat_empty_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontFamily = AmorDisplayLetterFont,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Envía mensajes, notas de voz, cartas, dibujos NoteIt o responde tocando cualquier burbuja.",
+                                    text = stringResource(R.string.chat_empty_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -590,7 +603,7 @@ fun CoupleChatScreen(
                                 border = amorCardBorder()
                             ) {
                                 Text(
-                                    text = formatChatDateHeader(currentDate),
+                                    text = formatChatDateHeader(context, activeLocale, currentDate),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = AmorMetaSnasmFont,
                                     fontWeight = FontWeight.SemiBold,
@@ -643,7 +656,7 @@ fun CoupleChatScreen(
                             onToggleHeart(msg)
                         },
                         onReturnHug = {
-                            sendWithReply("🫂 ¡Te devuelvo ese abrazo gigante con todo mi amor!", "🫂", "hug")
+                            sendWithReply(context.getString(R.string.chat_return_hug_msg), "🫂", "hug")
                         },
                         onPlayVoice = {
                             playSound(AppSoundEffect.TAP)
@@ -666,12 +679,12 @@ fun CoupleChatScreen(
                                 .removePrefix("[CARTA_ROMANTICA]:")
                                 .removePrefix("[DUELO_PREGUNTAS]:")
                                 .trim()
-                            onSaveLetterToJar("Carta de ${msg.senderName}", cleaned)
+                            onSaveLetterToJar(context.getString(R.string.chat_letter_from_fmt, msg.senderName), cleaned)
                         },
                         onSaveNoteItToGallery = {
                             playSound(AppSoundEffect.SUCCESS)
                             msg.imageBase64?.let { b64 ->
-                                onSaveNoteItToGallery("NoteIt de ${msg.senderName}", b64)
+                                onSaveNoteItToGallery(context.getString(R.string.chat_noteit_from_fmt, msg.senderName), b64)
                             }
                         },
                         onPinWidget = {
@@ -727,7 +740,7 @@ fun CoupleChatScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.KeyboardArrowDown,
-                                contentDescription = "Ir al final del chat",
+                                contentDescription = stringResource(R.string.chat_scroll_bottom_desc),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -747,44 +760,13 @@ fun CoupleChatScreen(
                                 }
                             } else {
                                 Text(
-                                    text = "Ir al final",
+                                    text = stringResource(R.string.chat_scroll_bottom_label),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = AmorMetaSnasmFont,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
-                        }
-                    }
-                }
-            }
-
-            // Collapsible Quick Stickers Drawer (hidden by default so chat stays spacious)
-            AnimatedVisibility(visible = showStickersDrawer) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    stickers.forEach { emoji ->
-                        Surface(
-                            onClick = { sendWithReply(emoji, emoji, "sticker") },
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (isGlass) {
-                                Color.White.copy(alpha = 0.65f)
-                            } else {
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
-                            },
-                            border = if (isGlass) liquidGlassSpecularBorder(0.75f) else null,
-                            modifier = Modifier.testTag("sticker_$emoji")
-                        ) {
-                            Text(
-                                text = emoji,
-                                fontSize = 20.sp,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
                         }
                     }
                 }
@@ -817,14 +799,14 @@ fun CoupleChatScreen(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Respondiendo a ${target.senderName}",
+                                    text = stringResource(R.string.chat_replying_to_fmt, target.senderName),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = buildReplyPreview(target),
+                                    text = buildReplyPreview(context, target),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -838,7 +820,7 @@ fun CoupleChatScreen(
                                 },
                                 modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = "Cancelar respuesta", modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.chat_cancel_reply_desc), modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -865,23 +847,6 @@ fun CoupleChatScreen(
                     IconButton(
                         onClick = {
                             playSound(AppSoundEffect.CARD_OPEN)
-                            showStickersDrawer = !showStickersDrawer
-                        },
-                        enabled = !isRecording,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .testTag("chat_stickers_toggle_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.EmojiEmotions,
-                            contentDescription = "Stickers rápidos",
-                            tint = if (showStickersDrawer) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    IconButton(
-                        onClick = {
-                            playSound(AppSoundEffect.CARD_OPEN)
                             onOpenNoteItStudio()
                         },
                         enabled = !isRecording,
@@ -891,7 +856,7 @@ fun CoupleChatScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Brush,
-                            contentDescription = "Enviar dibujo o foto NoteIt",
+                            contentDescription = stringResource(R.string.chat_noteit_desc),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -903,7 +868,7 @@ fun CoupleChatScreen(
                             onTypingChanged(next.isNotBlank())
                         },
                         placeholder = {
-                            Text(if (isRecording) "🎙️ Grabando nota..." else "Mensaje de amor...")
+                            Text(stringResource(if (isRecording) R.string.chat_recording_placeholder else R.string.chat_input_placeholder))
                         },
                         enabled = !isRecording,
                         maxLines = if (isLandscape) 2 else 3,
@@ -931,14 +896,14 @@ fun CoupleChatScreen(
                                     isRecording = false
                                     if (recorded != null) {
                                         sendWithReply(
-                                            text = "🎙️ Nota de voz (${recorded.second}s)",
+                                            text = context.getString(R.string.chat_voice_sent_fmt, recorded.second),
                                             stickerEmoji = null,
                                             msgType = "voice",
                                             audioBase64 = recorded.first,
                                             audioDurationSec = recorded.second
                                         )
                                     } else {
-                                        voiceError = "La nota de voz fue demasiado larga o vacía."
+                                        voiceError = context.getString(R.string.chat_voice_too_long_empty)
                                     }
                                 }
                                 hasDraft -> {
@@ -961,7 +926,7 @@ fun CoupleChatScreen(
                                             playSound(AppSoundEffect.WHISPER)
                                         } else {
                                             playSound(AppSoundEffect.ERROR)
-                                            voiceError = "No se pudo abrir el micrófono en este dispositivo."
+                                            voiceError = context.getString(R.string.chat_mic_open_error)
                                         }
                                     } else {
                                         playSound(AppSoundEffect.TAP)
@@ -994,11 +959,13 @@ fun CoupleChatScreen(
                                 hasDraft -> Icons.AutoMirrored.Filled.Send
                                 else -> Icons.Default.Mic
                             },
-                            contentDescription = when {
-                                isRecording -> "Detener y enviar nota de voz"
-                                hasDraft -> "Enviar mensaje"
-                                else -> "Grabar nota de voz"
-                            }
+                            contentDescription = stringResource(
+                                when {
+                                    isRecording -> R.string.chat_stop_voice_desc
+                                    hasDraft -> R.string.chat_send_msg_desc
+                                    else -> R.string.chat_record_voice_desc
+                                }
+                            )
                         )
                     }
                 }
@@ -1014,7 +981,7 @@ fun CoupleChatScreen(
             },
             title = {
                 Text(
-                    "Enviar Carta al Chat 💌",
+                    stringResource(R.string.chat_letter_picker_title),
                     fontFamily = AmorDisplayLetterFont,
                     fontWeight = FontWeight.Bold
                 )
@@ -1065,35 +1032,35 @@ fun CoupleChatScreen(
                     playSound(AppSoundEffect.TAP)
                     showLetterPicker = false
                 }) {
-                    Text("Cerrar", fontFamily = AmorMetaSnasmFont)
+                    Text(stringResource(R.string.varka_dialog_close), fontFamily = AmorMetaSnasmFont)
                 }
             }
         )
     }
 }
 
-private fun buildReplyPreview(msg: CoupleChatMessageDoc): String {
+private fun buildReplyPreview(context: android.content.Context, msg: CoupleChatMessageDoc): String {
     return when {
-        msg.msgType == "voice" -> "🎙️ Nota de voz (${msg.audioDurationSec ?: 1}s)"
+        msg.msgType == "voice" -> context.getString(R.string.chat_voice_sent_fmt, msg.audioDurationSec ?: 1)
         !msg.imageBase64.isNullOrBlank() -> "🎨 NoteIt: ${msg.messageText.take(50)}"
-        msg.msgType == "sticker" && !msg.stickerEmoji.isNullOrBlank() -> "${msg.stickerEmoji} Sticker"
+        msg.msgType == "sticker" && !msg.stickerEmoji.isNullOrBlank() -> "${msg.stickerEmoji} ${context.getString(R.string.chat_sticker_label)}"
         else -> msg.messageText
             .removePrefix("[CARTA_ROMANTICA]:")
             .removePrefix("[DUELO_PREGUNTAS]:")
             .trim()
             .take(80)
-            .ifBlank { "Mensaje" }
+            .ifBlank { context.getString(R.string.chat_message_fallback) }
     }
 }
 
-private fun formatLastSeen(lastActiveAtMillis: Long): String {
+private fun formatLastSeen(context: android.content.Context, locale: Locale, lastActiveAtMillis: Long): String {
     val diffMs = (System.currentTimeMillis() - lastActiveAtMillis).coerceAtLeast(0L)
     val mins = diffMs / 60_000L
     return when {
-        mins < 1L -> "hace un momento"
-        mins < 60L -> "hace $mins min"
-        mins < 24L * 60L -> SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(lastActiveAtMillis))
-        else -> SimpleDateFormat("dd MMM", Locale("es", "ES")).format(Date(lastActiveAtMillis))
+        mins < 1L -> context.getString(R.string.chat_just_now)
+        mins < 60L -> context.getString(R.string.chat_mins_ago_fmt, mins)
+        mins < 24L * 60L -> SimpleDateFormat("HH:mm", locale).format(Date(lastActiveAtMillis))
+        else -> SimpleDateFormat("dd MMM", locale).format(Date(lastActiveAtMillis))
     }
 }
 
@@ -1106,16 +1073,16 @@ private fun isSameCalendarDay(a: Date?, b: Date?): Boolean {
         ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
 }
 
-private fun formatChatDateHeader(date: Date?): String {
-    if (date == null) return "Hoy"
+private fun formatChatDateHeader(context: android.content.Context, locale: Locale, date: Date?): String {
+    if (date == null) return context.getString(R.string.common_today)
     val now = Date()
-    if (isSameCalendarDay(date, now)) return "Hoy"
+    if (isSameCalendarDay(date, now)) return context.getString(R.string.common_today)
     val yesterday = Calendar.getInstance().apply {
         time = now
         add(Calendar.DAY_OF_YEAR, -1)
     }.time
-    if (isSameCalendarDay(date, yesterday)) return "Ayer"
-    return SimpleDateFormat("dd MMM yyyy", Locale("es", "ES")).format(date)
+    if (isSameCalendarDay(date, yesterday)) return context.getString(R.string.common_yesterday)
+    return SimpleDateFormat("dd MMM yyyy", locale).format(date)
 }
 
 @Composable
@@ -1192,8 +1159,9 @@ private fun ChatMessageBubble(
     onJoinVideoCall: () -> Unit,
     onJoinVoiceCall: () -> Unit
 ) {
-    val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val timeText = msg.createdAt?.toDate()?.let { timeFormatter.format(it) } ?: "Ahora"
+    val activeLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val timeFormatter = remember(activeLocale) { SimpleDateFormat("HH:mm", activeLocale) }
+    val timeText = msg.createdAt?.toDate()?.let { timeFormatter.format(it) } ?: stringResource(R.string.chat_now)
     val isSpecialLetter = msg.msgType == "letter" || msg.messageText.startsWith("[CARTA_ROMANTICA]:")
     val isQuizDuel = msg.msgType == "quiz" || msg.messageText.startsWith("[DUELO_PREGUNTAS]:")
     val isVoice = msg.msgType == "voice" && !msg.audioBase64.isNullOrBlank()
@@ -1252,13 +1220,13 @@ private fun ChatMessageBubble(
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Filled.Reply,
-                                contentDescription = "Responder",
+                                contentDescription = stringResource(R.string.chat_reply_action),
                                 modifier = Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "Resp.",
+                                text = stringResource(R.string.chat_reply_short),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -1352,7 +1320,7 @@ private fun ChatMessageBubble(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = msg.replyToSenderName ?: "Mensaje",
+                                        text = msg.replyToSenderName ?: stringResource(R.string.chat_message_fallback),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary,
@@ -1381,13 +1349,13 @@ private fun ChatMessageBubble(
                                 Text("🫂", fontSize = 30.sp)
                                 Column {
                                     Text(
-                                        text = "Abrazo Virtual",
+                                        text = stringResource(R.string.home_action_virtual_hug),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
-                                        text = msg.messageText.ifBlank { "Te envío un abrazo enorme 💞" },
+                                        text = msg.messageText.ifBlank { stringResource(R.string.chat_hug_default_body) },
                                         style = MaterialTheme.typography.bodyMedium
                                     )
                                 }
@@ -1401,7 +1369,7 @@ private fun ChatMessageBubble(
                                         .heightIn(min = 48.dp)
                                 ) {
                                     Text(
-                                        "Devolver abrazo 🫂",
+                                        stringResource(R.string.chat_return_hug_btn),
                                         fontFamily = AmorMetaSnasmFont,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -1413,7 +1381,7 @@ private fun ChatMessageBubble(
                             ImageAndDrawingCodec.decodeBase64ToBitmap(msg.imageBase64)
                         }
                         Text(
-                            text = "🎨 NoteIt para ti",
+                            text = stringResource(R.string.chat_noteit_title),
                             style = MaterialTheme.typography.labelMedium,
                             fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.ExtraBold,
@@ -1448,7 +1416,7 @@ private fun ChatMessageBubble(
                             ) {
                                 Icon(Icons.Default.Widgets, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Al Widget", style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont)
+                                Text(stringResource(R.string.chat_to_widget_btn), style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont)
                             }
                             OutlinedButton(
                                 onClick = onSaveNoteItToGallery,
@@ -1457,12 +1425,12 @@ private fun ChatMessageBubble(
                             ) {
                                 Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Guardar", style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont)
+                                Text(stringResource(R.string.common_save), style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont)
                             }
                         }
                     } else if (isVideoCall) {
                         Text(
-                            text = "📹 Videollamada en Amor Diario",
+                            text = stringResource(R.string.chat_video_call_title),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.tertiary
@@ -1480,11 +1448,11 @@ private fun ChatMessageBubble(
                         ) {
                             Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Iniciar Videollamada 📹")
+                            Text(stringResource(R.string.chat_start_video_call_btn))
                         }
                     } else if (isVoiceCall) {
                         Text(
-                            text = "📞 Llamada de Voz en Amor Diario",
+                            text = stringResource(R.string.chat_voice_call_title),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.tertiary
@@ -1502,7 +1470,7 @@ private fun ChatMessageBubble(
                         ) {
                             Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Iniciar Llamada 📞")
+                            Text(stringResource(R.string.chat_start_voice_call_btn))
                         }
                     } else if (isVoice) {
                         Row(
@@ -1515,17 +1483,17 @@ private fun ChatMessageBubble(
                             ) {
                                 Icon(
                                     imageVector = if (isPlayingVoice) Icons.Default.Stop else Icons.Default.PlayArrow,
-                                    contentDescription = if (isPlayingVoice) "Detener nota de voz" else "Reproducir nota de voz"
+                                    contentDescription = stringResource(if (isPlayingVoice) R.string.chat_voice_stop_desc else R.string.chat_voice_play_desc)
                                 )
                             }
                             Column {
                                 Text(
-                                    text = if (isPlayingVoice) "Reproduciendo audio..." else "Nota de voz 🎙️",
+                                    text = stringResource(if (isPlayingVoice) R.string.chat_voice_playing else R.string.chat_voice_note_title),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Duración: ${msg.audioDurationSec ?: 1}s",
+                                    text = stringResource(R.string.chat_voice_duration_fmt, msg.audioDurationSec ?: 1),
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -1538,7 +1506,7 @@ private fun ChatMessageBubble(
                         when {
                             isSpecialLetter -> {
                                 Text(
-                                    text = "💌 Carta Especial",
+                                    text = stringResource(R.string.chat_badge_special_letter),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.tertiary
@@ -1546,7 +1514,7 @@ private fun ChatMessageBubble(
                             }
                             isQuizDuel -> {
                                 Text(
-                                    text = if (bondMode == BondMode.FRIENDS) "✨ Duelo de Preguntas" else "✨ Duelo de Pareja",
+                                    text = stringResource(if (bondMode == BondMode.FRIENDS) R.string.chat_badge_quiz_friends else R.string.chat_badge_quiz_couple),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.tertiary
@@ -1554,7 +1522,7 @@ private fun ChatMessageBubble(
                             }
                             msg.msgType == "karaoke" -> {
                                 Text(
-                                    text = if (bondMode == BondMode.FRIENDS) "🎤 Karaoke Compartido" else "🎤 Karaoke de Pareja",
+                                    text = stringResource(if (bondMode == BondMode.FRIENDS) R.string.chat_badge_karaoke_friends else R.string.chat_badge_karaoke_couple),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.primary
@@ -1562,7 +1530,7 @@ private fun ChatMessageBubble(
                             }
                             msg.msgType == "plan" -> {
                                 Text(
-                                    text = "🗓️ Plan de Cita",
+                                    text = stringResource(R.string.chat_badge_date_plan),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.primary
@@ -1595,13 +1563,13 @@ private fun ChatMessageBubble(
                                 val msgCreated = msg.createdAt != null
                                 Icon(
                                     imageVector = if (isSeenByPartner || msgCreated) Icons.Default.DoneAll else Icons.Default.Done,
-                                    contentDescription = if (isSeenByPartner) "Visto por tu pareja" else "Enviado",
+                                    contentDescription = stringResource(if (isSeenByPartner) R.string.chat_seen_desc else R.string.chat_sent_desc),
                                     tint = if (isSeenByPartner) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 if (isSeenByPartner) {
                                     Text(
-                                        text = "Visto",
+                                        text = stringResource(R.string.chat_seen_label),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontFamily = AmorMetaSnasmFont,
                                         fontWeight = FontWeight.Bold,
@@ -1630,7 +1598,7 @@ private fun ChatMessageBubble(
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.Reply,
-                                    contentDescription = "Responder mensaje",
+                                    contentDescription = stringResource(R.string.chat_reply_msg_desc),
                                     modifier = Modifier.size(16.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1642,7 +1610,7 @@ private fun ChatMessageBubble(
                                 ) {
                                     Icon(
                                         Icons.Default.BookmarkAdd,
-                                        contentDescription = "Guardar en el Frasco",
+                                        contentDescription = stringResource(R.string.chat_save_jar_desc),
                                         modifier = Modifier.size(18.dp),
                                         tint = MaterialTheme.colorScheme.tertiary
                                     )
@@ -1654,7 +1622,7 @@ private fun ChatMessageBubble(
                             ) {
                                 Icon(
                                     imageVector = if (activeReaction != null) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                    contentDescription = "Reaccionar con corazón",
+                                    contentDescription = stringResource(R.string.chat_heart_react_desc),
                                     tint = if (activeReaction != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )

@@ -51,8 +51,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import com.example.amordiario.R
+import com.example.amordiario.sleep.HealthConnectAvailability
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
 import com.example.amordiario.ui.components.amorCardShape
@@ -61,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import com.example.amordiario.ui.components.amorSubcardShape
 import com.example.amordiario.ui.components.isLiquidGlassTheme
 import com.example.amordiario.ui.components.isPipBoyTerminalTheme
+import com.example.amordiario.ui.components.isPokedexTheme
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -154,9 +159,15 @@ fun OurLoveHubScreen(
     autoSleepState: AutoSleepTrackerState = AutoSleepTrackerState(),
     onToggleAutoSleep: (Boolean) -> Unit = {},
     onUpdateSleepWindow: (startMinutes: Int, endMinutes: Int) -> Unit = { _, _ -> },
+    healthConnectAvailability: HealthConnectAvailability = HealthConnectAvailability.UNAVAILABLE,
+    healthConnectGranted: Boolean = false,
+    healthConnectSyncing: Boolean = false,
+    onRefreshHealthConnectStatus: () -> Unit = {},
+    onSyncHealthConnect: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val activeLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
     val playSound = rememberPlaySound()
     var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 10)) }
     val tabsScrollState = rememberScrollState()
@@ -175,9 +186,10 @@ fun OurLoveHubScreen(
     var selectedCategory by remember { mutableStateOf<LoveCategory?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
 
-    val myName = profile?.boyfriendName ?: "Tú"
-    val partnerName = profile?.girlfriendNickname?.ifBlank { profile.girlfriendName } ?: "Mi Amor"
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale("es", "ES")) }
+    val myName = profile?.boyfriendName ?: stringResource(R.string.common_you)
+    val partnerName = profile?.girlfriendNickname?.ifBlank { profile.girlfriendName }
+        ?: stringResource(R.string.common_my_love)
+    val dateFormat = remember(activeLocale) { SimpleDateFormat("dd MMM yyyy", activeLocale) }
 
     val daysTogether = remember(profile?.anniversaryMillis) {
         val start = profile?.anniversaryMillis ?: System.currentTimeMillis()
@@ -207,11 +219,13 @@ fun OurLoveHubScreen(
             ) {
                 val isGlass = isLiquidGlassTheme()
                 val isPipBoy = isPipBoyTerminalTheme()
+                val isPokedex = isPokedexTheme()
                 Text(
                     text = when {
                         isPipBoy -> if (bondMode == BondMode.FRIENDS) "HUB // AMISTAD" else "HUB // VINCULO"
-                        bondMode == BondMode.FRIENDS -> "Espacio Compartido 🤝"
-                        else -> "Nuestro Rincón 💕"
+                        isPokedex -> if (bondMode == BondMode.FRIENDS) "DEX // AMISTAD" else "DEX // VÍNCULO"
+                        bondMode == BondMode.FRIENDS -> stringResource(R.string.hub_title_friends)
+                        else -> stringResource(R.string.hub_title_couple)
                     },
                     style = MaterialTheme.typography.headlineMedium,
                     fontFamily = AmorDisplayLetterFont,
@@ -220,17 +234,17 @@ fun OurLoveHubScreen(
                 )
 
                 val tabs = listOf(
-                    if (bondMode == BondMode.FRIENDS) "Notas 💌" else "Cartas 💌",
-                    "Mascota 🐾",
-                    "Recetas 🍳",
-                    if (bondMode == BondMode.FRIENDS) "Metas 🌟" else "Deseos 🌟",
-                    "Dibujos 🎨",
-                    if (bondMode == BondMode.FRIENDS) "Planes 🗓️" else "Citas 🕯️",
-                    "Susurros 🎙️",
-                    "Cápsulas 💊",
-                    "Frasco 🍯",
-                    "Logros 🏆",
-                    "Sueño 🌙"
+                    stringResource(if (bondMode == BondMode.FRIENDS) R.string.hub_tab_notes else R.string.hub_tab_letters),
+                    stringResource(R.string.hub_tab_pet),
+                    stringResource(R.string.hub_tab_recipes),
+                    stringResource(if (bondMode == BondMode.FRIENDS) R.string.hub_tab_goals else R.string.hub_tab_wishes),
+                    stringResource(R.string.hub_tab_drawings),
+                    stringResource(if (bondMode == BondMode.FRIENDS) R.string.hub_tab_plans else R.string.hub_tab_dates),
+                    stringResource(R.string.hub_tab_whispers),
+                    stringResource(R.string.hub_tab_capsules),
+                    stringResource(R.string.hub_tab_jar),
+                    stringResource(R.string.hub_tab_milestones),
+                    stringResource(R.string.hub_tab_sleep)
                 )
                 Row(
                     modifier = Modifier
@@ -274,7 +288,7 @@ fun OurLoveHubScreen(
                                         playSound(AppSoundEffect.CHIP_SELECT)
                                         selectedCategory = null
                                     },
-                                    label = { Text("Todas", fontFamily = AmorMetaSnasmFont) }
+                                    label = { Text(stringResource(R.string.hub_filter_all), fontFamily = AmorMetaSnasmFont) }
                                 )
                                 LoveCategory.entries.take(3).forEach { cat ->
                                     FilterChip(
@@ -324,14 +338,16 @@ fun OurLoveHubScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        val letterCopiedText = stringResource(R.string.hub_letter_copied)
+                                        val shareChooserText = stringResource(R.string.hub_letter_share_chooser)
                                         Row {
                                             IconButton(onClick = {
                                                 playSound(AppSoundEffect.COPY_LINK)
                                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                                cm.setPrimaryClip(ClipData.newPlainText("Carta", formattedBody))
-                                                Toast.makeText(context, "Carta copiada", Toast.LENGTH_SHORT).show()
+                                                cm.setPrimaryClip(ClipData.newPlainText(letter.title, formattedBody))
+                                                Toast.makeText(context, letterCopiedText, Toast.LENGTH_SHORT).show()
                                             }) {
-                                                Icon(Icons.Default.ContentCopy, contentDescription = "Copiar carta")
+                                                Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.hub_letter_copy_desc))
                                             }
                                             IconButton(onClick = {
                                                 playSound(AppSoundEffect.OPEN_LINK)
@@ -339,15 +355,15 @@ fun OurLoveHubScreen(
                                                     type = "text/plain"
                                                     putExtra(Intent.EXTRA_TEXT, "${letter.title}\n\n$formattedBody")
                                                 }
-                                                context.startActivity(Intent.createChooser(share, "Compartir carta"))
+                                                context.startActivity(Intent.createChooser(share, shareChooserText))
                                             }) {
-                                                Icon(Icons.Default.Share, contentDescription = "Compartir carta")
+                                                Icon(Icons.Default.Share, contentDescription = stringResource(R.string.hub_letter_share_desc))
                                             }
                                             IconButton(onClick = {
                                                 playSound(AppSoundEffect.HEARTBEAT)
                                                 onSaveMemory("note", letter.title, formattedBody, letter.emoji)
                                             }) {
-                                                Icon(Icons.Default.Favorite, contentDescription = "Guardar en el Frasco")
+                                                Icon(Icons.Default.Favorite, contentDescription = stringResource(R.string.hub_letter_save_desc))
                                             }
                                         }
                                         Button(
@@ -362,7 +378,7 @@ fun OurLoveHubScreen(
                                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = "Al Chat",
+                                                text = stringResource(R.string.common_to_chat),
                                                 fontFamily = AmorMetaSnasmFont,
                                                 maxLines = 1,
                                                 softWrap = false,
@@ -389,21 +405,19 @@ fun OurLoveHubScreen(
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Text(
-                                            text = if (coupleRoom == null) {
-                                                "Tu Mascota Lista para Adoptar 🐾"
-                                            } else {
-                                                "Cuidando tu mascota en tu sala privada 🐾"
-                                            },
+                                            text = stringResource(
+                                                if (coupleRoom == null) R.string.hub_pet_adopt_title
+                                                else R.string.hub_pet_private_title
+                                            ),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontFamily = AmorDisplayLetterFont,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = if (bondMode == BondMode.FRIENDS) {
-                                                "Elige tu mascota favorita y ponle nombre aquí. Al vincular tu @ID con tu amistad, ambos podrán cuidarla juntos."
-                                            } else {
-                                                "Elige tu mascota favorita y ponle nombre aquí. Al vincular tu @ID con tu pareja, ambos podrán cuidarla y vestirla juntos."
-                                            },
+                                            text = stringResource(
+                                                if (bondMode == BondMode.FRIENDS) R.string.hub_pet_adopt_friends_desc
+                                                else R.string.hub_pet_adopt_couple_desc
+                                            ),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -546,15 +560,19 @@ fun OurLoveHubScreen(
                             item {
                                 EmptyHubCard(
                                     emoji = "🍯",
-                                    title = if (bondMode == BondMode.FRIENDS) "Su Frasco de Recuerdos está listo" else "Su Frasco de Amor está listo",
-                                    body = "Guarda mensajes, respuestas de juegos o notas especiales pulsando +."
+                                    title = stringResource(
+                                        if (bondMode == BondMode.FRIENDS) R.string.hub_jar_empty_title_friends
+                                        else R.string.hub_jar_empty_title_couple
+                                    ),
+                                    body = stringResource(R.string.hub_jar_empty_body)
                                 )
                             }
                         }
                         items(jarNotes, key = { it.id }) { item ->
                             MemoryCard(
                                 memory = item,
-                                dateText = item.createdAt?.toDate()?.let { dateFormat.format(it) } ?: "Hoy",
+                                dateText = item.createdAt?.toDate()?.let { dateFormat.format(it) }
+                                    ?: stringResource(R.string.common_today),
                                 onDelete = { onDeleteMemory(item.id) }
                             )
                         }
@@ -575,8 +593,8 @@ fun OurLoveHubScreen(
                             item {
                                 EmptyHubCard(
                                     emoji = "📖",
-                                    title = "Agrega Hitos a Nuestra Historia",
-                                    body = "Pulsa + para guardar momentos inolvidables: primer beso, primer viaje, aniversario o promesa."
+                                    title = stringResource(R.string.hub_story_empty_title),
+                                    body = stringResource(R.string.hub_story_empty_body)
                                 )
                             }
                         }
@@ -585,7 +603,7 @@ fun OurLoveHubScreen(
                                 memory = milestone,
                                 dateText = milestone.eventTimestamp?.let { dateFormat.format(Date(it)) }
                                     ?: milestone.createdAt?.toDate()?.let { dateFormat.format(it) }
-                                    ?: "Recuerdo",
+                                    ?: stringResource(R.string.hub_memory_fallback_date),
                                 onDelete = { onDeleteMemory(milestone.id) }
                             )
                         }
@@ -602,7 +620,12 @@ fun OurLoveHubScreen(
                                 onDeleteSleep = onDeleteSleep,
                                 autoSleepState = autoSleepState,
                                 onToggleAutoSleep = onToggleAutoSleep,
-                                onUpdateSleepWindow = onUpdateSleepWindow
+                                onUpdateSleepWindow = onUpdateSleepWindow,
+                                healthConnectAvailability = healthConnectAvailability,
+                                healthConnectGranted = healthConnectGranted,
+                                healthConnectSyncing = healthConnectSyncing,
+                                onRefreshHealthConnectStatus = onRefreshHealthConnectStatus,
+                                onSyncHealthConnect = onSyncHealthConnect
                             )
                         }
                     }
@@ -621,7 +644,7 @@ fun OurLoveHubScreen(
                     .padding(20.dp)
                     .testTag("hub_add_memory_fab")
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Agregar recuerdo")
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.hub_add_memory_desc))
             }
         }
     }
@@ -630,6 +653,9 @@ fun OurLoveHubScreen(
         var title by remember { mutableStateOf("") }
         var body by remember { mutableStateOf("") }
         val isStory = selectedTab == 9
+        val defaultTitle = stringResource(
+            if (isStory) R.string.hub_default_story_title else R.string.hub_default_note_title
+        )
 
         AlertDialog(
             onDismissRequest = {
@@ -638,7 +664,7 @@ fun OurLoveHubScreen(
             },
             title = {
                 Text(
-                    text = if (isStory) "Nuevo Momento de Historia 📖" else "Nueva Nota al Frasco 🍯",
+                    text = stringResource(if (isStory) R.string.hub_add_story_title else R.string.hub_add_note_title),
                     fontFamily = AmorDisplayLetterFont,
                     fontWeight = FontWeight.Bold
                 )
@@ -648,14 +674,16 @@ fun OurLoveHubScreen(
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
-                        label = { Text(if (isStory) "Título del hito" else "Título de la nota") },
+                        label = {
+                            Text(stringResource(if (isStory) R.string.hub_add_story_field_title else R.string.hub_add_note_field_title))
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = body,
                         onValueChange = { body = it },
-                        label = { Text("Cuéntalo con cariño...") },
+                        label = { Text(stringResource(R.string.hub_add_memory_body_label)) },
                         minLines = 3,
                         maxLines = 5,
                         modifier = Modifier.fillMaxWidth()
@@ -669,7 +697,7 @@ fun OurLoveHubScreen(
                             playSound(AppSoundEffect.SUCCESS)
                             onSaveMemory(
                                 if (isStory) "story" else "note",
-                                title.ifBlank { if (isStory) "Momento especial" else "Nota de amor" },
+                                title.ifBlank { defaultTitle },
                                 body.ifBlank { title },
                                 if (isStory) "✨" else "🍯"
                             )
@@ -680,7 +708,7 @@ fun OurLoveHubScreen(
                     },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Guardar")
+                    Text(stringResource(R.string.common_save))
                 }
             },
             dismissButton = {
@@ -688,7 +716,7 @@ fun OurLoveHubScreen(
                     playSound(AppSoundEffect.TAP)
                     showAddDialog = false
                 }) {
-                    Text("Cancelar", fontFamily = AmorMetaSnasmFont)
+                    Text(stringResource(R.string.common_cancel), fontFamily = AmorMetaSnasmFont)
                 }
             }
         )
@@ -766,7 +794,7 @@ private fun MemoryCard(
                 playSound(AppSoundEffect.TAP)
                 onDelete()
             }) {
-                Icon(Icons.Default.Delete, contentDescription = "Eliminar recuerdo")
+                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.hub_delete_memory_desc))
             }
         }
     }

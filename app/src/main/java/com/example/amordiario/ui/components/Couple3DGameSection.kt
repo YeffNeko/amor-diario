@@ -1,0 +1,693 @@
+package com.example.amordiario.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.amordiario.R
+import com.example.amordiario.data.CoupleMemoryDoc
+import com.example.amordiario.data.WeeklyGameLogic
+import com.example.amordiario.ui.theme.AmorDisplayLetterFont
+import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.util.GameSoundEffect
+import com.example.amordiario.util.GameSoundManager
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+import kotlin.random.Random
+
+private enum class CrystalKind(val points: Int) {
+    HEART_CRYSTAL(1),
+    GOLD_STAR(3),
+    SHADOW_CUBE(-1)
+}
+
+private data class Crystal3D(
+    val id: Int,
+    var x: Float,
+    var y: Float,
+    var z: Float,
+    var vz: Float,
+    var rotY: Float,
+    var rotX: Float,
+    val vRot: Float,
+    val kind: CrystalKind
+)
+
+private data class Spark3D(
+    var x: Float,
+    var y: Float,
+    var z: Float,
+    val vx: Float,
+    val vy: Float,
+    val vz: Float,
+    var life: Float,
+    val color: Color
+)
+
+private data class ProjectedCrystal(
+    val crystal: Crystal3D,
+    val screenX: Float,
+    val screenY: Float,
+    val radiusPx: Float
+)
+
+@Composable
+fun Couple3DGameSection(
+    myUid: String,
+    partnerUid: String,
+    myName: String,
+    partnerName: String,
+    memories: List<CoupleMemoryDoc>,
+    localWeeklyScores: Pair<Int, Int>,
+    soundManager: GameSoundManager,
+    onAddWeeklyPoints: (forMe: Boolean, pointsDelta: Int, currentDisplayedScore: Int) -> Unit,
+    onCelebrate: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val weekKey = remember { WeeklyGameLogic.currentWeekKey() }
+    val scoreboard = remember(memories, weekKey, myUid, partnerUid, myName, partnerName, localWeeklyScores) {
+        WeeklyGameLogic.extractScoreboard(
+            memories = memories,
+            weekKey = weekKey,
+            myUid = myUid,
+            partnerUid = partnerUid,
+            myName = myName,
+            partnerName = partnerName,
+            localMyScoreOverride = localWeeklyScores.first,
+            localPartnerScoreOverride = localWeeklyScores.second
+        )
+    }
+
+    var playingForMe by remember { mutableStateOf(true) }
+    var isRoundRunning by remember { mutableStateOf(false) }
+    var roundTimeRemainingSec by remember { mutableFloatStateOf(25f) }
+    var roundPoints by remember { mutableIntStateOf(0) }
+    var comboCount by remember { mutableIntStateOf(0) }
+    var cameraYaw by remember { mutableFloatStateOf(0f) }
+    var cameraPitch by remember { mutableFloatStateOf(0f) }
+    var arenaPulse by remember { mutableFloatStateOf(0f) }
+    var nextId by remember { mutableIntStateOf(1) }
+
+    val crystals = remember { mutableStateListOf<Crystal3D>() }
+    val sparks = remember { mutableStateListOf<Spark3D>() }
+    val projectedCache = remember { mutableListOf<ProjectedCrystal>() }
+
+    fun spawnCrystal(initialZ: Float = 3.1f) {
+        val roll = Random.nextFloat()
+        val kind = when {
+            roll < 0.22f -> CrystalKind.GOLD_STAR
+            roll < 0.36f -> CrystalKind.SHADOW_CUBE
+            else -> CrystalKind.HEART_CRYSTAL
+        }
+        crystals.add(
+            Crystal3D(
+                id = nextId++,
+                x = Random.nextFloat() * 1.9f - 0.95f,
+                y = Random.nextFloat() * 1.3f - 0.65f,
+                z = initialZ,
+                vz = 0.72f + Random.nextFloat() * 0.45f,
+                rotY = Random.nextFloat() * (2f * PI.toFloat()),
+                rotX = Random.nextFloat() * (2f * PI.toFloat()),
+                vRot = 1.4f + Random.nextFloat() * 1.8f,
+                kind = kind
+            )
+        )
+    }
+
+    fun startNewRound() {
+        soundManager.play(GameSoundEffect.CARD_OPEN)
+        crystals.clear()
+        sparks.clear()
+        roundPoints = 0
+        comboCount = 0
+        roundTimeRemainingSec = 25f
+        repeat(5) { idx ->
+            spawnCrystal(initialZ = 1.4f + idx * 0.42f)
+        }
+        isRoundRunning = true
+    }
+
+    LaunchedEffect(Unit) {
+        if (crystals.isEmpty()) {
+            repeat(5) { idx -> spawnCrystal(initialZ = 1.3f + idx * 0.4f) }
+        }
+        var lastNanos = 0L
+        var spawnTimer = 0f
+        while (true) {
+            withFrameNanos { frameNanos ->
+                val dt = if (lastNanos == 0L) 0.016f
+                else ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastNanos = frameNanos
+
+                arenaPulse = (arenaPulse + dt * 2.2f) % (2f * PI.toFloat())
+                // Gently relax camera tilt back toward center when idle
+                cameraYaw *= (1f - dt * 1.2f).coerceIn(0f, 1f)
+                cameraPitch *= (1f - dt * 1.2f).coerceIn(0f, 1f)
+
+                if (isRoundRunning) {
+                    roundTimeRemainingSec = (roundTimeRemainingSec - dt).coerceAtLeast(0f)
+                    if (roundTimeRemainingSec <= 0f) {
+                        isRoundRunning = false
+                        soundManager.play(GameSoundEffect.SUCCESS)
+                        onCelebrate()
+                    }
+                    spawnTimer += dt
+                    if (spawnTimer >= 0.68f && crystals.size < 8) {
+                        spawnTimer = 0f
+                        spawnCrystal()
+                    }
+                }
+
+                val speedFactor = if (isRoundRunning) 1f else 0.35f
+                val iter = crystals.listIterator()
+                while (iter.hasNext()) {
+                    val c = iter.next()
+                    c.z -= c.vz * dt * speedFactor
+                    c.rotY += c.vRot * dt
+                    c.rotX += c.vRot * 0.65f * dt
+                    if (c.z <= 0.35f) {
+                        c.z = 3.2f
+                        c.x = Random.nextFloat() * 1.9f - 0.95f
+                        c.y = Random.nextFloat() * 1.3f - 0.65f
+                    }
+                }
+
+                val sparkIter = sparks.listIterator()
+                while (sparkIter.hasNext()) {
+                    val s = sparkIter.next()
+                    s.x += s.vx * dt
+                    s.y += s.vy * dt
+                    s.z += s.vz * dt
+                    s.life -= dt * 1.9f
+                    if (s.life <= 0f) {
+                        sparkIter.remove()
+                    }
+                }
+            }
+        }
+    }
+
+    val isPokedex = isPokedexTheme()
+    val isPipBoy = isPipBoyTerminalTheme()
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val heartColor = if (isPipBoy) Color(0xFF4AF626) else if (isPokedex) Color(0xFFFF3B4E) else primaryColor
+    val goldColor = if (isPipBoy) Color(0xFFB7FF6B) else Color(0xFFFFD447)
+    val shadowColor = if (isPokedex) Color(0xFF00E5FF) else Color(0xFF4F5D75)
+
+    Card(
+        shape = amorCardShape(),
+        colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),
+        border = amorCardBorder(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("couple_3d_game_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.game3d_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontFamily = AmorDisplayLetterFont,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = stringResource(R.string.game3d_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                ) {
+                    Text(
+                        text = weekKey,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = AmorMetaSnasmFont,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            // Weekly Scoreboard (Both Partners, resets every Monday)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                WeeklyScorePill(
+                    name = scoreboard.myName,
+                    score = scoreboard.myScore,
+                    highlighted = playingForMe,
+                    onClick = {
+                        soundManager.play(GameSoundEffect.CHIP_SELECT)
+                        playingForMe = true
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("game3d_score_mine")
+                )
+                WeeklyScorePill(
+                    name = scoreboard.partnerName,
+                    score = scoreboard.partnerScore,
+                    highlighted = !playingForMe,
+                    onClick = {
+                        soundManager.play(GameSoundEffect.CHIP_SELECT)
+                        playingForMe = false
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("game3d_score_partner")
+                )
+            }
+
+            Text(
+                text = stringResource(R.string.game3d_weekly_reset_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // Active turn + round progress
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = playingForMe,
+                    onClick = {
+                        soundManager.play(GameSoundEffect.CHIP_SELECT)
+                        playingForMe = !playingForMe
+                    },
+                    label = {
+                        Text(
+                            text = stringResource(
+                                R.string.game3d_turn_label,
+                                if (playingForMe) scoreboard.myName else scoreboard.partnerName
+                            ),
+                            fontFamily = AmorMetaSnasmFont,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                )
+                Text(
+                    text = if (isRoundRunning) {
+                        stringResource(
+                            R.string.game3d_round_hud,
+                            roundPoints,
+                            max(0, roundTimeRemainingSec.toInt()),
+                            comboCount
+                        )
+                    } else {
+                        stringResource(R.string.game3d_last_round_hud, roundPoints)
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = AmorMetaSnasmFont,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            if (isRoundRunning) {
+                LinearProgressIndicator(
+                    progress = { (roundTimeRemainingSec / 25f).coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                )
+            }
+
+            // 3D Perspective Arena Canvas
+            val arenaBg = remember(isPokedex, isPipBoy, primaryColor, secondaryColor) {
+                Brush.radialGradient(
+                    colors = when {
+                        isPipBoy -> listOf(Color(0xFF0E2912), Color(0xFF040D06))
+                        isPokedex -> listOf(Color(0xFF1A253B), Color(0xFF0B101B))
+                        else -> listOf(
+                            primaryColor.copy(alpha = 0.24f),
+                            secondaryColor.copy(alpha = 0.14f),
+                            Color(0xFF141126)
+                        )
+                    }
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(276.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(arenaBg)
+                    .border(
+                        BorderStroke(
+                            1.5.dp,
+                            if (isPokedex) Color(0xFF00E5FF).copy(alpha = 0.6f)
+                            else primaryColor.copy(alpha = 0.45f)
+                        ),
+                        RoundedCornerShape(20.dp)
+                    )
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            cameraYaw = (cameraYaw + dragAmount.x * 0.0028f).coerceIn(-0.6f, 0.6f)
+                            cameraPitch = (cameraPitch + dragAmount.y * 0.0028f).coerceIn(-0.45f, 0.45f)
+                        }
+                    }
+                    .pointerInput(isRoundRunning, playingForMe, scoreboard.myScore, scoreboard.partnerScore) {
+                        detectTapGestures { tapOffset ->
+                            if (!isRoundRunning) {
+                                startNewRound()
+                                return@detectTapGestures
+                            }
+                            val hit = projectedCache
+                                .sortedBy { it.crystal.z }
+                                .firstOrNull { item ->
+                                    val dx = tapOffset.x - item.screenX
+                                    val dy = tapOffset.y - item.screenY
+                                    (dx * dx + dy * dy) <= (item.radiusPx * 1.45f) * (item.radiusPx * 1.45f)
+                                }
+                            if (hit != null) {
+                                val c = hit.crystal
+                                val delta = c.kind.points
+                                if (delta > 0) {
+                                    comboCount += 1
+                                    val bonus = if (comboCount >= 4) 1 else 0
+                                    val totalGain = delta + bonus
+                                    roundPoints += totalGain
+                                    val currentDisplayed = if (playingForMe) scoreboard.myScore else scoreboard.partnerScore
+                                    onAddWeeklyPoints(playingForMe, totalGain, currentDisplayed)
+                                    soundManager.play(
+                                        if (c.kind == CrystalKind.GOLD_STAR) GameSoundEffect.SUCCESS
+                                        else GameSoundEffect.HEARTBEAT
+                                    )
+                                    if (comboCount % 5 == 0) onCelebrate()
+                                } else {
+                                    comboCount = 0
+                                    roundPoints = max(0, roundPoints + delta)
+                                    soundManager.play(GameSoundEffect.ALERT)
+                                }
+
+                                val burstColor = when (c.kind) {
+                                    CrystalKind.HEART_CRYSTAL -> heartColor
+                                    CrystalKind.GOLD_STAR -> goldColor
+                                    CrystalKind.SHADOW_CUBE -> shadowColor
+                                }
+                                repeat(10) {
+                                    sparks.add(
+                                        Spark3D(
+                                            x = c.x,
+                                            y = c.y,
+                                            z = c.z,
+                                            vx = Random.nextFloat() * 1.6f - 0.8f,
+                                            vy = Random.nextFloat() * 1.6f - 0.8f,
+                                            vz = Random.nextFloat() * 0.6f - 0.3f,
+                                            life = 1f,
+                                            color = burstColor
+                                        )
+                                    )
+                                }
+                                crystals.remove(c)
+                                spawnCrystal()
+                            } else {
+                                soundManager.play(GameSoundEffect.TAP)
+                            }
+                        }
+                    }
+                    .testTag("game3d_canvas_arena")
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.5f
+                    val fov = minOf(size.width, size.height) * 0.82f
+                    val camDist = 1.2f
+
+                    // 3D perspective depth tunnel rings
+                    val gridColor = if (isPokedex) Color(0xFF00E5FF) else primaryColor
+                    for (depthIdx in 1..5) {
+                        val ringZ = depthIdx * 0.65f + (arenaPulse * 0.08f) % 0.65f
+                        val scale = fov / (ringZ + camDist)
+                        val halfW = 1.15f * scale
+                        val halfH = 0.78f * scale
+                        val shiftX = -cameraYaw * ringZ * 42f
+                        val shiftY = -cameraPitch * ringZ * 32f
+                        val left = cx + shiftX - halfW
+                        val right = cx + shiftX + halfW
+                        val top = cy + shiftY - halfH
+                        val bottom = cy + shiftY + halfH
+                        val alpha = (0.30f - depthIdx * 0.045f).coerceAtLeast(0.05f)
+                        drawLine(gridColor.copy(alpha = alpha), Offset(left, top), Offset(right, top), strokeWidth = 1.4f)
+                        drawLine(gridColor.copy(alpha = alpha), Offset(right, top), Offset(right, bottom), strokeWidth = 1.4f)
+                        drawLine(gridColor.copy(alpha = alpha), Offset(right, bottom), Offset(left, bottom), strokeWidth = 1.4f)
+                        drawLine(gridColor.copy(alpha = alpha), Offset(left, bottom), Offset(left, top), strokeWidth = 1.4f)
+                    }
+
+                    // Sort far-to-near (Painter's algorithm)
+                    projectedCache.clear()
+                    val sorted = crystals.sortedByDescending { it.z }
+                    sorted.forEach { c ->
+                        val depth = (c.z + camDist).coerceAtLeast(0.4f)
+                        val scale = fov / depth
+                        val px = cx + (c.x - cameraYaw * c.z * 0.45f) * scale
+                        val py = cy + (c.y - cameraPitch * c.z * 0.45f) * scale
+                        val rad = (0.20f * scale).coerceIn(14f, 68f)
+                        projectedCache.add(ProjectedCrystal(c, px, py, rad))
+
+                        val baseColor = when (c.kind) {
+                            CrystalKind.HEART_CRYSTAL -> heartColor
+                            CrystalKind.GOLD_STAR -> goldColor
+                            CrystalKind.SHADOW_CUBE -> shadowColor
+                        }
+                        val depthFade = (1.15f - c.z * 0.25f).coerceIn(0.35f, 1f)
+
+                        // Draw shaded 3D octahedron vertices rotated by (rotX, rotY)
+                        val cosY = cos(c.rotY)
+                        val sinY = sin(c.rotY)
+                        val cosX = cos(c.rotX)
+                        val sinX = sin(c.rotX)
+                        val rawVerts = arrayOf(
+                            floatArrayOf(0f, -1f, 0f),  // top
+                            floatArrayOf(0f, 1f, 0f),   // bottom
+                            floatArrayOf(-0.85f, 0f, 0f),
+                            floatArrayOf(0.85f, 0f, 0f),
+                            floatArrayOf(0f, 0f, -0.85f),
+                            floatArrayOf(0f, 0f, 0.85f)
+                        )
+                        val pts = Array(6) { i ->
+                            val vx = rawVerts[i][0]
+                            val vy = rawVerts[i][1]
+                            val vz = rawVerts[i][2]
+                            val rx = vx * cosY - vz * sinY
+                            val rz1 = vx * sinY + vz * cosY
+                            val ry = vy * cosX - rz1 * sinX
+                            Offset(px + rx * rad, py + ry * rad)
+                        }
+                        val faces = listOf(
+                            Triple(0, 2, 4),
+                            Triple(0, 4, 3),
+                            Triple(0, 3, 5),
+                            Triple(0, 5, 2),
+                            Triple(1, 4, 2),
+                            Triple(1, 3, 4),
+                            Triple(1, 5, 3),
+                            Triple(1, 2, 5)
+                        )
+                        faces.forEachIndexed { idx, (a, b, d) ->
+                            val shade = (0.55f + 0.45f * abs(sin(c.rotY + idx * 0.7f))) * depthFade
+                            val facePath = Path().apply {
+                                moveTo(pts[a].x, pts[a].y)
+                                lineTo(pts[b].x, pts[b].y)
+                                lineTo(pts[d].x, pts[d].y)
+                                close()
+                            }
+                            drawPath(
+                                path = facePath,
+                                color = baseColor.copy(alpha = shade.coerceIn(0.25f, 0.95f))
+                            )
+                        }
+                        // Specular core glow
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.28f * depthFade),
+                            radius = rad * 0.28f,
+                            center = Offset(px - rad * 0.16f, py - rad * 0.16f)
+                        )
+                    }
+
+                    // 3D particle sparks
+                    sparks.forEach { s ->
+                        val depth = (s.z + camDist).coerceAtLeast(0.4f)
+                        val scale = fov / depth
+                        val sx = cx + (s.x - cameraYaw * s.z * 0.45f) * scale
+                        val sy = cy + (s.y - cameraPitch * s.z * 0.45f) * scale
+                        drawCircle(
+                            color = s.color.copy(alpha = s.life.coerceIn(0f, 1f)),
+                            radius = (7f * s.life).coerceAtLeast(2f),
+                            center = Offset(sx, sy)
+                        )
+                    }
+                }
+
+                if (!isRoundRunning) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xCC0D111C),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(16.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.game3d_tap_to_start),
+                            color = Color.White,
+                            fontFamily = AmorMetaSnasmFont,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = { startNewRound() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("game3d_start_button"),
+                    shape = amorControlShape()
+                ) {
+                    Icon(
+                        imageVector = if (isRoundRunning) Icons.Default.Refresh else Icons.Default.PlayArrow,
+                        contentDescription = null
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(
+                            if (isRoundRunning) R.string.game3d_restart_btn else R.string.game3d_play_btn
+                        ),
+                        fontFamily = AmorMetaSnasmFont,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeeklyScorePill(
+    name: String,
+    score: Int,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = if (highlighted) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f)
+        },
+        border = BorderStroke(
+            width = if (highlighted) 1.5.dp else 1.dp,
+            color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = name,
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = AmorMetaSnasmFont,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "$score pts",
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = AmorMetaSnasmFont,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 18.sp
+            )
+        }
+    }
+}

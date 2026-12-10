@@ -433,7 +433,7 @@ fun InAppCallScreen(
                                     }
                                     state.status == CallStatus.CONNECTING -> "Conectando audio y señal..."
                                     state.isOutgoing -> "Timbrando..."
-                                    else -> "${state.callType.label} entrante en CoreLink"
+                                    else -> "${state.callType.label} entrante en Amor Diario"
                                 },
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontFamily = AmorReadableBodyFont,

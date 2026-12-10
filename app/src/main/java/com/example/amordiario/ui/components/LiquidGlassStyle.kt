@@ -37,6 +37,9 @@ fun isLiquidGlassTheme(): Boolean = LocalAmorThemePreset.current == AmorThemePre
 fun isPipBoyTerminalTheme(): Boolean = LocalAmorThemePreset.current == AmorThemePreset.FALLOUT_VAULT3
 
 @Composable
+fun isPokedexTheme(): Boolean = LocalAmorThemePreset.current == AmorThemePreset.POKEDEX_TRAINER
+
+@Composable
 fun liquidGlassSpecularBorder(alphaScale: Float = 1f): BorderStroke {
     return BorderStroke(
         width = 1.35.dp,
@@ -88,6 +91,7 @@ fun AmorGlassCard(
     val preset = LocalAmorThemePreset.current
     val resolvedShape = when (preset) {
         AmorThemePreset.FALLOUT_VAULT3 -> RoundedCornerShape(4.dp)
+        AmorThemePreset.POKEDEX_TRAINER -> RoundedCornerShape(16.dp)
         AmorThemePreset.LIQUID_GLASS -> RoundedCornerShape(28.dp)
         else -> shape
     }
@@ -96,6 +100,7 @@ fun AmorGlassCard(
         val border = amorCardBorder()
         val resolvedContainer = when (preset) {
             AmorThemePreset.FALLOUT_VAULT3 -> Color(0xFF061309).copy(alpha = 0.95f)
+            AmorThemePreset.POKEDEX_TRAINER -> Color(0xFF121926).copy(alpha = 0.96f)
             AmorThemePreset.ROSE_CLASSIC -> Color.White
             else -> containerColor
         }
@@ -169,6 +174,10 @@ fun amorCardColors(defaultContainer: Color): CardColors {
             containerColor = Color(0xFF061309).copy(alpha = 0.95f),
             contentColor = MaterialTheme.colorScheme.onSurface
         )
+        AmorThemePreset.POKEDEX_TRAINER -> CardDefaults.cardColors(
+            containerColor = Color(0xFF121926).copy(alpha = 0.96f),
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
         AmorThemePreset.ROSE_CLASSIC -> CardDefaults.cardColors(
             containerColor = Color.White,
             contentColor = MaterialTheme.colorScheme.onSurface
@@ -184,6 +193,15 @@ fun amorCardBorder(defaultBorder: BorderStroke? = null): BorderStroke? {
         AmorThemePreset.FALLOUT_VAULT3 -> BorderStroke(
             width = 1.4.dp,
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+        )
+        AmorThemePreset.POKEDEX_TRAINER -> BorderStroke(
+            width = 1.5.dp,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFFFF3B4E).copy(alpha = 0.92f),
+                    Color(0xFF00E5FF).copy(alpha = 0.86f)
+                )
+            )
         )
         AmorThemePreset.ROSE_CLASSIC -> defaultBorder ?: BorderStroke(
             width = 0.85.dp,

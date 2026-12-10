@@ -148,6 +148,29 @@ private val FalloutVault3ColorScheme = darkColorScheme(
     outline = Color(0xFF39FF14)
 )
 
+// 1b) Pokédex Visor Inspired (Crimson Red, Electric Cyan & High-Contrast Slate HUD)
+private val PokedexTrainerColorScheme = darkColorScheme(
+    primary = Color(0xFFFF3B4E),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF6B0F1B),
+    onPrimaryContainer = Color(0xFFFFDCE0),
+    secondary = Color(0xFF00E5FF),
+    onSecondary = Color(0xFF00242B),
+    secondaryContainer = Color(0xFF004856),
+    onSecondaryContainer = Color(0xFFBFF8FF),
+    tertiary = Color(0xFFFFD447),
+    onTertiary = Color(0xFF332700),
+    tertiaryContainer = Color(0xFF524000),
+    onTertiaryContainer = Color(0xFFFFF0BA),
+    background = Color(0xFF0B0F17),
+    onBackground = Color(0xFFF3F7FF),
+    surface = Color(0xFF131A26),
+    onSurface = Color(0xFFF3F7FF),
+    surfaceVariant = Color(0xFF1D273A),
+    onSurfaceVariant = Color(0xFFA9C3DE),
+    outline = Color(0xFF00C2FF)
+)
+
 // 2) Fallout 4 Inspired (Vault Cobalt & Warm Amber Steel)
 private val FalloutVault4ColorScheme = darkColorScheme(
     primary = Color(0xFF5DAEFF),
@@ -448,6 +471,7 @@ fun colorSchemeForPreset(preset: AmorThemePreset): ColorScheme = when (preset) {
     AmorThemePreset.SUNSET -> SunsetColorScheme
     AmorThemePreset.MINT -> MintColorScheme
     AmorThemePreset.FALLOUT_VAULT3 -> FalloutVault3ColorScheme
+    AmorThemePreset.POKEDEX_TRAINER -> PokedexTrainerColorScheme
     AmorThemePreset.FALLOUT_VAULT4 -> FalloutVault4ColorScheme
     AmorThemePreset.MINECRAFT_CRAFT -> MinecraftCraftColorScheme
     AmorThemePreset.FORTNITE_PULSE -> FortnitePulseColorScheme
@@ -623,6 +647,12 @@ private val PipBoyShapes = Shapes(
     large = RoundedCornerShape(4.dp)
 )
 
+private val PokedexShapes = Shapes(
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp)
+)
+
 private val BlockCraftShapes = Shapes(
     small = RoundedCornerShape(6.dp),
     medium = RoundedCornerShape(10.dp),
@@ -637,6 +667,7 @@ private val LiquidGlassShapes = Shapes(
 
 fun shapesForPreset(preset: AmorThemePreset): Shapes = when (preset) {
     AmorThemePreset.FALLOUT_VAULT3 -> PipBoyShapes
+    AmorThemePreset.POKEDEX_TRAINER -> PokedexShapes
     AmorThemePreset.MINECRAFT_CRAFT -> BlockCraftShapes
     AmorThemePreset.LIQUID_GLASS -> LiquidGlassShapes
     else -> AmorDiarioShapes

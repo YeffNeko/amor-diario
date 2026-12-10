@@ -100,6 +100,7 @@ class AmorWidgetProvider : AppWidgetProvider() {
                     val preset = AmorThemePreset.fromKey(themeKey) ?: AmorThemePreset.ROSE_CLASSIC
                     if (preset.isDark) {
                         val accent = when (preset) {
+                            AmorThemePreset.POKEDEX_TRAINER -> Color.parseColor("#FF3B4E")
                             AmorThemePreset.FALLOUT_VAULT4 -> Color.parseColor("#F6C62A")
                             AmorThemePreset.MINECRAFT_CRAFT -> Color.parseColor("#5EC95E")
                             AmorThemePreset.FORTNITE_PULSE -> Color.parseColor("#FF49B8")

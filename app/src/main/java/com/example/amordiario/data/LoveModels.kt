@@ -69,8 +69,9 @@ enum class AmorThemePreset(
     SUNSET("sunset", "Atardecer", "🌅", "Cálido coral dorado", false, ThemeCategory.SCENIC),
     MINT("mint", "Menta", "🌿", "Fresco esmeralda", false, ThemeCategory.COUPLE),
 
-    // 4 Inspirados en Videojuegos
+    // 5 Inspirados en Videojuegos
     FALLOUT_VAULT3("fallout_vault3", "Terminal Fósforo", "☢️", "Estilo Pip-Boy verde retro", true, ThemeCategory.GAMING),
+    POKEDEX_TRAINER("pokedex_trainer", "Pokédex", "🔴", "Visor carmesí y azul cian", true, ThemeCategory.GAMING),
     FALLOUT_VAULT4("fallout_vault4", "Refugio Azul", "💙", "Azul bóveda y amarillo cálido", true, ThemeCategory.GAMING),
     MINECRAFT_CRAFT("minecraft_craft", "Mundo Bloque", "⛏️", "Césped verde, tierra y diamante", false, ThemeCategory.GAMING),
     FORTNITE_PULSE("fortnite_pulse", "Pulso Neón", "⚡", "Morado vibrante y turquesa neón", true, ThemeCategory.GAMING),
@@ -237,11 +238,15 @@ data class SleepRecordDoc(
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun isAutoDetected(): Boolean = note?.startsWith(SleepHelper.AUTO_NOTE_PREFIX) == true
+    fun isHealthConnect(): Boolean = note?.contains("Health Connect", ignoreCase = true) == true
+    fun isFromWatch(): Boolean = note?.contains("⌚") == true
 }
 
 object SleepHelper {
     const val AUTO_NOTE_PREFIX = "🤖"
     const val AUTO_NOTE_DEFAULT = "🤖 Detectado automáticamente por descanso del teléfono"
+    const val AUTO_NOTE_HEALTH_CONNECT = "🤖 Sincronizado desde Health Connect"
+    const val AUTO_NOTE_HEALTH_CONNECT_WATCH = "🤖 Sincronizado desde Health Connect ⌚"
 
     fun computeDurationMinutes(bedTimeMinutes: Int, wakeTimeMinutes: Int): Int {
         val safeBed = bedTimeMinutes.coerceIn(0, 1439)
@@ -827,7 +832,8 @@ data class KaraokeSong(
     val playlist: String,
     val lyrics: List<String>,
     val emoji: String = "🎤",
-    val youtubeUrl: String = ""
+    val youtubeUrl: String = "",
+    val spotifyUrl: String = ""
 )
 
 data class FitnessChallenge(
@@ -882,7 +888,8 @@ object CoupleContentRepository {
                 "💖 [Juntos]: ¡Contigo siempre, bajo la misma luna!"
             ),
             emoji = "🌙",
-            youtubeUrl = "https://music.youtube.com/search?q=baladas+romanticas+en+espanol+dueto"
+            youtubeUrl = "https://music.youtube.com/search?q=baladas+romanticas+en+espanol+dueto",
+            spotifyUrl = "https://open.spotify.com/search/baladas%20romanticas%20dueto"
         ),
         KaraokeSong(
             id = "k2",
@@ -896,7 +903,8 @@ object CoupleContentRepository {
                 "🎸 [Tú]: Qué suerte la mía de despertar eligiéndote otra vez."
             ),
             emoji = "☕",
-            youtubeUrl = "https://music.youtube.com/search?q=musica+acustica+romantica+buenos+dias"
+            youtubeUrl = "https://music.youtube.com/search?q=musica+acustica+romantica+buenos+dias",
+            spotifyUrl = "https://open.spotify.com/search/acustica%20romantica%20buenos%20dias"
         ),
         KaraokeSong(
             id = "k3",
@@ -909,7 +917,106 @@ object CoupleContentRepository {
                 "🎶 [Juntos]: ¡Nuestro salón es la pista más bonita del mundo!"
             ),
             emoji = "💃",
-            youtubeUrl = "https://music.youtube.com/search?q=pop+latino+alegre+para+bailar+en+pareja"
+            youtubeUrl = "https://music.youtube.com/search?q=pop+latino+alegre+para+bailar+en+pareja",
+            spotifyUrl = "https://open.spotify.com/search/pop%20latino%20bailar%20pareja"
+        ),
+        KaraokeSong(
+            id = "k4",
+            title = "Kilómetros de Ternura",
+            artist = "Sesión Lo-Fi",
+            playlist = "Noche de Lluvia",
+            lyrics = listOf(
+                "🌧️ [Tú]: Afuera llueve suave y escucho tu respiración...",
+                "🎧 [Tu Pareja]: Pon play a la canción que guardamos para hoy...",
+                "💙 [Juntos]: Cierro los ojos y te siento cerquita del corazón."
+            ),
+            emoji = "🌧️",
+            youtubeUrl = "https://music.youtube.com/search?q=pop+suave+romantico+noche+de+lluvia",
+            spotifyUrl = "https://open.spotify.com/search/pop%20suave%20noche%20de%20lluvia"
+        ),
+        KaraokeSong(
+            id = "k5",
+            title = "Nuestra Canción de Viaje",
+            artist = "Indie Roadtrip",
+            playlist = "Aventura",
+            lyrics = listOf(
+                "🚗 [Tú]: Ventanas abajo, el mapa abierto y tu mano aquí...",
+                "🌅 [Tu Pareja]: Cualquier destino vale si lo cantamos juntos...",
+                "✨ [Juntos]: ¡Suban el coro que esta historia apenas comienza!"
+            ),
+            emoji = "🚗",
+            youtubeUrl = "https://music.youtube.com/search?q=indie+pop+romantico+en+espanol+viaje",
+            spotifyUrl = "https://open.spotify.com/search/indie%20pop%20romantico%20viaje"
+        ),
+        KaraokeSong(
+            id = "k6",
+            title = "Estrellas en la Ventana",
+            artist = "Bolero Moderno",
+            playlist = "Románticas",
+            lyrics = listOf(
+                "✨ [Tú]: Conté mil estrellas esperando escuchar tu voz...",
+                "🌹 [Tu Pareja]: Cada latido me recuerda por qué te elegí...",
+                "💞 [Juntos]: Que nunca falte música en nuestra sala privada."
+            ),
+            emoji = "🌟",
+            youtubeUrl = "https://music.youtube.com/search?q=boleros+modernos+romanticos",
+            spotifyUrl = "https://open.spotify.com/search/boleros%20modernos%20romanticos"
+        ),
+        KaraokeSong(
+            id = "k7",
+            title = "Risas de Medianoche",
+            artist = "Pop Nostálgico",
+            playlist = "Clásicos Retro",
+            lyrics = listOf(
+                "🕹️ [Tú]: Son las doce y seguimos riendo sin querer colgar...",
+                "🌙 [Tu Pareja]: Que el reloj avance, contigo el tiempo se detiene...",
+                "💫 [Juntos]: ¡Otro dueto más antes de irnos a dormir!"
+            ),
+            emoji = "🌃",
+            youtubeUrl = "https://music.youtube.com/search?q=baladas+retro+espanol+para+cantar",
+            spotifyUrl = "https://open.spotify.com/search/baladas%20retro%20espanol%20cantar"
+        ),
+        KaraokeSong(
+            id = "k8",
+            title = "Promesa de Domingo",
+            artist = "Guitarra y Voz",
+            playlist = "Para Despertar",
+            lyrics = listOf(
+                "🎸 [Tú]: Domingo lento con olor a pan tostado y calma...",
+                "💛 [Tu Pareja]: Me encanta compartir hasta los silencios contigo...",
+                "☀️ [Juntos]: Qué bonito es construir hogar a tu lado."
+            ),
+            emoji = "🎸",
+            youtubeUrl = "https://music.youtube.com/search?q=musica+romantica+guitarra+y+voz",
+            spotifyUrl = "https://open.spotify.com/search/romantica%20guitarra%20y%20voz"
+        ),
+        KaraokeSong(
+            id = "k9",
+            title = "Fuego Lento y Sonrisas",
+            artist = "R&B Latino",
+            playlist = "Fiesta y Baile",
+            lyrics = listOf(
+                "🔥 [Tú]: Con una mirada basta para encender la noche...",
+                "🎶 [Tu Pareja]: Sigue este ritmo suave que escribí pensando en ti...",
+                "💘 [Juntos]: ¡Bailamos juntos hasta que salga el sol!"
+            ),
+            emoji = "🔥",
+            youtubeUrl = "https://music.youtube.com/search?q=r%26b+romantico+en+espanol",
+            spotifyUrl = "https://open.spotify.com/search/r%26b%20romantico%20espanol"
+        ),
+        KaraokeSong(
+            id = "k10",
+            title = "Abrazo en Notas de Voz",
+            artist = "Dúo de Corazón",
+            playlist = "Románticas",
+            lyrics = listOf(
+                "🎙️ [Tú]: Te dejo este verso guardado para cuando me extrañes...",
+                "💌 [Tu Pareja]: Lo escucho cada noche antes de cerrar los ojos...",
+                "🫂 [Juntos]: ¡Nunca estamos lejos si nos cantamos al oído!"
+            ),
+            emoji = "🎙️",
+            youtubeUrl = "https://music.youtube.com/search?q=duetos+romanticos+espanol+karaoke",
+            spotifyUrl = "https://open.spotify.com/search/duetos%20romanticos%20espanol"
         )
     )
 
@@ -1241,7 +1348,9 @@ object CoupleContentRepository {
         CoupleQuestion("q5", "Complicidad", "¿Qué canción te recuerda inmediatamente a nosotros?"),
         CoupleQuestion("q6", "Ternura", "¿Qué pequeño gesto mío te hace sentir más amado/a incluso a través del teléfono?"),
         CoupleQuestion("q7", "Diversión", "Si nuestra relación fuera una película, ¿qué título tendría?"),
-        CoupleQuestion("q8", "Sinceridad", "¿Qué meta o sueño te emociona más cumplir juntos este año?")
+        CoupleQuestion("q8", "Sinceridad", "¿Qué meta o sueño te emociona más cumplir juntos este año?"),
+        CoupleQuestion("q9", "Hogar", "¿Qué rincón o ritual cotidiano juntos extrañas o disfrutas más?"),
+        CoupleQuestion("q10", "Inspiración", "¿Qué cualidad mía admiras en silencio y quieres recordarme hoy?")
     )
 
     val blindQuestionsPool = listOf(
@@ -1252,7 +1361,9 @@ object CoupleContentRepository {
         CoupleQuestion("bq5", "Futuro", "¿Qué nueva tradición de pareja te gustaría que empecemos este mes?"),
         CoupleQuestion("bq6", "Ternura", "¿Qué palabra o frase mía te derrite el corazón aunque estemos lejos?"),
         CoupleQuestion("bq7", "Aventura", "¿Qué comida, ciudad o paisaje sueñas probar de la mano conmigo?"),
-        CoupleQuestion("bq8", "Promesa", "¿Qué te gustaría agradecerle hoy a nuestra versión del pasado por llegar hasta aquí?")
+        CoupleQuestion("bq8", "Promesa", "¿Qué te gustaría agradecerle hoy a nuestra versión del pasado por llegar hasta aquí?"),
+        CoupleQuestion("bq9", "Calma", "¿En qué momento del día te hace más falta un mensaje o abrazo mío?"),
+        CoupleQuestion("bq10", "Orgullo", "¿Cuál es el logro pequeño o grande mío que más te ha llenado de orgullo?")
     )
 
     val homeDateAmbiences = listOf(

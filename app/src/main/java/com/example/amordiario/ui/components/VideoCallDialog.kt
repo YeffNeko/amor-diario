@@ -1,7 +1,5 @@
 package com.example.amordiario.ui.components
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,34 +14,28 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.amordiario.R
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import com.example.amordiario.util.AppSoundEffect
@@ -55,9 +47,7 @@ fun VideoCallDialog(
     onStartInAppVoiceCall: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
     val playSound = rememberPlaySound()
-    var phoneInput by remember { mutableStateOf("") }
 
     Dialog(onDismissRequest = {
         playSound(AppSoundEffect.TAP)
@@ -86,24 +76,32 @@ fun VideoCallDialog(
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primaryContainer)
                         ) {
-                            Icon(Icons.Default.Videocam, contentDescription = "Llamadas en CoreLink", tint = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                Icons.Default.Videocam,
+                                contentDescription = stringResource(R.string.call_dialog_title),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                "Llamadas CoreLink",
+                                stringResource(R.string.call_dialog_title),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontFamily = AmorDisplayLetterFont,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text("Directo con $partnerName", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                stringResource(R.string.call_dialog_direct_fmt, partnerName),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     IconButton(onClick = {
                         playSound(AppSoundEffect.TAP)
                         onDismiss()
                     }) {
-                        Icon(Icons.Default.Close, contentDescription = "Cerrar diálogo de llamadas")
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.call_dialog_close_desc))
                     }
                 }
 
@@ -119,13 +117,13 @@ fun VideoCallDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Llamada Privada en Tiempo Real",
+                            text = stringResource(R.string.call_dialog_card_title),
                             style = MaterialTheme.typography.titleSmall,
                             fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Sonará al instante en el teléfono de $partnerName sin salir de CoreLink.",
+                            text = stringResource(R.string.call_dialog_card_body_fmt, partnerName),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -143,7 +141,7 @@ fun VideoCallDialog(
                         ) {
                             Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Videollamada", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.call_dialog_video_btn), fontWeight = FontWeight.SemiBold)
                         }
                         OutlinedButton(
                             onClick = {
@@ -159,58 +157,8 @@ fun VideoCallDialog(
                         ) {
                             Icon(Icons.Default.PhoneInTalk, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Llamada de Voz", fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.call_dialog_voice_btn), fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.SemiBold)
                         }
-                    }
-                }
-
-                HorizontalDivider()
-
-                Text(
-                    text = "Teléfono del sistema (opcional):",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = phoneInput,
-                        onValueChange = { phoneInput = it },
-                        label = { Text("Número") },
-                        placeholder = { Text("+52 55 1234 5678") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            playSound(AppSoundEffect.OPEN_LINK)
-                            val dial = Intent(Intent.ACTION_DIAL).apply {
-                                if (phoneInput.isNotBlank()) {
-                                    data = Uri.parse("tel:${Uri.encode(phoneInput.trim())}")
-                                }
-                            }
-                            try {
-                                context.startActivity(dial)
-                            } catch (_: Exception) {
-                                android.widget.Toast.makeText(
-                                    context,
-                                    "No encontramos una aplicación de teléfono disponible.",
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                            onDismiss()
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.heightIn(min = 52.dp)
-                    ) {
-                        Icon(Icons.Default.Call, contentDescription = "Marcar", modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Marcar", fontFamily = AmorMetaSnasmFont)
                     }
                 }
             }

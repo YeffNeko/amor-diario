@@ -213,6 +213,14 @@ internal fun wearTilePaletteForTheme(themeKey: String): WearTilePalette {
             textPrimary = 0xFFF7F2FF.toInt(),
             textMuted = 0xFFC5B4EA.toInt()
         )
+        "pokedex_trainer" -> WearTilePalette(
+            accentPrimary = 0xFFFF3B4E.toInt(),
+            onAccentPrimary = 0xFFFFFFFF.toInt(),
+            accentSecondary = 0xFF00E5FF.toInt(),
+            surfaceButton = 0xFF42101A.toInt(),
+            textPrimary = 0xFFF3F7FF.toInt(),
+            textMuted = 0xFF9AC8E2.toInt()
+        )
         else -> WearTilePalette(
             accentPrimary = 0xFFFF7AA2.toInt(),
             onAccentPrimary = 0xFF3E001A.toInt(),

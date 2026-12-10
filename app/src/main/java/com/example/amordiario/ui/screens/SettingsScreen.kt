@@ -100,6 +100,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -217,11 +218,15 @@ fun SettingsScreen(
     val context = LocalContext.current
     val soundManager = LocalSoundManager.current
     val scope = rememberCoroutineScope()
+    val activeLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val defaultYouLabel = stringResource(R.string.common_you)
+    val defaultPartnerLabel = stringResource(R.string.common_my_love)
+    val defaultNicknameLabel = stringResource(R.string.settings_default_nickname)
 
-    var myName by remember(profile?.boyfriendName) { mutableStateOf(profile?.boyfriendName ?: "Tú") }
-    var partnerName by remember(profile?.girlfriendName) { mutableStateOf(profile?.girlfriendName ?: "Mi Amor") }
-    var partnerNickname by remember(profile?.girlfriendNickname) {
-        mutableStateOf(profile?.girlfriendNickname ?: "Mi Vida")
+    var myName by remember(profile?.boyfriendName, defaultYouLabel) { mutableStateOf(profile?.boyfriendName ?: defaultYouLabel) }
+    var partnerName by remember(profile?.girlfriendName, defaultPartnerLabel) { mutableStateOf(profile?.girlfriendName ?: defaultPartnerLabel) }
+    var partnerNickname by remember(profile?.girlfriendNickname, defaultNicknameLabel) {
+        mutableStateOf(profile?.girlfriendNickname ?: defaultNicknameLabel)
     }
     var anniversaryMillis by remember(profile?.anniversaryMillis) {
         mutableLongStateOf(profile?.anniversaryMillis ?: System.currentTimeMillis())
@@ -246,7 +251,7 @@ fun SettingsScreen(
     var gpsLoading by remember { mutableStateOf(false) }
     var gpsStatusNote by remember { mutableStateOf<String?>(null) }
 
-    val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy", Locale("es", "ES")) }
+    val dateFormatter = remember(activeLocale) { SimpleDateFormat("dd MMM yyyy", activeLocale) }
     val rawHandle = profile?.effectiveHandleDisplay().orEmpty().trim()
     val currentNormalizedUsername = profile?.effectiveNormalizedUsername().orEmpty()
     val avatarBitmap = remember(selfStatus?.avatarBase64) {
@@ -271,7 +276,7 @@ fun SettingsScreen(
                 if (!encoded.isNullOrBlank()) {
                     onUpdateAvatar(encoded, null)
                 } else {
-                    Toast.makeText(context, "No se pudo procesar la imagen elegida.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.settings_avatar_error), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -303,14 +308,14 @@ fun SettingsScreen(
                 if (loc != null) {
                     val city = DistanceHelper.resolveCityName(context, loc.latitude, loc.longitude)
                     onUpdateGpsLocation(loc.latitude, loc.longitude, city)
-                    gpsStatusNote = "GPS activo en $city"
+                    gpsStatusNote = context.getString(R.string.settings_gps_active_fmt, city)
                 } else {
-                    gpsStatusNote = "Activa la ubicación del dispositivo e intenta otra vez."
+                    gpsStatusNote = context.getString(R.string.settings_gps_enable_retry)
                 }
                 gpsLoading = false
             }
         } else {
-            gpsStatusNote = "Permiso de ubicación denegado."
+            gpsStatusNote = context.getString(R.string.settings_gps_denied)
         }
     }
 
@@ -325,13 +330,13 @@ fun SettingsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = if (isPipBoyTerminalTheme()) "CONFIG // SISTEMA" else "Ajustes y Vínculo ⚙️",
+                        text = if (isPipBoyTerminalTheme()) "CONFIG // SYSTEM" else stringResource(R.string.settings_header_title),
                         style = MaterialTheme.typography.headlineMedium.copy(fontFamily = AmorDisplayLetterFont),
                         fontWeight = FontWeight.ExtraBold,
                         color = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Personaliza estilo visual, modo Pareja o Amigos, perfil, alertas y reloj Wear OS.",
+                        text = stringResource(R.string.settings_header_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -416,31 +421,34 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Palette, contentDescription = "Galería de Temas", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Default.Palette, contentDescription = stringResource(R.string.settings_themes_desc), tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Galería de Temas (${AmorThemePreset.entries.size} estilos)",
+                                    text = stringResource(R.string.settings_themes_title_fmt, AmorThemePreset.entries.size),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Actual: ${themePreset.emoji} ${themePreset.displayName} · ${themePreset.subtitle}",
+                                    text = stringResource(R.string.settings_themes_current_fmt, "${themePreset.emoji} ${themePreset.displayName} · ${themePreset.subtitle}"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
 
-                        // Quick 1-tap toggle across the 3 core CoreLink visual modes
+                        // Quick 1-tap toggle across the core Amor Diario visual modes
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             listOf(
-                                AmorThemePreset.ROSE_CLASSIC to "🌹 Base",
+                                AmorThemePreset.ROSE_CLASSIC to stringResource(R.string.settings_theme_base),
                                 AmorThemePreset.LIQUID_GLASS to "💧 Liquid Glass",
-                                AmorThemePreset.FALLOUT_VAULT3 to "☢️ Pip-Boy"
+                                AmorThemePreset.FALLOUT_VAULT3 to "☢️ Pip-Boy",
+                                AmorThemePreset.POKEDEX_TRAINER to "🔴 Pokédex"
                             ).forEach { (preset, shortTitle) ->
                                 val active = themePreset == preset
                                 FilterChip(
@@ -449,13 +457,12 @@ fun SettingsScreen(
                                     label = {
                                         Text(
                                             text = shortTitle,
+                                            fontFamily = AmorMetaSnasmFont,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            softWrap = false
                                         )
                                     },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("theme_quick_${preset.key}")
+                                    modifier = Modifier.testTag("theme_quick_${preset.key}")
                                 )
                             }
                         }
@@ -472,7 +479,7 @@ fun SettingsScreen(
                                     soundManager?.play(AppSoundEffect.CHIP_SELECT)
                                     selectedThemeCategory = null
                                 },
-                                label = { Text("Todos (${AmorThemePreset.entries.size})", fontFamily = AmorMetaSnasmFont) }
+                                label = { Text(stringResource(R.string.settings_themes_all_fmt, AmorThemePreset.entries.size), fontFamily = AmorMetaSnasmFont) }
                             )
                             ThemeCategory.entries.forEach { cat ->
                                 FilterChip(
@@ -498,12 +505,10 @@ fun SettingsScreen(
                                     pair.forEach { preset ->
                                         val selected = preset == themePreset
                                         val swatchColor = themePreviewSwatchColor(preset)
-                                        val toneTag = if (preset == AmorThemePreset.LIQUID_GLASS) {
-                                            "Cristal iOS"
-                                        } else if (preset.isDark) {
-                                            "Oscuro"
-                                        } else {
-                                            "Claro"
+                                        val toneTag = when (preset) {
+                                            AmorThemePreset.LIQUID_GLASS -> stringResource(R.string.settings_tone_glass)
+                                            AmorThemePreset.POKEDEX_TRAINER -> stringResource(R.string.settings_tone_pokedex)
+                                            else -> if (preset.isDark) stringResource(R.string.settings_tone_dark) else stringResource(R.string.settings_tone_light)
                                         }
                                         Surface(
                                             onClick = { onSelectThemePreset(preset) },
@@ -570,12 +575,12 @@ fun SettingsScreen(
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Paleta y Acento de Color 🎨",
+                                text = stringResource(R.string.settings_accent_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Activa: ${colorAccent.emoji} ${colorAccent.displayName}",
+                                text = stringResource(R.string.settings_accent_active_fmt, "${colorAccent.emoji} ${colorAccent.displayName}"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -643,14 +648,14 @@ fun SettingsScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.DarkMode,
-                                        contentDescription = "Modo Tranquilo",
+                                        contentDescription = stringResource(R.string.settings_quiet_mode_desc),
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
-                                        Text("Modo Tranquilo 🌙", fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.settings_quiet_mode_title), fontWeight = FontWeight.Bold)
                                         Text(
-                                            text = if (quietModeEnabled) "Colores suaves y silencio activo" else "Suaviza tonos y pausa alertas sonoras",
+                                            text = stringResource(if (quietModeEnabled) R.string.settings_quiet_mode_on else R.string.settings_quiet_mode_off),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -720,7 +725,7 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "Datos de Nuestra Historia ❤️",
+                                text = stringResource(R.string.settings_story_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -743,7 +748,7 @@ fun SettingsScreen(
                                         avatarBitmap != null -> {
                                             Image(
                                                 bitmap = avatarBitmap.asImageBitmap(),
-                                                contentDescription = "Tu foto de perfil",
+                                                contentDescription = stringResource(R.string.settings_avatar_desc),
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize()
                                             )
@@ -751,7 +756,7 @@ fun SettingsScreen(
                                         !profilePhotoUrl.isNullOrBlank() && !photoLoadFailed -> {
                                             AsyncImage(
                                                 model = profilePhotoUrl,
-                                                contentDescription = "Tu foto de perfil",
+                                                contentDescription = stringResource(R.string.settings_avatar_desc),
                                                 contentScale = ContentScale.Crop,
                                                 onError = { photoLoadFailed = true },
                                                 modifier = Modifier.fillMaxSize()
@@ -760,7 +765,7 @@ fun SettingsScreen(
                                         else -> {
                                             Icon(
                                                 imageVector = Icons.Default.Person,
-                                                contentDescription = "Avatar predeterminado",
+                                                contentDescription = stringResource(R.string.settings_avatar_default_desc),
                                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                                 modifier = Modifier.size(30.dp)
                                             )
@@ -772,7 +777,7 @@ fun SettingsScreen(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "Tu Foto en Chat y Perfil",
+                                        text = stringResource(R.string.settings_photo_title),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -791,7 +796,7 @@ fun SettingsScreen(
                                         ) {
                                             Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Cambiar Foto", fontFamily = AmorMetaSnasmFont)
+                                            Text(stringResource(R.string.settings_photo_change_btn), fontFamily = AmorMetaSnasmFont)
                                         }
                                         if (!selfStatus?.avatarBase64.isNullOrBlank()) {
                                             TextButton(
@@ -803,7 +808,7 @@ fun SettingsScreen(
                                                     .heightIn(min = 48.dp)
                                                     .testTag("settings_restore_avatar_button")
                                             ) {
-                                                Text("Restaurar", fontFamily = AmorMetaSnasmFont)
+                                                Text(stringResource(R.string.settings_photo_restore_btn), fontFamily = AmorMetaSnasmFont)
                                             }
                                         }
                                     }
@@ -812,7 +817,7 @@ fun SettingsScreen(
                             OutlinedTextField(
                                 value = myName,
                                 onValueChange = { myName = it },
-                                label = { Text("Tu nombre") },
+                                label = { Text(stringResource(R.string.settings_my_name_label)) },
                                 singleLine = true,
                                 shape = amorControlShape(),
                                 modifier = Modifier.fillMaxWidth()
@@ -820,7 +825,14 @@ fun SettingsScreen(
                             OutlinedTextField(
                                 value = partnerName,
                                 onValueChange = { partnerName = it },
-                                label = { Text(if (bondMode == BondMode.FRIENDS) "Nombre de tu amistad" else "Nombre de tu pareja") },
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            if (bondMode == BondMode.FRIENDS) R.string.settings_friend_name_label
+                                            else R.string.settings_partner_name_label
+                                        )
+                                    )
+                                },
                                 singleLine = true,
                                 shape = amorControlShape(),
                                 modifier = Modifier.fillMaxWidth()
@@ -828,7 +840,14 @@ fun SettingsScreen(
                             OutlinedTextField(
                                 value = partnerNickname,
                                 onValueChange = { partnerNickname = it },
-                                label = { Text(if (bondMode == BondMode.FRIENDS) "Apodo especial" else "Apodo cariñoso") },
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            if (bondMode == BondMode.FRIENDS) R.string.settings_friend_nick_label
+                                            else R.string.settings_partner_nick_label
+                                        )
+                                    )
+                                },
                                 singleLine = true,
                                 shape = amorControlShape(),
                                 modifier = Modifier.fillMaxWidth()
@@ -846,7 +865,7 @@ fun SettingsScreen(
                                     shape = amorControlShape()
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("Aniversario", style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont))
+                                        Text(stringResource(R.string.settings_anniversary_btn), style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont))
                                         Text(dateFormatter.format(Date(anniversaryMillis)), fontWeight = FontWeight.Bold)
                                     }
                                 }
@@ -859,7 +878,7 @@ fun SettingsScreen(
                                     shape = amorControlShape()
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("Próximo Encuentro", style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont))
+                                        Text(stringResource(R.string.settings_reunion_btn), style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont))
                                         Text(dateFormatter.format(Date(reunionMillis)), fontWeight = FontWeight.Bold)
                                     }
                                 }
@@ -881,7 +900,7 @@ fun SettingsScreen(
                                     text = if (specialDateMillis > 0L) {
                                         "🎂 $specialDateLabel (${dateFormatter.format(Date(specialDateMillis))})"
                                     } else {
-                                        "🎂 Agregar fecha especial (cumpleaños, etc.)"
+                                        stringResource(R.string.settings_special_date_add)
                                     },
                                     style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                                     maxLines = 1,
@@ -899,7 +918,7 @@ fun SettingsScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("save_profile_button")
                             ) {
-                                Text("Guardar Perfil", fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.settings_save_profile_btn), fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -922,14 +941,14 @@ fun SettingsScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                     Icon(
                                         imageVector = if (soundMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                                        contentDescription = "Sonidos en la App y Juegos",
+                                        contentDescription = stringResource(R.string.settings_sounds_desc),
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
-                                        Text("Sonidos en la App y Juegos 🔊", fontWeight = FontWeight.SemiBold)
+                                        Text(stringResource(R.string.settings_sounds_title), fontWeight = FontWeight.SemiBold)
                                         Text(
-                                            text = if (soundMuted) "Silenciados" else "Mensajes, latidos, susurros y juegos",
+                                            text = stringResource(if (soundMuted) R.string.settings_sounds_muted else R.string.settings_sounds_active),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -958,14 +977,14 @@ fun SettingsScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                     Icon(
                                         imageVector = Icons.Default.DoneAll,
-                                        contentDescription = "Confirmación de lectura",
+                                        contentDescription = stringResource(R.string.settings_read_receipts_desc),
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
-                                        Text("Confirmación de lectura (Visto)", fontWeight = FontWeight.SemiBold)
+                                        Text(stringResource(R.string.settings_read_receipts_title), fontWeight = FontWeight.SemiBold)
                                         Text(
-                                            text = if (readReceiptsEnabled) "Muestra cuando leen sus mensajes" else "Oculto por privacidad",
+                                            text = stringResource(if (readReceiptsEnabled) R.string.settings_read_receipts_on else R.string.settings_read_receipts_off),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -994,14 +1013,14 @@ fun SettingsScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                     Icon(
                                         imageVector = Icons.Default.AutoAwesome,
-                                        contentDescription = "Animaciones de fondo",
+                                        contentDescription = stringResource(R.string.settings_bg_anim_desc),
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
-                                        Text("Animaciones de fondo ✨", fontWeight = FontWeight.SemiBold)
+                                        Text(stringResource(R.string.settings_bg_anim_title), fontWeight = FontWeight.SemiBold)
                                         Text(
-                                            text = if (bgAnimationsEnabled) "Efectos vivos según el tema" else "Pausadas para ahorrar batería",
+                                            text = stringResource(if (bgAnimationsEnabled) R.string.settings_bg_anim_on else R.string.settings_bg_anim_off),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -1032,14 +1051,14 @@ fun SettingsScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                         Icon(
                                             imageVector = Icons.Default.MusicNote,
-                                            contentDescription = "Tono de llamada del sistema",
+                                            contentDescription = stringResource(R.string.settings_ringtone_desc),
                                             tint = MaterialTheme.colorScheme.primary
                                         )
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column {
-                                            Text("Tono de llamada del sistema 📱", fontWeight = FontWeight.SemiBold)
+                                            Text(stringResource(R.string.settings_ringtone_title), fontWeight = FontWeight.SemiBold)
                                             Text(
-                                                text = if (useSystemRingtone) "Usa el tono predeterminado del teléfono" else "Usa tono suave integrado",
+                                                text = stringResource(if (useSystemRingtone) R.string.settings_ringtone_system else R.string.settings_ringtone_app),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -1062,14 +1081,14 @@ fun SettingsScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                         Icon(
                                             imageVector = Icons.Default.Vibration,
-                                            contentDescription = "Vibración",
+                                            contentDescription = stringResource(R.string.settings_vibration_desc),
                                             tint = MaterialTheme.colorScheme.primary
                                         )
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column {
-                                            Text("Vibración en alertas y mascota 📳", fontWeight = FontWeight.SemiBold)
+                                            Text(stringResource(R.string.settings_vibration_title), fontWeight = FontWeight.SemiBold)
                                             Text(
-                                                text = if (vibrationEnabled) "Latidos, llamadas y mimos con háptica" else "Vibración desactivada",
+                                                text = stringResource(if (vibrationEnabled) R.string.settings_vibration_on else R.string.settings_vibration_off),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -1092,14 +1111,14 @@ fun SettingsScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                            contentDescription = "Sonidos de notificaciones",
+                                            contentDescription = stringResource(R.string.settings_notif_sounds_desc),
                                             tint = MaterialTheme.colorScheme.primary
                                         )
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column {
-                                            Text("Sonidos de notificaciones 🔔", fontWeight = FontWeight.SemiBold)
+                                            Text(stringResource(R.string.settings_notif_sounds_title), fontWeight = FontWeight.SemiBold)
                                             Text(
-                                                text = if (notificationSoundsEnabled) "Alertas audibles activas" else "Notificaciones en modo silencioso",
+                                                text = stringResource(if (notificationSoundsEnabled) R.string.settings_notif_sounds_on else R.string.settings_notif_sounds_off),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -1129,11 +1148,11 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                        Icon(Icons.Default.NotificationsActive, contentDescription = "Notificaciones", tint = MaterialTheme.colorScheme.primary)
+                                        Icon(Icons.Default.NotificationsActive, contentDescription = stringResource(R.string.settings_notif_desc), tint = MaterialTheme.colorScheme.primary)
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Column {
-                                            Text("Alertas en Tiempo Real", fontWeight = FontWeight.SemiBold)
-                                            Text("Mensajes, susurros, abrazos y retos diarios", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(stringResource(R.string.settings_notif_realtime_title), fontWeight = FontWeight.SemiBold)
+                                            Text(stringResource(R.string.settings_notif_realtime_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                 Switch(
@@ -1168,7 +1187,7 @@ fun SettingsScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("test_notification_button")
                             ) {
-                                Text("Probar Notificación Amor Diario 💌", fontFamily = AmorMetaSnasmFont)
+                                Text(stringResource(R.string.settings_test_notif_btn), fontFamily = AmorMetaSnasmFont)
                             }
                         }
                     }
@@ -1185,7 +1204,7 @@ fun SettingsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.LocationOn, contentDescription = "GPS", tint = MaterialTheme.colorScheme.tertiary)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("GPS, Clima y Reloj Wear OS ⌚", fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.settings_gps_wear_title), fontWeight = FontWeight.SemiBold)
                             }
                             if (gpsStatusNote != null) {
                                 Text(gpsStatusNote!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -1204,13 +1223,16 @@ fun SettingsScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("settings_gps_button")
                             ) {
-                                Text(if (gpsLoading) "Obteniendo GPS..." else "Actualizar GPS y Ciudad 📍", fontFamily = AmorMetaSnasmFont)
+                                Text(
+                                    stringResource(if (gpsLoading) R.string.settings_gps_loading else R.string.settings_gps_update_btn),
+                                    fontFamily = AmorMetaSnasmFont
+                                )
                             }
                             OutlinedButton(
                                 onClick = {
                                     soundManager?.play(AppSoundEffect.TAP)
                                     onSyncWearNow()
-                                    Toast.makeText(context, "Sincronización enviada a tu reloj Wear OS ⌚", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.settings_wear_synced_toast), Toast.LENGTH_SHORT).show()
                                 },
                                 shape = amorControlShape(),
                                 modifier = Modifier
@@ -1220,7 +1242,7 @@ fun SettingsScreen(
                             ) {
                                 Icon(Icons.Default.Watch, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Sincronizar con Reloj Wear OS", fontFamily = AmorMetaSnasmFont)
+                                Text(stringResource(R.string.settings_wear_sync_btn), fontFamily = AmorMetaSnasmFont)
                             }
                         }
                     }
@@ -1235,9 +1257,9 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Widgets, contentDescription = "Widget de Amor", tint = MaterialTheme.colorScheme.secondary)
+                                Icon(Icons.Default.Widgets, contentDescription = stringResource(R.string.settings_widgets_desc), tint = MaterialTheme.colorScheme.secondary)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Widgets de Pantalla 📲", fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.settings_widgets_title), fontWeight = FontWeight.SemiBold)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -1248,8 +1270,10 @@ fun SettingsScreen(
                                     )
                                     Toast.makeText(
                                         context,
-                                        if (pinned) "Confirma añadir el widget Días Juntos en tu pantalla."
-                                        else "Añádelo desde Widgets de tu lanzador (Amor Diario · Días Juntos).",
+                                        context.getString(
+                                            if (pinned) R.string.settings_widget_days_pin_ok
+                                            else R.string.settings_widget_days_pin_manual
+                                        ),
                                         Toast.LENGTH_LONG
                                     ).show()
                                 },
@@ -1259,7 +1283,7 @@ fun SettingsScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("settings_pin_days_widget_button")
                             ) {
-                                Text("Fijar Widget: Días Juntos 💕", fontFamily = AmorMetaSnasmFont)
+                                Text(stringResource(R.string.settings_widget_pin_days_btn), fontFamily = AmorMetaSnasmFont)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -1267,8 +1291,10 @@ fun SettingsScreen(
                                     val pinned = AmorWidgetProvider.pinToHomeScreen(context)
                                     Toast.makeText(
                                         context,
-                                        if (pinned) "Confirma añadir el widget en tu pantalla."
-                                        else "Añádelo desde Widgets de tu lanzador (Amor Diario).",
+                                        context.getString(
+                                            if (pinned) R.string.settings_widget_full_pin_ok
+                                            else R.string.settings_widget_full_pin_manual
+                                        ),
                                         Toast.LENGTH_LONG
                                     ).show()
                                 },
@@ -1278,7 +1304,7 @@ fun SettingsScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("settings_pin_widget_button")
                             ) {
-                                Text("Fijar Widget Completo 📲", fontFamily = AmorMetaSnasmFont)
+                                Text(stringResource(R.string.settings_widget_pin_full_btn), fontFamily = AmorMetaSnasmFont)
                             }
                         }
                     }
@@ -1335,7 +1361,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.PrivacyTip, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Privacidad", fontFamily = AmorMetaSnasmFont)
+                            Text(stringResource(R.string.settings_privacy_btn), fontFamily = AmorMetaSnasmFont)
                         }
                         OutlinedButton(
                             onClick = {
@@ -1350,12 +1376,12 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.Gavel, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Términos", fontFamily = AmorMetaSnasmFont)
+                            Text(stringResource(R.string.settings_terms_btn), fontFamily = AmorMetaSnasmFont)
                         }
                     }
                     if (!userEmail.isNullOrBlank()) {
                         Text(
-                            text = "Sesión Google: $userEmail",
+                            text = stringResource(R.string.settings_google_session_fmt, userEmail),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1380,7 +1406,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Cerrar Sesión", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.settings_sign_out_btn), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1395,10 +1421,10 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     state.selectedDateMillis?.let { anniversaryMillis = it }
                     showAnniversaryPicker = false
-                }) { Text("Aceptar") }
+                }) { Text(stringResource(R.string.common_accept)) }
             },
             dismissButton = {
-                TextButton(onClick = { showAnniversaryPicker = false }) { Text("Cancelar") }
+                TextButton(onClick = { showAnniversaryPicker = false }) { Text(stringResource(R.string.common_cancel)) }
             }
         ) {
             DatePicker(state = state)
@@ -1413,10 +1439,10 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     state.selectedDateMillis?.let { reunionMillis = it }
                     showReunionPicker = false
-                }) { Text("Aceptar") }
+                }) { Text(stringResource(R.string.common_accept)) }
             },
             dismissButton = {
-                TextButton(onClick = { showReunionPicker = false }) { Text("Cancelar") }
+                TextButton(onClick = { showReunionPicker = false }) { Text(stringResource(R.string.common_cancel)) }
             }
         ) {
             DatePicker(state = state)
@@ -1424,15 +1450,16 @@ fun SettingsScreen(
     }
 
     if (showSpecialDateDialog) {
+        val fallbackSpecialLabel = stringResource(R.string.settings_special_date_fallback)
         AlertDialog(
             onDismissRequest = { showSpecialDateDialog = false },
-            title = { Text("Fecha especial 🎂", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.settings_special_date_dialog_title), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = draftSpecialLabel,
                         onValueChange = { draftSpecialLabel = it },
-                        label = { Text("Nombre (ej. Cumpleaños, Viaje)") },
+                        label = { Text(stringResource(R.string.settings_special_date_name_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1442,7 +1469,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                     ) {
-                        Text("Elegir día: ${dateFormatter.format(Date(draftSpecialMillis))}")
+                        Text(stringResource(R.string.settings_special_date_pick_fmt, dateFormatter.format(Date(draftSpecialMillis))))
                     }
                 }
             },
@@ -1450,18 +1477,18 @@ fun SettingsScreen(
                 Button(
                     onClick = {
                         onSaveSpecialDate(
-                            draftSpecialLabel.trim().ifBlank { "Fecha especial" },
+                            draftSpecialLabel.trim().ifBlank { fallbackSpecialLabel },
                             draftSpecialMillis
                         )
                         showSpecialDateDialog = false
                     },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Guardar")
+                    Text(stringResource(R.string.common_save))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showSpecialDateDialog = false }) { Text("Cancelar") }
+                TextButton(onClick = { showSpecialDateDialog = false }) { Text(stringResource(R.string.common_cancel)) }
             }
         )
     }
@@ -1474,10 +1501,10 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     state.selectedDateMillis?.let { draftSpecialMillis = it }
                     showSpecialDatePicker = false
-                }) { Text("Aceptar") }
+                }) { Text(stringResource(R.string.common_accept)) }
             },
             dismissButton = {
-                TextButton(onClick = { showSpecialDatePicker = false }) { Text("Cancelar") }
+                TextButton(onClick = { showSpecialDatePicker = false }) { Text(stringResource(R.string.common_cancel)) }
             }
         ) {
             DatePicker(state = state)
@@ -1575,7 +1602,7 @@ private fun SettingsIdentityCard(
                             soundManager?.play(AppSoundEffect.COPY_LINK)
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText("AmorHandle", rawHandle))
-                            Toast.makeText(context, "Usuario copiado: $rawHandle", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, context.getString(R.string.settings_handle_copied_fmt, rawHandle), Toast.LENGTH_SHORT).show()
                         }
                     ) {
                         Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.settings_identity_copy_desc))
@@ -1759,7 +1786,7 @@ private fun SettingsIdentityCard(
             ) {
                 Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Gestionar Vínculo y Solicitudes", fontFamily = AmorMetaSnasmFont)
+                Text(stringResource(R.string.settings_manage_bond_btn), fontFamily = AmorMetaSnasmFont)
             }
         }
     }
@@ -1784,12 +1811,12 @@ private fun SettingsModeCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                "Modalidad de Vínculo 💞",
+                stringResource(R.string.settings_bond_mode_title),
                 style = MaterialTheme.typography.titleMedium.copy(fontFamily = AmorDisplayLetterFont),
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Elige si comparten Amor Diario como Pareja o como Amigos, y si están cerca o a distancia.",
+                text = stringResource(R.string.settings_bond_mode_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1802,7 +1829,7 @@ private fun SettingsModeCard(
                     onClick = { onChangeBondMode(BondMode.COUPLE) },
                     label = {
                         Text(
-                            "💖 Modo Pareja",
+                            stringResource(R.string.settings_mode_couple),
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                             maxLines = 1,
                             softWrap = false,
@@ -1818,7 +1845,7 @@ private fun SettingsModeCard(
                     onClick = { onChangeBondMode(BondMode.FRIENDS) },
                     label = {
                         Text(
-                            "🤝 Modo Amigos",
+                            stringResource(R.string.settings_mode_friends),
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                             maxLines = 1,
                             softWrap = false,
@@ -1839,7 +1866,7 @@ private fun SettingsModeCard(
                     onClick = { onChangeRelationshipMode("distance") },
                     label = {
                         Text(
-                            "🌍 A distancia",
+                            stringResource(R.string.settings_rel_distance),
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                             maxLines = 1,
                             softWrap = false,
@@ -1855,7 +1882,7 @@ private fun SettingsModeCard(
                     onClick = { onChangeRelationshipMode("nearby") },
                     label = {
                         Text(
-                            "🏡 Cercana",
+                            stringResource(R.string.settings_rel_nearby),
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                             maxLines = 1,
                             softWrap = false,
@@ -1891,16 +1918,16 @@ private fun SettingsFontPickerCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.TextFields, contentDescription = "Tipografía", tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Default.TextFields, contentDescription = stringResource(R.string.settings_font_desc), tint = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Tipografía de la App (${AppFontPreset.entries.size} estilos)",
+                        text = stringResource(R.string.settings_font_title_fmt, AppFontPreset.entries.size),
                         style = MaterialTheme.typography.titleMedium.copy(fontFamily = AmorDisplayLetterFont),
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Activa: ${fontPreset.emoji} ${fontPreset.displayName} · Se aplica y guarda al instante",
+                        text = stringResource(R.string.settings_font_active_fmt, "${fontPreset.emoji} ${fontPreset.displayName}"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -2084,15 +2111,15 @@ private fun SettingsPetPickerCard(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Default.Pets, contentDescription = "Mascota", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Pets, contentDescription = stringResource(R.string.home_shortcut_pet), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         Text(
-                            text = "Selector de Mascota 🐾",
+                            text = stringResource(R.string.settings_pet_title),
                             style = MaterialTheme.typography.titleMedium.copy(fontFamily = AmorDisplayLetterFont),
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Text(
-                        text = "Actual: ${computed.species.emoji} ${computed.petName} · Nv.${computed.level}",
+                        text = stringResource(R.string.settings_pet_current_fmt, "${computed.species.emoji} ${computed.petName}", computed.level),
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = AmorMetaSnasmFont),
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -2102,7 +2129,7 @@ private fun SettingsPetPickerCard(
             OutlinedTextField(
                 value = petNameInput,
                 onValueChange = { petNameInput = it },
-                label = { Text("Nombre de la mascota") },
+                label = { Text(stringResource(R.string.settings_pet_name_label)) },
                 singleLine = true,
                 shape = amorControlShape(),
                 modifier = Modifier
@@ -2150,7 +2177,7 @@ private fun SettingsPetPickerCard(
                         .testTag("settings_save_pet_button")
                 ) {
                     Text(
-                        text = "Guardar ${selectedSpecies.emoji}",
+                        text = stringResource(R.string.settings_pet_save_fmt, selectedSpecies.emoji),
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false,
@@ -2167,7 +2194,7 @@ private fun SettingsPetPickerCard(
                         .testTag("settings_open_pet_hub_button")
                 ) {
                     Text(
-                        text = "Ver Mascota",
+                        text = stringResource(R.string.settings_pet_view_btn),
                         fontFamily = AmorMetaSnasmFont,
                         maxLines = 1,
                         softWrap = false,

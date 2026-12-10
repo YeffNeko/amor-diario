@@ -91,8 +91,17 @@ fun AmorEntrySplashOverlay(
     ) {
         val isGlass = themePreset == AmorThemePreset.LIQUID_GLASS
         val isPipBoy = themePreset == AmorThemePreset.FALLOUT_VAULT3
-        val badgeShape = if (isPipBoy) RoundedCornerShape(4.dp) else RoundedCornerShape(999.dp)
-        val emblemShape = if (isPipBoy) RoundedCornerShape(10.dp) else RoundedCornerShape(26.dp)
+        val isPokedex = themePreset == AmorThemePreset.POKEDEX_TRAINER
+        val badgeShape = when {
+            isPipBoy -> RoundedCornerShape(4.dp)
+            isPokedex -> RoundedCornerShape(10.dp)
+            else -> RoundedCornerShape(999.dp)
+        }
+        val emblemShape = when {
+            isPipBoy -> RoundedCornerShape(10.dp)
+            isPokedex -> RoundedCornerShape(18.dp)
+            else -> RoundedCornerShape(26.dp)
+        }
         val bgColor = MaterialTheme.colorScheme.background
         val bgGlowColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
 
@@ -130,12 +139,18 @@ fun AmorEntrySplashOverlay(
                         .size(96.dp)
                         .clip(emblemShape)
                         .then(
-                            if (isGlass) {
-                                Modifier
+                            when {
+                                isGlass -> Modifier
                                     .background(Color.White.copy(alpha = 0.64f), emblemShape)
                                     .border(liquidGlassSpecularBorder(), emblemShape)
-                            } else {
-                                Modifier
+                                isPokedex -> Modifier
+                                    .background(Color(0xFF121926).copy(alpha = 0.94f), emblemShape)
+                                    .border(
+                                        2.dp,
+                                        Brush.linearGradient(listOf(Color(0xFFFF3B4E), Color(0xFF00E5FF))),
+                                        emblemShape
+                                    )
+                                else -> Modifier
                                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.90f), emblemShape)
                                     .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), emblemShape)
                             }
@@ -147,14 +162,18 @@ fun AmorEntrySplashOverlay(
                         contentDescription = "Amor Diario",
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(if (isPipBoy) RoundedCornerShape(6.dp) else RoundedCornerShape(20.dp))
+                            .clip(if (isPipBoy) RoundedCornerShape(6.dp) else if (isPokedex) RoundedCornerShape(13.dp) else RoundedCornerShape(20.dp))
                     )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = if (isPipBoy) "AMOR_DIARIO_OS" else "Amor Diario",
+                    text = when {
+                        isPipBoy -> "AMOR_DIARIO_OS"
+                        isPokedex -> "AMOR DIARIO · DEX"
+                        else -> "Amor Diario"
+                    },
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = if (isGlass) Color.White else MaterialTheme.colorScheme.primary
@@ -172,7 +191,7 @@ fun AmorEntrySplashOverlay(
                     border = if (isGlass) liquidGlassSpecularBorder(0.85f) else null
                 ) {
                     Text(
-                        text = "${themePreset.emoji} ${themePreset.displayName} · v5.0.0",
+                        text = "${themePreset.emoji} ${themePreset.displayName} · v7.3.G",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,

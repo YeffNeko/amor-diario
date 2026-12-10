@@ -126,7 +126,10 @@ import com.example.amordiario.data.CoupleMemberStatusDoc
 import com.example.amordiario.data.LovePreferences
 import com.example.amordiario.data.LoveRepository
 import com.example.amordiario.data.PetLifecycleHelper
+import com.example.amordiario.data.SleepHelper
+import com.example.amordiario.data.SleepQualityLevel
 import com.example.amordiario.data.UsernameHelper
+import com.example.amordiario.data.WeeklyGameLogic
 import com.example.amordiario.notifications.LoveNotificationManager
 import com.example.amordiario.ui.AiUiState
 import com.example.amordiario.ui.LoveViewModel
@@ -387,11 +390,6 @@ class MainActivity : ComponentActivity() {
                                     AuthScreen(
                                         themePreset = themePreset,
                                         isDark = themePreset.isDark,
-                                        appLanguage = appLanguage,
-                                        onSelectLanguage = { lang ->
-                                            soundManager.play(AppSoundEffect.CHIP_SELECT)
-                                            rootScope.launch { preferences.setAppLanguage(lang) }
-                                        },
                                         onAuthSuccess = { /* AuthStateListener emits Authenticated automatically */ }
                                     )
                                 }
@@ -572,6 +570,11 @@ private fun AuthenticatedAmorApp(
     val specialDateMillis by viewModel.specialDateMillis.collectAsStateWithLifecycle()
     val sleepLogs by viewModel.sleepLogs.collectAsStateWithLifecycle()
     val autoSleepState by viewModel.autoSleepState.collectAsStateWithLifecycle()
+    val healthConnectAvailability by viewModel.healthConnectAvailability.collectAsStateWithLifecycle()
+    val healthConnectGranted by viewModel.healthConnectGranted.collectAsStateWithLifecycle()
+    val healthConnectSyncing by viewModel.healthConnectSyncing.collectAsStateWithLifecycle()
+    val activeWeekKey = remember { WeeklyGameLogic.currentWeekKey() }
+    val localWeekly3dScores by viewModel.localWeekly3dScoresFlow(activeWeekKey).collectAsStateWithLifecycle(initialValue = 0 to 0)
     val friendConnections by viewModel.friendConnections.collectAsStateWithLifecycle()
     val selectedFriendConnection by viewModel.selectedFriendConnection.collectAsStateWithLifecycle()
     val selectedFriendNotes by viewModel.selectedFriendNotes.collectAsStateWithLifecycle()
@@ -666,7 +669,10 @@ private fun AuthenticatedAmorApp(
             } else {
                 scope.launch {
                     snackbarHostState.showSnackbar(
-                        "Activa permiso de micrófono${if (callType == CallType.VIDEO) " y cámara" else ""} para llamar."
+                        context.getString(
+                            if (callType == CallType.VIDEO) R.string.main_call_perm_video
+                            else R.string.main_call_perm_voice
+                        )
                     )
                 }
             }
@@ -714,6 +720,7 @@ private fun AuthenticatedAmorApp(
                 Lifecycle.Event.ON_RESUME -> {
                     viewModel.ensureInitializedIfNeeded()
                     viewModel.setPresenceOnline(true)
+                    viewModel.refreshHealthConnectStatus()
                     scope.launch(Dispatchers.IO) {
                         runCatching {
                             com.example.amordiario.sleep.AutoSleepMonitor.onAppResumed(context)
@@ -910,9 +917,9 @@ private fun AuthenticatedAmorApp(
             val body = when (msg.msgType) {
                 "voice" -> "🎤 Audio (${msg.audioDurationSec ?: 1L}s)"
                 "noteit" -> "🎨 NoteIt: ${msg.messageText.ifBlank { "Dibujo" }}"
-                "hug" -> "🫂 Abrazo virtual"
+                "hug" -> "🫂 Abrazo Virtual"
                 "letter" -> "💌 Carta romántica"
-                else -> msg.messageText.ifBlank { msg.stickerEmoji ?: "💬" }
+                else -> msg.messageText.ifBlank { msg.stickerEmoji ?: "" }
             }.replace("\n", " ").trim().take(52)
             "$who: $body"
         }
@@ -946,6 +953,23 @@ private fun AuthenticatedAmorApp(
         val partnerStatusTs = partnerStatus?.lastActiveAtMillis
             ?: partnerStatus?.updatedAt?.toDate()?.time
             ?: 0L
+        val myLatestSleep = sleepLogs.firstOrNull { it.userId == user.uid }
+        val partnerLatestSleep = sleepLogs.firstOrNull { it.userId != user.uid }
+        val mySleepSummary = myLatestSleep?.let {
+            val q = SleepQualityLevel.fromKey(it.qualityKey)
+            "${q.emoji} ${SleepHelper.formatDuration(it.durationMinutes)} · ${SleepHelper.formatClockMinutes(it.bedTimeMinutes)}→${SleepHelper.formatClockMinutes(it.wakeTimeMinutes)}"
+        }.orEmpty()
+        val partnerSleepSummary = partnerLatestSleep?.let {
+            val q = SleepQualityLevel.fromKey(it.qualityKey)
+            "${q.emoji} ${SleepHelper.formatDuration(it.durationMinutes)}"
+        }.orEmpty()
+        val sleepSourceLabel = when {
+            myLatestSleep == null -> ""
+            myLatestSleep.isFromWatch() -> context.getString(R.string.sleep_source_watch)
+            myLatestSleep.isHealthConnect() -> context.getString(R.string.sleep_source_hc)
+            myLatestSleep.isAutoDetected() -> context.getString(R.string.sleep_source_auto)
+            else -> context.getString(R.string.sleep_source_manual)
+        }
 
         return WearSummaryPayload(
             coupleTitle = "$myName & $partnerName",
@@ -971,8 +995,11 @@ private fun AuthenticatedAmorApp(
             myQuestionAnswered = myAnswered,
             partnerQuestionAnswered = partnerAnswered,
             recentMessagesCompact = compactWearMessages(chatMessages, user.uid),
-            appVersion = "5.0.0",
-            bondMode = bondMode.key
+            appVersion = "7.3.G",
+            bondMode = bondMode.key,
+            mySleepSummary = mySleepSummary,
+            partnerSleepSummary = partnerSleepSummary,
+            sleepSourceLabel = sleepSourceLabel
         )
     }
 
@@ -982,6 +1009,7 @@ private fun AuthenticatedAmorApp(
         coupleMembers,
         chatMessages,
         blindAnswers,
+        sleepLogs,
         myWeather,
         partnerWeather,
         latestNoteItImageBase64,
@@ -1012,7 +1040,7 @@ private fun AuthenticatedAmorApp(
                 )
                 "reply" -> viewModel.sendChatMessage(
                     text = action.label,
-                    stickerEmoji = action.emojiOrValue.ifBlank { "💬" },
+                    stickerEmoji = action.emojiOrValue.ifBlank { null },
                     msgType = "text"
                 )
             }
@@ -1067,8 +1095,8 @@ private fun AuthenticatedAmorApp(
         val ok = AmorWidgetProvider.pinProvider(context, providerClass)
         Toast.makeText(
             context,
-            if (ok) "Confirma añadir el widget \"${option.title}\" en tu pantalla."
-            else "Mantén presionada tu pantalla de inicio y elige Widgets > Amor Diario.",
+            if (ok) context.getString(R.string.main_widget_pin_confirm_fmt, option.title)
+            else context.getString(R.string.main_widget_pin_manual),
             Toast.LENGTH_LONG
         ).show()
     }
@@ -1077,9 +1105,11 @@ private fun AuthenticatedAmorApp(
     val hideNavForLandscapeChat = isLandscape && currentTab == NavDestination.CHAT
     val isGlassTheme = themePreset == AmorThemePreset.LIQUID_GLASS
     val isPipBoyTheme = themePreset == AmorThemePreset.FALLOUT_VAULT3
+    val isPokedexTheme = themePreset == AmorThemePreset.POKEDEX_TRAINER
     val navChromeColor = when {
         isGlassTheme -> Color.White.copy(alpha = 0.64f)
         isPipBoyTheme -> Color(0xFF040E06).copy(alpha = 0.98f)
+        isPokedexTheme -> Color(0xFF101723).copy(alpha = 0.98f)
         else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.98f)
     }
 
@@ -1103,6 +1133,7 @@ private fun AuthenticatedAmorApp(
                             bondMode = bondMode,
                             isGlassTheme = isGlassTheme,
                             isPipBoyTheme = isPipBoyTheme,
+                            isPokedexTheme = isPokedexTheme,
                             onSelectTab = { dest ->
                                 soundManager.play(AppSoundEffect.NAV_TAB)
                                 showFriendsSpace = false
@@ -1128,6 +1159,13 @@ private fun AuthenticatedAmorApp(
                                 isPipBoyTheme -> Modifier.border(
                                     border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)),
                                     shape = RoundedCornerShape(0.dp)
+                                )
+                                isPokedexTheme -> Modifier.border(
+                                    border = BorderStroke(
+                                        1.4.dp,
+                                        Brush.verticalGradient(listOf(Color(0xFFFF3B4E), Color(0xFF00E5FF)))
+                                    ),
+                                    shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
                                 )
                                 else -> Modifier
                             }
@@ -1198,7 +1236,7 @@ private fun AuthenticatedAmorApp(
                                                 }
                                             }
                                         ) {
-                                            Text("Cambiar cuenta")
+                                            Text(stringResource(R.string.main_switch_account))
                                         }
                                         Button(
                                             onClick = {
@@ -1207,7 +1245,7 @@ private fun AuthenticatedAmorApp(
                                             },
                                             shape = RoundedCornerShape(10.dp)
                                         ) {
-                                            Text("Reintentar")
+                                            Text(stringResource(R.string.varka_dialog_retry))
                                         }
                                     }
                                 }
@@ -1216,10 +1254,10 @@ private fun AuthenticatedAmorApp(
 
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             val currentProfile = profile
-                            val myName = currentProfile?.boyfriendName ?: "Tú"
+                            val myName = currentProfile?.boyfriendName ?: stringResource(R.string.common_you)
                             val partnerNick = currentProfile?.girlfriendNickname
                                 ?.ifBlank { currentProfile.girlfriendName }
-                                ?: "Mi Amor"
+                                ?: stringResource(R.string.common_my_love)
 
                             val lastReadSelf = selfStatus?.lastReadChatMillis ?: 0L
                             val latestPartnerMsgMillis = chatMessages.lastOrNull { it.senderUid != user.uid }?.createdAt?.toDate()?.time ?: 0L
@@ -1523,6 +1561,12 @@ private fun AuthenticatedAmorApp(
                                     },
                                     onTriggerHearts = { viewModel.triggerHearts() },
                                     bondMode = bondMode,
+                                    currentUserId = user.uid,
+                                    partnerUid = partnerStatus?.userId ?: profile?.partnerUid.orEmpty(),
+                                    localWeeklyScores = localWeekly3dScores,
+                                    onAddWeekly3DPoints = { forMe, delta, currentDisplayed ->
+                                        viewModel.recordWeekly3DGameScore(forMe, delta, currentDisplayed)
+                                    },
                                     isWideLayout = isWideLayout
                                 )
 
@@ -1650,7 +1694,12 @@ private fun AuthenticatedAmorApp(
                                     },
                                     onUpdateSleepWindow = { startMin, endMin ->
                                         viewModel.setAutoSleepWindow(startMin, endMin)
-                                    }
+                                    },
+                                    healthConnectAvailability = healthConnectAvailability,
+                                    healthConnectGranted = healthConnectGranted,
+                                    healthConnectSyncing = healthConnectSyncing,
+                                    onRefreshHealthConnectStatus = { viewModel.refreshHealthConnectStatus() },
+                                    onSyncHealthConnect = { viewModel.syncSleepFromHealthConnect() }
                                 )
 
                                 NavDestination.SETTINGS -> SettingsScreen(
@@ -1696,7 +1745,7 @@ private fun AuthenticatedAmorApp(
                                             petName = petName,
                                             outfit = outfitKey,
                                             happinessDelta = 5L,
-                                            feedbackMessage = "¡Mascota guardada: $petName! 🐾"
+                                            feedbackMessage = context.getString(R.string.main_pet_saved_fmt, petName)
                                         )
                                     },
                                     onOpenPetHub = {
@@ -1743,8 +1792,10 @@ private fun AuthenticatedAmorApp(
                                             val synced = PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
                                             soundManager.play(if (synced) AppSoundEffect.SUCCESS else AppSoundEffect.ALERT)
                                             snackbarHostState.showSnackbar(
-                                                if (synced) "⌚ Datos sincronizados con tu reloj Wear OS"
-                                                else "⌚ No se detectó un reloj emparejado ahora; se sincronizará al conectar"
+                                                context.getString(
+                                                    if (synced) R.string.main_wear_synced_ok
+                                                    else R.string.main_wear_synced_pending
+                                                )
                                             )
                                         }
                                     },
@@ -1766,20 +1817,25 @@ private fun AuthenticatedAmorApp(
                             if (!showFriendsSpace && currentTab in setOf(
                                     NavDestination.HOME,
                                     NavDestination.DISTANCE,
-                                    NavDestination.GAMES,
                                     NavDestination.OUR_LOVE
                                 ) && !callUiState.isActive
                             ) {
                                 val isPipBoy = isPipBoyTerminalTheme()
-                                val varkaShape = if (isPipBoy) RoundedCornerShape(10.dp) else RoundedCornerShape(999.dp)
+                                val varkaShape = when {
+                                    isPipBoy -> RoundedCornerShape(10.dp)
+                                    isPokedexTheme -> RoundedCornerShape(14.dp)
+                                    else -> RoundedCornerShape(999.dp)
+                                }
                                 val varkaBg = when {
                                     isGlassTheme -> Color.White.copy(alpha = 0.78f)
                                     isPipBoy -> MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                                    isPokedexTheme -> Color(0xFF131B29).copy(alpha = 0.96f)
                                     else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f)
                                 }
                                 val varkaContent = when {
                                     isGlassTheme -> MaterialTheme.colorScheme.onSurface
                                     isPipBoy -> MaterialTheme.colorScheme.primary
+                                    isPokedexTheme -> Color(0xFF00E5FF)
                                     else -> MaterialTheme.colorScheme.onPrimaryContainer
                                 }
                                 Surface(
@@ -1810,11 +1866,15 @@ private fun AuthenticatedAmorApp(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.AutoAwesome,
-                                            contentDescription = "Abrir asistente Varka",
+                                            contentDescription = stringResource(R.string.main_varka_fab_desc),
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
-                                            text = if (isPipBoy) "VARKA_AI" else "Varka",
+                                            text = when {
+                                                isPipBoy -> "VARKA_AI"
+                                                isPokedexTheme -> "VARKA DEX"
+                                                else -> "Varka"
+                                            },
                                             style = MaterialTheme.typography.labelLarge.copy(fontFamily = AmorMetaSnasmFont),
                                             fontWeight = FontWeight.Bold
                                         )
@@ -1834,7 +1894,7 @@ private fun AuthenticatedAmorApp(
         FriendRequestDialog(
             myHandle = profile?.effectiveHandleDisplay().orEmpty(),
             memberCount = coupleRoom?.memberUids?.size ?: 1,
-            partnerDisplayName = profile?.girlfriendName ?: "Mi Amor",
+            partnerDisplayName = profile?.girlfriendName ?: stringResource(R.string.common_my_love),
             currentMode = coupleRoom?.relationshipMode ?: "distance",
             initialSearchHandle = initialInviteQuery,
             searchResult = searchHandleResult,
@@ -1901,7 +1961,7 @@ private fun AuthenticatedAmorApp(
         val activeProf = profile
         val partnerName = partnerStatus?.displayName?.ifBlank { null }
             ?: activeProf?.girlfriendNickname?.ifBlank { activeProf.girlfriendName }
-            ?: "Tu Vínculo"
+            ?: stringResource(R.string.main_your_bond)
         VideoCallDialog(
             partnerName = partnerName,
             onStartInAppVideoCall = { launchCallWithPermissions(CallType.VIDEO) },
@@ -1984,16 +2044,16 @@ private fun AuthenticatedAmorApp(
 
     if (showSleepDialog) {
         val activeProf = profile
-        val myName = activeProf?.boyfriendName ?: "Tú"
+        val myName = activeProf?.boyfriendName ?: stringResource(R.string.common_you)
         val partnerNick = activeProf?.girlfriendNickname
             ?.ifBlank { activeProf.girlfriendName }
-            ?: "Tu Pareja"
+            ?: stringResource(R.string.sleep_partner_fallback_couple)
         AlertDialog(
             onDismissRequest = {
                 soundManager.play(AppSoundEffect.TAP)
                 showSleepDialog = false
             },
-            title = { Text("Registro de Sueño 🌙", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.sleep_dialog_title), fontWeight = FontWeight.Bold) },
             text = {
                 Column(
                     modifier = Modifier
@@ -2017,7 +2077,12 @@ private fun AuthenticatedAmorApp(
                         },
                         onUpdateSleepWindow = { startMin, endMin ->
                             viewModel.setAutoSleepWindow(startMin, endMin)
-                        }
+                        },
+                        healthConnectAvailability = healthConnectAvailability,
+                        healthConnectGranted = healthConnectGranted,
+                        healthConnectSyncing = healthConnectSyncing,
+                        onRefreshHealthConnectStatus = { viewModel.refreshHealthConnectStatus() },
+                        onSyncHealthConnect = { viewModel.syncSleepFromHealthConnect() }
                     )
                 }
             },
@@ -2026,7 +2091,7 @@ private fun AuthenticatedAmorApp(
                     soundManager.play(AppSoundEffect.TAP)
                     showSleepDialog = false
                 }) {
-                    Text("Cerrar")
+                    Text(stringResource(R.string.varka_dialog_close))
                 }
             }
         )
@@ -2056,10 +2121,12 @@ private fun CoreLinkBottomDock(
     bondMode: BondMode,
     isGlassTheme: Boolean,
     isPipBoyTheme: Boolean,
+    isPokedexTheme: Boolean = false,
     onSelectTab: (NavDestination) -> Unit
 ) {
     val dockShape = when {
         isPipBoyTheme -> RoundedCornerShape(0.dp)
+        isPokedexTheme -> RoundedCornerShape(18.dp)
         isGlassTheme -> RoundedCornerShape(30.dp)
         else -> RoundedCornerShape(28.dp)
     }
@@ -2076,11 +2143,16 @@ private fun CoreLinkBottomDock(
 
     val dockContainerColor = when {
         isPipBoyTheme -> Color(0xFF040D06).copy(alpha = 0.98f)
+        isPokedexTheme -> Color(0xFF101723).copy(alpha = 0.97f)
         isGlassTheme -> Color.White.copy(alpha = 0.62f)
         else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.98f)
     }
     val dockBorder = when {
         isPipBoyTheme -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.88f))
+        isPokedexTheme -> BorderStroke(
+            1.5.dp,
+            Brush.horizontalGradient(listOf(Color(0xFFFF3B4E), Color(0xFF00E5FF)))
+        )
         isGlassTheme -> liquidGlassSpecularBorder(1f)
         else -> BorderStroke(0.9.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
     }
@@ -2138,20 +2210,24 @@ private fun CoreLinkBottomDock(
 
                         val itemShape = when {
                             isPipBoyTheme -> RoundedCornerShape(2.dp)
+                            isPokedexTheme -> RoundedCornerShape(12.dp)
                             isGlassTheme -> RoundedCornerShape(22.dp)
                             else -> RoundedCornerShape(20.dp)
                         }
                         val pillBg = when {
                             selected && isPipBoyTheme -> MaterialTheme.colorScheme.primary
+                            selected && isPokedexTheme -> Color(0xFFFF3B4E).copy(alpha = 0.22f)
                             selected && isGlassTheme -> Color.White.copy(alpha = 0.88f)
                             selected -> MaterialTheme.colorScheme.primaryContainer
                             else -> Color.Transparent
                         }
                         val tintColor = when {
                             selected && isPipBoyTheme -> MaterialTheme.colorScheme.onPrimary
+                            selected && isPokedexTheme -> Color(0xFF00E5FF)
                             selected && isGlassTheme -> MaterialTheme.colorScheme.primary
                             selected -> MaterialTheme.colorScheme.primary
                             isPipBoyTheme -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                            isPokedexTheme -> Color(0xFF9DB5D1)
                             isGlassTheme -> Color(0xFF1E3A5F)
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
@@ -2174,6 +2250,11 @@ private fun CoreLinkBottomDock(
                                     } else if (selected && isPipBoyTheme) {
                                         Modifier.border(
                                             BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                                            itemShape
+                                        )
+                                    } else if (selected && isPokedexTheme) {
+                                        Modifier.border(
+                                            BorderStroke(1.1.dp, Color(0xFF00E5FF).copy(alpha = 0.85f)),
                                             itemShape
                                         )
                                     } else {
