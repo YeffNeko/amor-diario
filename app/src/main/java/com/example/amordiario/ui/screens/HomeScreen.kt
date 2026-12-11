@@ -52,12 +52,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,6 +81,7 @@ import com.example.amordiario.R
 import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.data.BlindQuestionAnswerDoc
 import com.example.amordiario.data.BondMode
+import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
 import com.example.amordiario.data.CoupleMemoryDoc
@@ -88,12 +92,19 @@ import com.example.amordiario.data.FriendshipRequestDoc
 import com.example.amordiario.data.GentleStreakSummary
 import com.example.amordiario.data.LoveMessage
 import com.example.amordiario.data.PetLifecycleHelper
+import com.example.amordiario.data.SharedStreakSummary
 import com.example.amordiario.data.SleepRecordDoc
 import com.example.amordiario.data.SpecialDateItem
+import com.example.amordiario.data.ThinkingStatusLogic
+import com.example.amordiario.data.ThinkingStatusState
 import com.example.amordiario.data.UserProfileDoc
+import com.example.amordiario.data.WeeklyRhythmLogic
 import com.example.amordiario.ui.components.AmorGlassCard
 import com.example.amordiario.ui.components.BlindDailyQuestionCard
+import com.example.amordiario.ui.components.NightWindDownBannerCard
 import com.example.amordiario.ui.components.SleepSummaryBannerCard
+import com.example.amordiario.ui.components.WeeklyGoalBannerCard
+import com.example.amordiario.ui.components.WeeklyMomentsRecapDialog
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
 import com.example.amordiario.ui.components.amorCardShape
@@ -150,6 +161,7 @@ fun HomeScreen(
     sleepLogs: List<SleepRecordDoc> = emptyList(),
     upcomingSpecialDates: List<SpecialDateItem> = emptyList(),
     gentleStreak: GentleStreakSummary? = null,
+    sharedStreak: SharedStreakSummary? = null,
     friendCount: Int = 0,
     showQuickGuide: Boolean = false,
     onDismissQuickGuide: () -> Unit = {},
@@ -157,6 +169,13 @@ fun HomeScreen(
     onOpenFriendsSpace: () -> Unit = {},
     onOpenSleepLogger: () -> Unit = {},
     autoSleepState: com.example.amordiario.data.AutoSleepTrackerState = com.example.amordiario.data.AutoSleepTrackerState(),
+    onPublishThinkingStatus: (message: String, emoji: String, durationHours: Long) -> Unit = { _, _, _ -> },
+    onClearThinkingStatus: () -> Unit = {},
+    onReactToBlindAnswer: (dayKey: String, questionId: String, questionText: String, emoji: String, label: String) -> Unit = { _, _, _, _, _ -> },
+    chatMessages: List<CoupleChatMessageDoc> = emptyList(),
+    localWeekly3dScores: Pair<Int, Int> = 0 to 0,
+    nightReminderEnabled: Boolean = true,
+    healthConnectGranted: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val soundManager = LocalSoundManager.current
@@ -192,6 +211,80 @@ fun HomeScreen(
     val selfStatus = coupleMembers.firstOrNull { it.userId == currentUserId }
     val partnerStatus = coupleMembers.firstOrNull { it.userId != currentUserId }
     var openLetterModal by remember { mutableStateOf(false) }
+
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+    val partnerThinking = remember(memories, currentUserId, nowMillis) {
+        ThinkingStatusLogic.resolveActiveThinkingStatus(
+            memories = memories,
+            excludeAuthorUid = currentUserId,
+            nowMillis = nowMillis
+        )
+    }
+    val myThinking = remember(memories, currentUserId, nowMillis) {
+        ThinkingStatusLogic.resolveActiveThinkingStatus(
+            memories = memories,
+            targetAuthorUid = currentUserId,
+            nowMillis = nowMillis
+        )
+    }
+    var showThinkingDialog by remember { mutableStateOf(false) }
+    var showWeeklyRecapDialog by remember { mutableStateOf(false) }
+    var customThinkingNote by remember { mutableStateOf("") }
+    var selectedThinkingHours by remember { mutableLongStateOf(ThinkingStatusLogic.DEFAULT_DURATION_HOURS) }
+
+    val partnerUidResolved = partnerStatus?.userId ?: profile?.partnerUid.orEmpty()
+    val weeklyRecap = remember(
+        currentUserId,
+        partnerUidResolved,
+        myName,
+        partnerName,
+        blindAnswers,
+        memories,
+        chatMessages,
+        sleepLogs,
+        sharedStreak,
+        localWeekly3dScores,
+        nowMillis
+    ) {
+        WeeklyRhythmLogic.computeWeeklyRhythmRecap(
+            myUid = currentUserId,
+            partnerUid = partnerUidResolved,
+            myName = myName,
+            partnerName = partnerName,
+            blindAnswers = blindAnswers,
+            memories = memories,
+            messages = chatMessages,
+            sleepLogs = sleepLogs,
+            sharedStreakDays = sharedStreak?.sharedDaysStreak ?: 0L,
+            local3dMyScore = localWeekly3dScores.first,
+            local3dPartnerScore = localWeekly3dScores.second,
+            nowMillis = nowMillis
+        )
+    }
+
+    val windDownState = remember(
+        nowMillis,
+        autoSleepState.windowStartMinutes,
+        nightReminderEnabled,
+        sleepLogs,
+        currentUserId,
+        healthConnectGranted
+    ) {
+        WeeklyRhythmLogic.evaluateNightWindDown(
+            nowMillis = nowMillis,
+            windowStartMinutes = autoSleepState.windowStartMinutes,
+            nightReminderEnabled = nightReminderEnabled,
+            sleepLogs = sleepLogs,
+            currentUserId = currentUserId,
+            healthConnectGranted = healthConnectGranted
+        )
+    }
 
     val pendingRecipes = remember(recipes) { recipes.count { it.status != "completed" } }
     val pendingWishes = remember(wishlistItems) { wishlistItems.count { it.status != "completed" } }
@@ -888,6 +981,23 @@ fun HomeScreen(
                         }
                     }
 
+                    if (sharedStreak != null && sharedStreak.sharedDaysStreak > 0L) {
+                        Surface(
+                            shape = pillShape,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.82f),
+                            border = amorCardBorder(),
+                            modifier = Modifier.testTag("home_shared_streak_pill")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.home_shared_streak_fmt, sharedStreak.sharedDaysStreak),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+
                     upcomingSpecialDates.take(3).forEach { dateItem ->
                         val countdown = when (dateItem.daysRemaining) {
                             0L -> stringResource(R.string.common_today_excl)
@@ -911,6 +1021,29 @@ fun HomeScreen(
                     }
                 }
             }
+
+            ThinkingOfYouStatusCard(
+                partnerName = partnerName,
+                partnerThinking = partnerThinking,
+                myThinking = myThinking,
+                nowMillis = nowMillis,
+                isGlass = isGlass,
+                isPipBoy = isPipBoy,
+                isPokedex = isPokedex,
+                onOpenCustomDialog = {
+                    soundManager?.play(AppSoundEffect.CARD_OPEN)
+                    customThinkingNote = myThinking?.message.orEmpty()
+                    showThinkingDialog = true
+                },
+                onQuickPublish = { msg, emoji ->
+                    soundManager?.play(AppSoundEffect.CHIP_SELECT)
+                    onPublishThinkingStatus(msg, emoji, ThinkingStatusLogic.DEFAULT_DURATION_HOURS)
+                },
+                onClearMyThinking = {
+                    soundManager?.play(AppSoundEffect.TAP)
+                    onClearThinkingStatus()
+                }
+            )
 
             Row(
                 modifier = Modifier
@@ -967,6 +1100,20 @@ fun HomeScreen(
 
     val wellnessAndFriendsRow: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            NightWindDownBannerCard(
+                windDownState = windDownState,
+                onOpenSleepLogger = onOpenSleepLogger
+            )
+
+            WeeklyGoalBannerCard(
+                goal = weeklyRecap.weeklyGoal,
+                myName = myName,
+                partnerName = partnerName,
+                activeDaysCount = weeklyRecap.activeDaysCount,
+                onOpenRecap = { showWeeklyRecapDialog = true },
+                onOpenCapsules = { onOpenHubTab(7) }
+            )
+
             SleepSummaryBannerCard(
                 myLatestSleep = myLatestSleep,
                 partnerLatestSleep = partnerLatestSleep,
@@ -1584,8 +1731,10 @@ fun HomeScreen(
                                 myName = myName,
                                 partnerName = partnerName,
                                 blindAnswers = blindAnswers,
+                                memories = memories,
                                 onSubmitAnswer = onSubmitBlindAnswer,
                                 onShareUnlockedToChat = onShareBlindToChat,
+                                onReactToAnswer = onReactToBlindAnswer,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             wellnessAndFriendsRow()
@@ -1603,8 +1752,10 @@ fun HomeScreen(
                         myName = myName,
                         partnerName = partnerName,
                         blindAnswers = blindAnswers,
+                        memories = memories,
                         onSubmitAnswer = onSubmitBlindAnswer,
-                        onShareUnlockedToChat = onShareBlindToChat
+                        onShareUnlockedToChat = onShareBlindToChat,
+                        onReactToAnswer = onReactToBlindAnswer
                     )
                 }
                 item { wellnessAndFriendsRow() }
@@ -1724,6 +1875,335 @@ fun HomeScreen(
                 }
             }
         )
+    }
+
+    if (showThinkingDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                soundManager?.play(AppSoundEffect.TAP)
+                showThinkingDialog = false
+            },
+            shape = amorCardShape(),
+            title = {
+                Text(
+                    text = stringResource(R.string.thinking_dialog_title),
+                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = AmorDisplayLetterFont),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = customThinkingNote,
+                        onValueChange = { customThinkingNote = it.take(140) },
+                        label = { Text(stringResource(R.string.thinking_dialog_input_label)) },
+                        singleLine = true,
+                        shape = amorControlShape(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_thinking_dialog_input")
+                    )
+                    Text(
+                        text = stringResource(R.string.thinking_dialog_duration_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ThinkingStatusLogic.durationOptionsHours.forEach { hours ->
+                            val selected = selectedThinkingHours == hours
+                            Surface(
+                                onClick = {
+                                    soundManager?.play(AppSoundEffect.CHIP_SELECT)
+                                    selectedThinkingHours = hours
+                                },
+                                shape = amorControlShape(),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                },
+                                border = if (selected) {
+                                    BorderStroke(1.3.dp, MaterialTheme.colorScheme.primary)
+                                } else {
+                                    amorCardBorder()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("home_thinking_duration_${hours}h")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = stringResource(R.string.thinking_duration_hours_fmt, hours),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                val defaultMiss = stringResource(R.string.thinking_preset_miss)
+                Button(
+                    onClick = {
+                        val finalMsg = customThinkingNote.trim().ifBlank { defaultMiss }
+                        soundManager?.play(AppSoundEffect.SUCCESS)
+                        onPublishThinkingStatus(finalMsg, "💭", selectedThinkingHours)
+                        showThinkingDialog = false
+                    },
+                    shape = amorControlShape(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("home_thinking_dialog_submit")
+                ) {
+                    Text(stringResource(R.string.thinking_dialog_send_btn), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        soundManager?.play(AppSoundEffect.TAP)
+                        showThinkingDialog = false
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
+
+    if (showWeeklyRecapDialog) {
+        WeeklyMomentsRecapDialog(
+            recap = weeklyRecap,
+            myName = myName,
+            partnerName = partnerName,
+            onOpenCapsules = { onOpenHubTab(7) },
+            onDismiss = { showWeeklyRecapDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun ThinkingOfYouStatusCard(
+    partnerName: String,
+    partnerThinking: ThinkingStatusState?,
+    myThinking: ThinkingStatusState?,
+    nowMillis: Long,
+    isGlass: Boolean,
+    isPipBoy: Boolean,
+    isPokedex: Boolean,
+    onOpenCustomDialog: () -> Unit,
+    onQuickPublish: (message: String, emoji: String) -> Unit,
+    onClearMyThinking: () -> Unit
+) {
+    @Composable
+    fun formatExpiry(state: ThinkingStatusState): String {
+        val (hrs, mins) = state.remainingHoursAndMinutes(nowMillis)
+        return if (hrs > 0L) {
+            stringResource(R.string.thinking_expires_hm_fmt, hrs, mins)
+        } else {
+            stringResource(R.string.thinking_expires_m_fmt, mins.coerceAtLeast(1L))
+        }
+    }
+
+    AmorGlassCard(
+        shape = amorCardShape(),
+        containerColor = if (isGlass) {
+            Color.White.copy(alpha = 0.56f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_thinking_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isPipBoy) "TEMP_SIGNAL // THINKING_OF_YOU"
+                        else if (isPokedex) "DEX // PENSANDO EN TI 💭"
+                        else stringResource(R.string.thinking_card_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = AmorDisplayLetterFont,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = stringResource(R.string.thinking_card_subtitle),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = onOpenCustomDialog,
+                    shape = amorControlShape(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("home_thinking_open_dialog_btn")
+                ) {
+                    Text(
+                        text = stringResource(R.string.thinking_card_action_open),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            if (partnerThinking != null) {
+                Surface(
+                    shape = amorSubcardShape(),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                    border = amorCardBorder(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_partner_thinking_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.thinking_partner_badge_fmt,
+                                partnerName,
+                                partnerThinking.emoji,
+                                partnerThinking.message
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = formatExpiry(partnerThinking),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = AmorMetaSnasmFont,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            if (myThinking != null) {
+                Surface(
+                    shape = amorSubcardShape(),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    border = amorCardBorder(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_self_thinking_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, top = 6.dp, end = 6.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(
+                                    R.string.thinking_self_badge_fmt,
+                                    myThinking.emoji,
+                                    myThinking.message
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = formatExpiry(myThinking),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        TextButton(
+                            onClick = onClearMyThinking,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("home_thinking_clear_btn")
+                        ) {
+                            Text(stringResource(R.string.thinking_clear_btn))
+                        }
+                    }
+                }
+            } else if (partnerThinking == null) {
+                Text(
+                    text = stringResource(R.string.thinking_empty_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ThinkingStatusLogic.presets.forEach { preset ->
+                    val label = when (preset.key) {
+                        "miss" -> stringResource(R.string.thinking_preset_miss)
+                        "busy" -> stringResource(R.string.thinking_preset_busy)
+                        "hug" -> stringResource(R.string.thinking_preset_hug)
+                        else -> stringResource(R.string.thinking_preset_soon)
+                    }
+                    Surface(
+                        onClick = { onQuickPublish(label, preset.emoji) },
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                        border = amorCardBorder(),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("home_thinking_preset_${preset.key}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(preset.emoji)
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

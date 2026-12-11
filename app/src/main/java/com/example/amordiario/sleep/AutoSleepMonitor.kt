@@ -17,10 +17,15 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.example.amordiario.R
+import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.LovePreferences
 import com.example.amordiario.data.LoveRepository
+import com.example.amordiario.data.NightReminderMode
 import com.example.amordiario.data.SleepDetectionLogic
 import com.example.amordiario.data.SleepHelper
+import com.example.amordiario.data.WeeklyRhythmLogic
+import com.example.amordiario.notifications.LoveNotificationManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -310,6 +315,44 @@ class AutoSleepPeriodicWorker(
         if (transition.nextState.hasPendingSync) {
             AutoSleepMonitor.triggerSyncNow(applicationContext, transition.delayMinutes)
         }
+        runCatching {
+            maybeNotifyNightWindDown(prefs, currentState.windowStartMinutes, nowMs)
+        }
         return Result.success()
+    }
+
+    private suspend fun maybeNotifyNightWindDown(
+        prefs: LovePreferences,
+        windowStartMinutes: Int,
+        nowMs: Long
+    ) {
+        val nightEnabled = prefs.isNightReminderEnabled()
+        if (!nightEnabled) return
+        val audioSnapshot = prefs.readAudioSnapshot()
+        if (!audioSnapshot.notificationsEnabled) return
+        val notifManager = LoveNotificationManager(applicationContext)
+        notifManager.syncAudioPreferences(
+            soundsEnabled = audioSnapshot.notificationSoundsEnabled,
+            vibEnabled = audioSnapshot.vibrationEnabled,
+            quietMode = audioSnapshot.quietModeEnabled
+        )
+        if (!notifManager.hasNotificationPermission()) return
+        val state = WeeklyRhythmLogic.evaluateNightWindDown(
+            nowMillis = nowMs,
+            windowStartMinutes = windowStartMinutes,
+            nightReminderEnabled = true,
+            sleepLogs = emptyList(),
+            currentUserId = "",
+            healthConnectGranted = HealthConnectSleepReader.hasSleepPermission(applicationContext)
+        )
+        if (state.mode == NightReminderMode.ACTIVE_WIND_DOWN) {
+            val todayKey = CoupleContentRepository.currentDayKey(nowMs)
+            if (prefs.tryMarkNightReminderSent(todayKey)) {
+                notifManager.showNightWindDownNotification(
+                    title = applicationContext.getString(R.string.sleep_night_notif_title),
+                    body = applicationContext.getString(R.string.sleep_night_notif_body_fmt, state.bedtimeLabel)
+                )
+            }
+        }
     }
 }

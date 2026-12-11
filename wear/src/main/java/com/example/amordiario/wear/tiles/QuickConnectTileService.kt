@@ -4,7 +4,6 @@ import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.ColorBuilders.argb
 import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.ResourceBuilders
-import androidx.wear.tiles.RequestBuilders
 import androidx.wear.protolayout.TimelineBuilders
 import androidx.wear.protolayout.material.Button
 import androidx.wear.protolayout.material.ButtonColors
@@ -12,6 +11,7 @@ import androidx.wear.protolayout.material.Text
 import androidx.wear.protolayout.material.Typography
 import androidx.wear.protolayout.material.layouts.MultiButtonLayout
 import androidx.wear.protolayout.material.layouts.PrimaryLayout
+import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
 import com.example.amordiario.wear.R
@@ -26,31 +26,50 @@ class QuickConnectTileService : TileService() {
         requestParams: RequestBuilders.TileRequest
     ): ListenableFuture<TileBuilders.Tile> {
         val clickedId = requestParams.currentState.lastClickableId
-        var justSentHeartbeat = false
+        var justSentAffection = false
+        var justRequestedSync = false
 
-        if (clickedId == CLICK_SEND_HEARTBEAT) {
-            justSentHeartbeat = true
-            WearHaptics.performHeartbeatPulse(applicationContext)
-            WearStateStore.recordTileHeartbeat(applicationContext)
-            WearStateStore.sendActionToPhone(
-                context = applicationContext,
-                type = "heartbeat",
-                emojiOrValue = "💓",
-                label = "Latido desde Tile del reloj"
-            ) { _ -> }
+        when (clickedId) {
+            CLICK_SEND_AFFECTION -> {
+                justSentAffection = true
+                WearHaptics.performHeartbeatPulse(applicationContext)
+                WearStateStore.sendQuickAffection(
+                    context = applicationContext,
+                    label = getString(R.string.wear_shortcut_affection)
+                )
+            }
+            CLICK_FORCE_SYNC -> {
+                justRequestedSync = true
+                WearHaptics.performSoftTap(applicationContext)
+                WearStateStore.requestInstantSync(applicationContext)
+            }
         }
 
         val snapshot = WearStateStore.load(applicationContext)
         val palette = wearTilePaletteForTheme(snapshot.themeKey)
 
-        val recentTileHeartbeat = justSentHeartbeat || (
-            snapshot.tileHeartbeatAtMillis > 0L &&
-                (System.currentTimeMillis() - snapshot.tileHeartbeatAtMillis) < 20_000L
+        val recentTileAffection = justSentAffection || (
+            snapshot.lastAffectionSentAtMillis > 0L &&
+                (System.currentTimeMillis() - snapshot.lastAffectionSentAtMillis) < 20_000L
+            )
+        val recentTileSync = justRequestedSync || (
+            snapshot.lastSyncRequestedAtMillis > 0L &&
+                (System.currentTimeMillis() - snapshot.lastSyncRequestedAtMillis) < 12_000L
             )
 
-        val heartbeatClickable = ModifiersBuilders.Clickable.Builder()
-            .setId(CLICK_SEND_HEARTBEAT)
+        val affectionClickable = ModifiersBuilders.Clickable.Builder()
+            .setId(CLICK_SEND_AFFECTION)
             .setOnClick(ActionBuilders.LoadAction.Builder().build())
+            .build()
+
+        val syncClickable = ModifiersBuilders.Clickable.Builder()
+            .setId(CLICK_FORCE_SYNC)
+            .setOnClick(ActionBuilders.LoadAction.Builder().build())
+            .build()
+
+        val statusClickable = ModifiersBuilders.Clickable.Builder()
+            .setId(CLICK_OPEN_STATUS)
+            .setOnClick(launchSectionAction("STATUS"))
             .build()
 
         val chatClickable = ModifiersBuilders.Clickable.Builder()
@@ -58,12 +77,7 @@ class QuickConnectTileService : TileService() {
             .setOnClick(launchSectionAction("CHAT"))
             .build()
 
-        val questionClickable = ModifiersBuilders.Clickable.Builder()
-            .setId(CLICK_OPEN_QUESTION)
-            .setOnClick(launchSectionAction("DAILY_QUESTION"))
-            .build()
-
-        val heartbeatBtn = Button.Builder(this, heartbeatClickable)
+        val affectionBtn = Button.Builder(this, affectionClickable)
             .setIconContent(RES_HEART)
             .setButtonColors(
                 ButtonColors(
@@ -71,7 +85,29 @@ class QuickConnectTileService : TileService() {
                     argb(palette.onAccentPrimary)
                 )
             )
-            .setContentDescription("Enviar latido rápido")
+            .setContentDescription(getString(R.string.wear_tile_affection_cd))
+            .build()
+
+        val syncBtn = Button.Builder(this, syncClickable)
+            .setIconContent(RES_SYNC)
+            .setButtonColors(
+                ButtonColors(
+                    argb(palette.surfaceButton),
+                    argb(palette.accentSecondary)
+                )
+            )
+            .setContentDescription(getString(R.string.wear_tile_sync_cd))
+            .build()
+
+        val statusBtn = Button.Builder(this, statusClickable)
+            .setIconContent(RES_STREAK)
+            .setButtonColors(
+                ButtonColors(
+                    argb(palette.surfaceButton),
+                    argb(palette.accentPrimary)
+                )
+            )
+            .setContentDescription(getString(R.string.wear_tile_status_cd))
             .build()
 
         val chatBtn = Button.Builder(this, chatClickable)
@@ -82,38 +118,34 @@ class QuickConnectTileService : TileService() {
                     argb(palette.textPrimary)
                 )
             )
-            .setContentDescription("Abrir respuestas rápidas de chat")
-            .build()
-
-        val questionBtn = Button.Builder(this, questionClickable)
-            .setIconContent(RES_QUESTION)
-            .setButtonColors(
-                ButtonColors(
-                    argb(palette.surfaceButton),
-                    argb(palette.accentSecondary)
-                )
-            )
-            .setContentDescription("Abrir pregunta del día")
+            .setContentDescription(getString(R.string.wear_tile_chat_cd))
             .build()
 
         val buttonsGrid = MultiButtonLayout.Builder()
-            .addButtonContent(heartbeatBtn)
+            .addButtonContent(affectionBtn)
+            .addButtonContent(syncBtn)
+            .addButtonContent(statusBtn)
             .addButtonContent(chatBtn)
-            .addButtonContent(questionBtn)
             .build()
 
-        val headerTitle = if (snapshot.partnerPresenceLabel.isNotBlank()) {
-            snapshot.partnerPresenceLabel
+        val basePresence = snapshot.partnerPresenceLabel.ifBlank {
+            getString(R.string.wear_connected_default)
+        }
+        val headerTitle = if (snapshot.sharedStreak > 0L) {
+            "$basePresence · 🔥${snapshot.sharedStreak}d"
         } else {
-            "Conexión Rápida 💞"
+            basePresence
         }
 
+        val nowMillis = System.currentTimeMillis()
+        val activeThinking = snapshot.activePartnerThinkingText(nowMillis)
         val statusAgeTs = snapshot.partnerStatusUpdatedAtMillis.takeIf { it > 0L }
             ?: snapshot.updatedAtMillis
-        val footerText = if (recentTileHeartbeat) {
-            "💓 ¡Latido enviado!"
-        } else {
-            "${snapshot.daysTogether} días · ${WearStateStore.formatRelativeTimeEs(statusAgeTs)}"
+        val footerText = when {
+            recentTileAffection -> getString(R.string.wear_affection_sent)
+            recentTileSync -> getString(R.string.wear_tile_sync_sent)
+            activeThinking.isNotBlank() -> "💭 $activeThinking"
+            else -> "${snapshot.daysTogether}d · ${WearStateStore.formatRelativeTime(this, statusAgeTs)}"
         }
 
         val primaryLabel = Text.Builder(this, headerTitle)
@@ -124,7 +156,12 @@ class QuickConnectTileService : TileService() {
 
         val secondaryLabel = Text.Builder(this, footerText)
             .setTypography(Typography.TYPOGRAPHY_CAPTION2)
-            .setColor(argb(if (recentTileHeartbeat) palette.accentPrimary else palette.textMuted))
+            .setColor(
+                argb(
+                    if (recentTileAffection || recentTileSync) palette.accentPrimary
+                    else palette.textMuted
+                )
+            )
             .setMaxLines(1)
             .build()
 
@@ -177,6 +214,26 @@ class QuickConnectTileService : TileService() {
                         .build()
                 )
                 .addIdToImageMapping(
+                    RES_SYNC,
+                    ResourceBuilders.ImageResource.Builder()
+                        .setAndroidResourceByResId(
+                            ResourceBuilders.AndroidImageResourceByResId.Builder()
+                                .setResourceId(R.drawable.ic_wear_sync)
+                                .build()
+                        )
+                        .build()
+                )
+                .addIdToImageMapping(
+                    RES_STREAK,
+                    ResourceBuilders.ImageResource.Builder()
+                        .setAndroidResourceByResId(
+                            ResourceBuilders.AndroidImageResourceByResId.Builder()
+                                .setResourceId(R.drawable.ic_wear_streak)
+                                .build()
+                        )
+                        .build()
+                )
+                .addIdToImageMapping(
                     RES_CHAT,
                     ResourceBuilders.ImageResource.Builder()
                         .setAndroidResourceByResId(
@@ -186,27 +243,19 @@ class QuickConnectTileService : TileService() {
                         )
                         .build()
                 )
-                .addIdToImageMapping(
-                    RES_QUESTION,
-                    ResourceBuilders.ImageResource.Builder()
-                        .setAndroidResourceByResId(
-                            ResourceBuilders.AndroidImageResourceByResId.Builder()
-                                .setResourceId(R.drawable.ic_wear_question)
-                                .build()
-                        )
-                        .build()
-                )
                 .build()
         )
     }
 
     companion object {
-        private const val RESOURCES_VERSION = "1"
-        private const val CLICK_SEND_HEARTBEAT = "send_heartbeat"
+        private const val RESOURCES_VERSION = "2"
+        private const val CLICK_SEND_AFFECTION = "send_affection"
+        private const val CLICK_FORCE_SYNC = "force_sync"
+        private const val CLICK_OPEN_STATUS = "open_status"
         private const val CLICK_OPEN_CHAT = "open_chat"
-        private const val CLICK_OPEN_QUESTION = "open_question"
         private const val RES_HEART = "ic_wear_heart"
+        private const val RES_SYNC = "ic_wear_sync"
+        private const val RES_STREAK = "ic_wear_streak"
         private const val RES_CHAT = "ic_wear_chat"
-        private const val RES_QUESTION = "ic_wear_question"
     }
 }

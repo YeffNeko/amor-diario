@@ -50,15 +50,19 @@ import com.example.amordiario.data.PetGestureType
 import com.example.amordiario.data.PetLifecycleHelper
 import com.example.amordiario.data.PetOutfit
 import com.example.amordiario.data.RomanticSpotCategory
+import com.example.amordiario.data.SharedStreakLogic
+import com.example.amordiario.data.SharedStreakSummary
 import com.example.amordiario.data.SleepHelper
 import com.example.amordiario.data.SleepQualityLevel
 import com.example.amordiario.data.SleepRecordDoc
 import com.example.amordiario.data.SpecialDateItem
+import com.example.amordiario.data.ThinkingStatusLogic
 import com.example.amordiario.data.UserHandleDoc
 import com.example.amordiario.data.UserProfileDoc
 import com.example.amordiario.data.UsernameAvailabilityState
 import com.example.amordiario.data.UsernameHelper
 import com.example.amordiario.data.WeeklyGameLogic
+import com.example.amordiario.data.WeeklyRhythmLogic
 import com.example.amordiario.data.formatFirestoreErrorForUser
 import com.example.amordiario.notifications.LoveNotificationManager
 import com.example.amordiario.sleep.AutoSleepMonitor
@@ -332,6 +336,9 @@ class LoveViewModel(
     val autoSleepState: StateFlow<AutoSleepTrackerState> = preferences.autoSleepStateFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AutoSleepTrackerState())
 
+    val nightReminderEnabled: StateFlow<Boolean> = preferences.nightReminderEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
+
     fun localWeekly3dScoresFlow(weekKey: String): Flow<Pair<Int, Int>> =
         preferences.game3dScoresFlow(weekKey)
 
@@ -574,6 +581,34 @@ class LoveViewModel(
         )
     )
 
+    val sharedStreakSummary: StateFlow<SharedStreakSummary> = combine(
+        combine(
+            coupleMembers,
+            blindAnswers,
+            chatMessages
+        ) { members, answers, msgs -> Triple(members, answers, msgs) },
+        combine(
+            memories,
+            sleepLogs,
+            preferences.gentleStreakDaysFlow
+        ) { mems, sleeps, storedDays -> Triple(mems, sleeps, storedDays) }
+    ) { (members, answers, msgs), (mems, sleeps, storedDays) ->
+        val partnerUid = members.firstOrNull { it.userId != currentUserId }?.userId.orEmpty()
+        SharedStreakLogic.computeSharedStreak(
+            myUid = currentUserId,
+            partnerUid = partnerUid,
+            blindAnswers = answers,
+            messages = msgs,
+            memories = mems,
+            sleeps = sleeps,
+            storedGentleDays = storedDays
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        SharedStreakSummary(sharedDaysStreak = 0L, mutualQuestionStreak = 0L, activeTodayByBoth = false)
+    )
+
     init {
         viewModelScope.launch {
             auth.authSessionFlow()
@@ -771,6 +806,25 @@ class LoveViewModel(
                                 title = "${newest.emoji ?: "💌"} Nuevo recuerdo de $partnerName",
                                 body = newest.title
                             )
+                        }
+                    }
+                    ThinkingStatusLogic.MEMORY_TYPE_EPHEMERAL -> {
+                        val isThinking = newest.category == ThinkingStatusLogic.CATEGORY_THINKING_NOW &&
+                            (newest.eventTimestamp ?: 0L) > System.currentTimeMillis()
+                        val isBlindReact = newest.category?.startsWith(ThinkingStatusLogic.CATEGORY_BLIND_REACT_PREFIX) == true
+                        if (isThinking) {
+                            emitSound(GameSoundEffect.HEARTBEAT)
+                            if (notificationsEnabled.value) {
+                                notificationManager.showActivityNotification(
+                                    coupleId = activeCoupleId,
+                                    targetCoupleIdFilter = activeCoupleId,
+                                    tagKey = "think_${newest.authorUid}",
+                                    title = "${newest.emoji ?: "💭"} $partnerName está pensando en ti",
+                                    body = newest.title
+                                )
+                            }
+                        } else if (isBlindReact) {
+                            emitSound(GameSoundEffect.CHIP_SELECT)
                         }
                     }
                 }
@@ -2067,6 +2121,34 @@ class LoveViewModel(
         }
     }
 
+    fun sendQuickAffectionFromWatch(emoji: String = "💖", note: String = "") {
+        val coupleId = userProfile.value?.coupleId.orEmpty()
+        if (coupleId.isBlank()) return
+        val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+        val senderName = userProfile.value?.boyfriendName ?: "Tú"
+        val cleanEmoji = emoji.ifBlank { "💖" }
+        val cleanNote = note.trim()
+
+        viewModelScope.launch {
+            repository.sendVirtualHug(coupleId)
+            repository.sendChatMessage(
+                coupleId = coupleId,
+                memberUids = members,
+                senderName = senderName,
+                messageText = if (cleanNote.isNotBlank()) {
+                    "⌚ $cleanEmoji $cleanNote"
+                } else {
+                    "⌚ $cleanEmoji Toque de cariño desde el reloj"
+                },
+                stickerEmoji = cleanEmoji,
+                msgType = "hug"
+            )
+            emitSound(GameSoundEffect.HEARTBEAT)
+            triggerHearts()
+            _statusBanner.value = "$cleanEmoji Toque de cariño enviado desde tu reloj"
+        }
+    }
+
     fun sendChatMessage(
         text: String,
         stickerEmoji: String? = null,
@@ -2276,6 +2358,86 @@ class LoveViewModel(
         }
     }
 
+    fun publishThinkingStatus(
+        message: String,
+        emoji: String = "💭",
+        durationHours: Long = ThinkingStatusLogic.DEFAULT_DURATION_HOURS
+    ) {
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+        val cleanMsg = message.trim().take(160)
+        if (cleanMsg.isBlank()) return
+        viewModelScope.launch {
+            val res = repository.publishThinkingStatus(
+                coupleId = coupleId,
+                memberUids = members,
+                emoji = emoji,
+                message = cleanMsg,
+                durationHours = durationHours
+            )
+            if (res.isSuccess) {
+                recordGentleConnectionDay()
+                emitSound(GameSoundEffect.HEARTBEAT)
+                triggerHearts()
+                _statusBanner.value = "${emoji.ifBlank { "💭" }} $cleanMsg (${durationHours.coerceIn(1L, 12L)}h)"
+            } else {
+                emitSound(AppSoundEffect.ERROR)
+                val err = res.exceptionOrNull()
+                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo actualizar estado") else null
+            }
+        }
+    }
+
+    fun clearThinkingStatus() {
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        viewModelScope.launch {
+            val res = repository.clearThinkingStatus(coupleId)
+            if (res.isSuccess) {
+                emitSound(AppSoundEffect.TAP)
+            } else {
+                emitSound(AppSoundEffect.ERROR)
+            }
+        }
+    }
+
+    fun reactToBlindAnswer(
+        dayKey: String,
+        questionId: String,
+        questionPreview: String,
+        emoji: String,
+        label: String
+    ) {
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+        viewModelScope.launch {
+            val res = repository.saveBlindQuestionReaction(
+                coupleId = coupleId,
+                memberUids = members,
+                dayKey = dayKey,
+                questionId = questionId,
+                questionPreview = questionPreview,
+                emoji = emoji,
+                label = label
+            )
+            if (res.isSuccess) {
+                recordGentleConnectionDay()
+                emitSound(GameSoundEffect.CHIP_SELECT)
+                triggerHearts()
+                _statusBanner.value = "$emoji $label"
+            } else {
+                emitSound(AppSoundEffect.ERROR)
+                val err = res.exceptionOrNull()
+                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo enviar la reacción") else null
+            }
+        }
+    }
+
     fun saveHomeDate(recipeTitle: String, movieTitle: String, ambience: String, notes: String) {
         val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
             ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
@@ -2343,28 +2505,43 @@ class LoveViewModel(
         }
     }
 
-    fun saveSupportCapsule(title: String, body: String, moodHint: String) {
+    fun saveSupportCapsule(
+        title: String,
+        body: String,
+        moodHint: String,
+        unlockAtMillis: Long? = null
+    ) {
         val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
             ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
             ?: return
         val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
         val authorName = userProfile.value?.boyfriendName ?: "Tú"
+        val nowMs = System.currentTimeMillis()
+        val validUnlock = unlockAtMillis?.takeIf { it > nowMs + 60_000L }
+        val isTimed = validUnlock != null
         viewModelScope.launch {
             val res = repository.saveMemory(
                 coupleId = coupleId,
                 memberUids = members,
                 memoryType = "capsule",
-                title = title.trim().ifBlank { "Para cuando necesites ánimo 💛" },
+                title = title.trim().ifBlank {
+                    if (isTimed) "Carta para abrir después ⏳" else "Para cuando necesites ánimo 💛"
+                },
                 body = body.trim(),
-                category = moodHint.trim().ifBlank { "De $authorName" },
-                emoji = "💊",
-                eventTimestamp = System.currentTimeMillis()
+                category = WeeklyRhythmLogic.packCapsuleCategory(moodHint, authorName, isTimed),
+                emoji = if (isTimed) "⏳" else "💊",
+                eventTimestamp = validUnlock ?: nowMs
             )
             if (res.isSuccess) {
+                recordGentleConnectionDay()
                 emitSound(GameSoundEffect.SUCCESS)
                 repository.awardPetCoins(coupleId, 10L)
                 triggerHearts()
-                _statusBanner.value = "¡Cápsula de apoyo sellada con amor! 💊💛 (+10 🪙)"
+                _statusBanner.value = if (isTimed) {
+                    "⏳ ¡Carta del tiempo sellada hasta su fecha! (+10 🪙)"
+                } else {
+                    "¡Cápsula de apoyo sellada con amor! 💊💛 (+10 🪙)"
+                }
             } else {
                 emitSound(GameSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
@@ -2378,9 +2555,19 @@ class LoveViewModel(
             ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
             ?: return
         if (memory.id.isBlank()) return
+        val nowMs = System.currentTimeMillis()
+        if (WeeklyRhythmLogic.isCapsuleTimeLocked(memory, nowMs)) {
+            emitSound(AppSoundEffect.ALERT)
+            val remaining = WeeklyRhythmLogic.formatDurationCompact(
+                WeeklyRhythmLogic.capsuleRemainingMillis(memory, nowMs)
+            )
+            _statusBanner.value = "⏳ Aún está sellada · falta $remaining para abrirla"
+            return
+        }
         viewModelScope.launch {
             val res = repository.markCapsuleOpened(coupleId, memory.id)
             if (res.isSuccess) {
+                recordGentleConnectionDay()
                 emitSound(GameSoundEffect.CARD_OPEN)
                 triggerHearts()
                 _statusBanner.value = "💛 Abriste una cápsula de cariño para ti"
@@ -3255,6 +3442,13 @@ class LoveViewModel(
             val normStart = ((startMinutes % 1440) + 1440) % 1440
             val normEnd = ((endMinutes % 1440) + 1440) % 1440
             _statusBanner.value = "Ventana de descanso: ${SleepHelper.formatClockMinutes(normStart)} → ${SleepHelper.formatClockMinutes(normEnd)}"
+        }
+    }
+
+    fun setNightReminderEnabled(enabled: Boolean) {
+        emitSound(AppSoundEffect.SWITCH_TOGGLE)
+        viewModelScope.launch {
+            preferences.setNightReminderEnabled(enabled)
         }
     }
 

@@ -22,7 +22,15 @@ class AmorCoupleComplicationService : SuspendingComplicationDataSourceService() 
         val snapshot = runCatching { WearStateStore.load(applicationContext) }
             .getOrNull()
         val summary = if (snapshot != null) {
-            WearWatchFaceHelper.buildCoupleComplicationSummary(snapshot)
+            val localizedStrings = WearWatchFaceStrings(
+                defaultMood = "💌 ${getString(R.string.wear_connected_default)}",
+                openOnPhoneHint = getString(R.string.wear_watchface_open_app_hint),
+                roleFriends = getString(R.string.wear_role_friends),
+                roleCouple = getString(R.string.wear_role_couple),
+                syncedSuffix = getString(R.string.wear_role_synced_suffix),
+                unsyncedDescription = getString(R.string.wear_offline_notice)
+            )
+            WearWatchFaceHelper.buildCoupleComplicationSummary(snapshot, localizedStrings)
         } else {
             null
         }
@@ -34,11 +42,11 @@ class AmorCoupleComplicationService : SuspendingComplicationDataSourceService() 
 
     override fun getPreviewData(type: ComplicationType): ComplicationData? {
         val preview = CoupleComplicationContent(
-            shortTitle = "145d 💞",
+            shortTitle = "145d · 🔥7d",
             shortText = "🥰 Feliz",
-            longTitle = "🥰 Feliz · 145d",
+            longTitle = "🥰 Feliz · 145d · 🔥7d",
             longText = "“Pensando en ti 💖”",
-            contentDescription = "Estado de pareja en Amor Diario",
+            contentDescription = getString(R.string.complication_couple_label),
             isSynced = true
         )
         return when (type) {

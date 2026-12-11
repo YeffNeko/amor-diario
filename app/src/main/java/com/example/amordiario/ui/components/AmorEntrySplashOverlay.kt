@@ -191,7 +191,7 @@ fun AmorEntrySplashOverlay(
                     border = if (isGlass) liquidGlassSpecularBorder(0.85f) else null
                 ) {
                     Text(
-                        text = "${themePreset.emoji} ${themePreset.displayName} · v7.3.G",
+                        text = "${themePreset.emoji} ${themePreset.displayName} · v7.4",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,

@@ -68,6 +68,8 @@ class LovePreferences(private val context: Context) {
         val GAME3D_WEEK_KEY = stringPreferencesKey("game3d_week_key")
         val GAME3D_MY_SCORE = intPreferencesKey("game3d_my_score")
         val GAME3D_PARTNER_SCORE = intPreferencesKey("game3d_partner_score")
+        val NIGHT_REMINDER_ENABLED = booleanPreferencesKey("night_reminder_enabled")
+        val NIGHT_REMINDER_LAST_DAY = stringPreferencesKey("night_reminder_last_day")
     }
 
     val themePresetFlow: Flow<AmorThemePreset> = context.loveDataStore.data.map { prefs ->
@@ -172,6 +174,10 @@ class LovePreferences(private val context: Context) {
 
     val autoSleepStateFlow: Flow<AutoSleepTrackerState> = context.loveDataStore.data.map { prefs ->
         mapAutoSleepState(prefs)
+    }
+
+    val nightReminderEnabledFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.NIGHT_REMINDER_ENABLED] ?: true
     }
 
     private fun mapAutoSleepState(prefs: Preferences): AutoSleepTrackerState {
@@ -419,5 +425,28 @@ class LovePreferences(private val context: Context) {
             result = nextMine to nextPartner
         }
         return result
+    }
+
+    suspend fun setNightReminderEnabled(enabled: Boolean) {
+        context.loveDataStore.edit { it[Keys.NIGHT_REMINDER_ENABLED] = enabled }
+    }
+
+    suspend fun isNightReminderEnabled(): Boolean {
+        val prefs = context.loveDataStore.data.first()
+        return prefs[Keys.NIGHT_REMINDER_ENABLED] ?: true
+    }
+
+    suspend fun tryMarkNightReminderSent(dayKey: String): Boolean {
+        val clean = dayKey.trim()
+        if (clean.isBlank()) return false
+        var shouldSend = false
+        context.loveDataStore.edit { prefs ->
+            val last = prefs[Keys.NIGHT_REMINDER_LAST_DAY].orEmpty()
+            if (last != clean) {
+                prefs[Keys.NIGHT_REMINDER_LAST_DAY] = clean
+                shouldSend = true
+            }
+        }
+        return shouldSend
     }
 }

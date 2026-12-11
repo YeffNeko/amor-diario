@@ -34,11 +34,21 @@ data class WearSummaryPayload(
     val myQuestionAnswered: Boolean = false,
     val partnerQuestionAnswered: Boolean = false,
     val recentMessagesCompact: String = "",
-    val appVersion: String = "7.3.G",
+    val appVersion: String = "7.4",
     val bondMode: String = "couple",
     val mySleepSummary: String = "",
     val partnerSleepSummary: String = "",
-    val sleepSourceLabel: String = ""
+    val sleepSourceLabel: String = "",
+    val sharedStreak: Long = 0L,
+    val thinkingText: String = "",
+    val thinkingExpiresAtMillis: Long = 0L,
+    val myThinkingText: String = "",
+    val myThinkingExpiresAtMillis: Long = 0L,
+    val wildcardAnsweredCount: Int = 0,
+    val weeklyGoalDone: Int = 0,
+    val weeklyGoalTarget: Int = 14,
+    val weeklyActiveDays: Int = 0,
+    val windDownActive: Boolean = false
 )
 
 data class WearIncomingAction(
@@ -94,6 +104,16 @@ object PhoneWearSyncManager {
                 dataMap.putString("mySleepSummary", payload.mySleepSummary)
                 dataMap.putString("partnerSleepSummary", payload.partnerSleepSummary)
                 dataMap.putString("sleepSourceLabel", payload.sleepSourceLabel)
+                dataMap.putLong("sharedStreak", payload.sharedStreak)
+                dataMap.putString("thinkingText", payload.thinkingText)
+                dataMap.putLong("thinkingExpiresAtMillis", payload.thinkingExpiresAtMillis)
+                dataMap.putString("myThinkingText", payload.myThinkingText)
+                dataMap.putLong("myThinkingExpiresAtMillis", payload.myThinkingExpiresAtMillis)
+                dataMap.putInt("wildcardAnsweredCount", payload.wildcardAnsweredCount)
+                dataMap.putInt("weeklyGoalDone", payload.weeklyGoalDone)
+                dataMap.putInt("weeklyGoalTarget", payload.weeklyGoalTarget)
+                dataMap.putInt("weeklyActiveDays", payload.weeklyActiveDays)
+                dataMap.putBoolean("windDownActive", payload.windDownActive)
                 dataMap.putLong("updatedAt", System.currentTimeMillis())
             }.asPutDataRequest().setUrgent()
 

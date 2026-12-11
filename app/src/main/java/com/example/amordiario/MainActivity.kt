@@ -575,6 +575,7 @@ private fun AuthenticatedAmorApp(
     val healthConnectAvailability by viewModel.healthConnectAvailability.collectAsStateWithLifecycle()
     val healthConnectGranted by viewModel.healthConnectGranted.collectAsStateWithLifecycle()
     val healthConnectSyncing by viewModel.healthConnectSyncing.collectAsStateWithLifecycle()
+    val nightReminderEnabled by viewModel.nightReminderEnabled.collectAsStateWithLifecycle()
     val activeWeekKey = remember { WeeklyGameLogic.currentWeekKey() }
     val localWeekly3dScores by viewModel.localWeekly3dScoresFlow(activeWeekKey).collectAsStateWithLifecycle(initialValue = 0 to 0)
     val friendConnections by viewModel.friendConnections.collectAsStateWithLifecycle()
@@ -582,6 +583,7 @@ private fun AuthenticatedAmorApp(
     val selectedFriendNotes by viewModel.selectedFriendNotes.collectAsStateWithLifecycle()
     val upcomingSpecialDates by viewModel.upcomingSpecialDates.collectAsStateWithLifecycle()
     val gentleStreakSummary by viewModel.gentleStreakSummary.collectAsStateWithLifecycle()
+    val sharedStreakSummary by viewModel.sharedStreakSummary.collectAsStateWithLifecycle()
     val bondMode by viewModel.bondMode.collectAsStateWithLifecycle()
     val callUiState by viewModel.callUiState.collectAsStateWithLifecycle()
     val isInitializingAccount by viewModel.isInitializingAccount.collectAsStateWithLifecycle()
@@ -973,6 +975,43 @@ private fun AuthenticatedAmorApp(
             else -> context.getString(R.string.sleep_source_manual)
         }
 
+        val nowMs = System.currentTimeMillis()
+        val partnerThinking = com.example.amordiario.data.ThinkingStatusLogic.resolveActiveThinkingStatus(
+            memories = memories,
+            excludeAuthorUid = user.uid,
+            nowMillis = nowMs
+        )
+        val myThinking = com.example.amordiario.data.ThinkingStatusLogic.resolveActiveThinkingStatus(
+            memories = memories,
+            targetAuthorUid = user.uid,
+            nowMillis = nowMs
+        )
+        val todayWildcardCount = blindAnswers.count {
+            it.dayKey == dayKey && com.example.amordiario.data.ThinkingStatusLogic.isWildcardQuestionId(it.questionId)
+        }
+        val weeklyRecap = com.example.amordiario.data.WeeklyRhythmLogic.computeWeeklyRhythmRecap(
+            myUid = user.uid,
+            partnerUid = partnerStatus?.userId ?: prof?.partnerUid.orEmpty(),
+            myName = myName,
+            partnerName = partnerName,
+            blindAnswers = blindAnswers,
+            memories = memories,
+            messages = chatMessages,
+            sleepLogs = sleepLogs,
+            sharedStreakDays = sharedStreakSummary.sharedDaysStreak,
+            local3dMyScore = localWeekly3dScores.first,
+            local3dPartnerScore = localWeekly3dScores.second,
+            nowMillis = nowMs
+        )
+        val windDownState = com.example.amordiario.data.WeeklyRhythmLogic.evaluateNightWindDown(
+            nowMillis = nowMs,
+            windowStartMinutes = autoSleepState.windowStartMinutes,
+            nightReminderEnabled = nightReminderEnabled,
+            sleepLogs = sleepLogs,
+            currentUserId = user.uid,
+            healthConnectGranted = healthConnectGranted
+        )
+
         return WearSummaryPayload(
             coupleTitle = "$myName & $partnerName",
             daysTogether = daysTogether,
@@ -997,11 +1036,21 @@ private fun AuthenticatedAmorApp(
             myQuestionAnswered = myAnswered,
             partnerQuestionAnswered = partnerAnswered,
             recentMessagesCompact = compactWearMessages(chatMessages, user.uid),
-            appVersion = "7.3.G",
+            appVersion = "7.4",
             bondMode = bondMode.key,
             mySleepSummary = mySleepSummary,
             partnerSleepSummary = partnerSleepSummary,
-            sleepSourceLabel = sleepSourceLabel
+            sleepSourceLabel = sleepSourceLabel,
+            sharedStreak = sharedStreakSummary.sharedDaysStreak,
+            thinkingText = partnerThinking?.let { "${it.emoji} ${it.message}" }.orEmpty(),
+            thinkingExpiresAtMillis = partnerThinking?.expiresAtMillis ?: 0L,
+            myThinkingText = myThinking?.let { "${it.emoji} ${it.message}" }.orEmpty(),
+            myThinkingExpiresAtMillis = myThinking?.expiresAtMillis ?: 0L,
+            wildcardAnsweredCount = todayWildcardCount,
+            weeklyGoalDone = weeklyRecap.weeklyGoal.totalProgress,
+            weeklyGoalTarget = weeklyRecap.weeklyGoal.weeklyTarget,
+            weeklyActiveDays = weeklyRecap.activeDaysCount,
+            windDownActive = windDownState.mode == com.example.amordiario.data.NightReminderMode.ACTIVE_WIND_DOWN
         )
     }
 
@@ -1010,13 +1059,18 @@ private fun AuthenticatedAmorApp(
         coupleRoom,
         coupleMembers,
         chatMessages,
+        memories,
         blindAnswers,
         sleepLogs,
+        localWeekly3dScores,
+        nightReminderEnabled,
+        healthConnectGranted,
         myWeather,
         partnerWeather,
         latestNoteItImageBase64,
         latestNoteIt?.title,
         latestWhisper?.id,
+        sharedStreakSummary,
         themePreset,
         bondMode
     ) {
@@ -1029,6 +1083,19 @@ private fun AuthenticatedAmorApp(
     LaunchedEffect(Unit) {
         WearActionBus.actions.collect { action ->
             when (action.type) {
+                "sync_now" -> {
+                    scope.launch(Dispatchers.IO) {
+                        PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
+                    }
+                }
+                "thinking" -> viewModel.publishThinkingStatus(
+                    message = action.label.ifBlank { context.getString(R.string.thinking_preset_miss) },
+                    emoji = action.emojiOrValue.ifBlank { "💭" }
+                )
+                "affection" -> viewModel.sendQuickAffectionFromWatch(
+                    emoji = action.emojiOrValue,
+                    note = action.label
+                )
                 "mood" -> viewModel.updateMyMood(
                     emoji = action.emojiOrValue,
                     label = action.label,
@@ -1384,6 +1451,7 @@ private fun AuthenticatedAmorApp(
                                     sleepLogs = sleepLogs,
                                     upcomingSpecialDates = upcomingSpecialDates,
                                     gentleStreak = gentleStreakSummary,
+                                    sharedStreak = sharedStreakSummary,
                                     friendCount = friendConnections.size,
                                     showQuickGuide = hasDismissedHomeGuide == false,
                                     onDismissQuickGuide = {
@@ -1401,7 +1469,20 @@ private fun AuthenticatedAmorApp(
                                         soundManager.play(AppSoundEffect.CARD_OPEN)
                                         showSleepDialog = true
                                     },
-                                    autoSleepState = autoSleepState
+                                    autoSleepState = autoSleepState,
+                                    onPublishThinkingStatus = { msg, emoji, durationHours ->
+                                        viewModel.publishThinkingStatus(msg, emoji, durationHours)
+                                    },
+                                    onClearThinkingStatus = {
+                                        viewModel.clearThinkingStatus()
+                                    },
+                                    onReactToBlindAnswer = { dKey, qId, qText, emoji, label ->
+                                        viewModel.reactToBlindAnswer(dKey, qId, qText, emoji, label)
+                                    },
+                                    chatMessages = chatMessages,
+                                    localWeekly3dScores = localWeekly3dScores,
+                                    nightReminderEnabled = nightReminderEnabled,
+                                    healthConnectGranted = healthConnectGranted
                                 )
 
                                 NavDestination.DISTANCE -> LongDistanceScreen(
@@ -1569,6 +1650,15 @@ private fun AuthenticatedAmorApp(
                                     onAddWeekly3DPoints = { forMe, delta, currentDisplayed ->
                                         viewModel.recordWeekly3DGameScore(forMe, delta, currentDisplayed)
                                     },
+                                    blindAnswers = blindAnswers,
+                                    chatMessages = chatMessages,
+                                    sleepLogs = sleepLogs,
+                                    sharedStreakDays = sharedStreakSummary.sharedDaysStreak,
+                                    onOpenCapsules = {
+                                        soundManager.play(AppSoundEffect.NAV_TAB)
+                                        hubInitialTab = 7
+                                        currentTab = NavDestination.OUR_LOVE
+                                    },
                                     isWideLayout = isWideLayout
                                 )
 
@@ -1654,8 +1744,8 @@ private fun AuthenticatedAmorApp(
                                         AmorHaptics.performWhisperFeedback(context)
                                         viewModel.saveVoiceWhisper(title, moodHint, audioB64, durSec)
                                     },
-                                    onSaveSupportCapsule = { title, body, moodHint ->
-                                        viewModel.saveSupportCapsule(title, body, moodHint)
+                                    onSaveSupportCapsule = { title, body, moodHint, unlockAtMillis ->
+                                        viewModel.saveSupportCapsule(title, body, moodHint, unlockAtMillis)
                                     },
                                     onOpenSupportCapsule = { memory ->
                                         viewModel.openSupportCapsule(memory)
@@ -1701,7 +1791,11 @@ private fun AuthenticatedAmorApp(
                                     healthConnectGranted = healthConnectGranted,
                                     healthConnectSyncing = healthConnectSyncing,
                                     onRefreshHealthConnectStatus = { viewModel.refreshHealthConnectStatus() },
-                                    onSyncHealthConnect = { viewModel.syncSleepFromHealthConnect() }
+                                    onSyncHealthConnect = { viewModel.syncSleepFromHealthConnect() },
+                                    nightReminderEnabled = nightReminderEnabled,
+                                    onToggleNightReminder = { enabled ->
+                                        viewModel.setNightReminderEnabled(enabled)
+                                    }
                                 )
 
                                 NavDestination.SETTINGS -> SettingsScreen(
@@ -2084,7 +2178,11 @@ private fun AuthenticatedAmorApp(
                         healthConnectGranted = healthConnectGranted,
                         healthConnectSyncing = healthConnectSyncing,
                         onRefreshHealthConnectStatus = { viewModel.refreshHealthConnectStatus() },
-                        onSyncHealthConnect = { viewModel.syncSleepFromHealthConnect() }
+                        onSyncHealthConnect = { viewModel.syncSleepFromHealthConnect() },
+                        nightReminderEnabled = nightReminderEnabled,
+                        onToggleNightReminder = { enabled ->
+                            viewModel.setNightReminderEnabled(enabled)
+                        }
                     )
                 }
             },

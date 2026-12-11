@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +68,7 @@ import kotlin.math.roundToInt
 
 private enum class WearSection {
     SUMMARY,
+    STATUS,
     DISTANCE,
     CHAT,
     MOODS,
@@ -84,6 +88,7 @@ class WearMainActivity : ComponentActivity() {
         setContent {
             val snapshot by WearStateStore.snapshot.collectAsStateWithLifecycle()
             var statusNote by remember { mutableStateOf<String?>(null) }
+            var isSyncing by remember { mutableStateOf(false) }
             val requestedSection by requestedSectionState
 
             val wearColors = remember(snapshot.themeKey) {
@@ -94,10 +99,48 @@ class WearMainActivity : ComponentActivity() {
                 WearAmorWatchApp(
                     snapshot = snapshot,
                     statusNote = statusNote,
+                    isSyncing = isSyncing,
                     requestedSection = requestedSection,
                     onConsumedRequestedSection = { requestedSectionState.value = null },
+                    onSendQuickAffection = {
+                        WearHaptics.performHeartbeatPulse(applicationContext)
+                        WearStateStore.sendQuickAffection(
+                            context = applicationContext,
+                            label = getString(R.string.wear_shortcut_affection)
+                        ) { ok ->
+                            statusNote = getString(
+                                if (ok) R.string.wear_affection_sent
+                                else R.string.wear_affection_saved_offline
+                            )
+                        }
+                    },
+                    onForceSync = {
+                        WearHaptics.performSoftTap(applicationContext)
+                        isSyncing = true
+                        WearStateStore.requestInstantSync(applicationContext) { ok ->
+                            isSyncing = false
+                            statusNote = getString(
+                                if (ok) R.string.wear_sync_requested
+                                else R.string.wear_sync_offline_fallback
+                            )
+                        }
+                    },
+                    onSendThinkingOfYou = {
+                        WearHaptics.performSoftTap(applicationContext)
+                        WearStateStore.sendThinkingOfYou(
+                            context = applicationContext,
+                            emoji = "💭",
+                            label = getString(R.string.wear_mood_thinking_label),
+                            durationHours = 4L
+                        ) { ok ->
+                            statusNote = getString(
+                                if (ok) R.string.wear_thinking_sent
+                                else R.string.wear_thinking_saved_offline
+                            )
+                        }
+                    },
                     onSendQuickAction = { type, emoji, label ->
-                        if (type == "heartbeat" || type == "hug") {
+                        if (type == "heartbeat" || type == "hug" || type == "affection") {
                             WearHaptics.performHeartbeatPulse(applicationContext)
                         } else {
                             WearHaptics.performSoftTap(applicationContext)
@@ -112,9 +155,9 @@ class WearMainActivity : ComponentActivity() {
                             label = label
                         ) { ok ->
                             statusNote = if (ok) {
-                                "✓ Enviado: $emoji $label"
+                                getString(R.string.wear_action_sent_fmt, emoji, label)
                             } else {
-                                "Guardado en reloj (sin teléfono cerca)"
+                                getString(R.string.wear_action_offline)
                             }
                         }
                     }
@@ -137,6 +180,7 @@ class WearMainActivity : ComponentActivity() {
     private fun handleTileSectionIntent(intent: Intent?) {
         val raw = intent?.getStringExtra("wear_section") ?: return
         requestedSectionState.value = when (raw.uppercase()) {
+            "STATUS" -> WearSection.STATUS
             "DISTANCE" -> WearSection.DISTANCE
             "CHAT" -> WearSection.CHAT
             "MOODS" -> WearSection.MOODS
@@ -274,8 +318,12 @@ private class WearWhisperPlayer(private val context: Context) {
 private fun WearAmorWatchApp(
     snapshot: WearCoupleSnapshot,
     statusNote: String?,
+    isSyncing: Boolean,
     requestedSection: WearSection?,
     onConsumedRequestedSection: () -> Unit,
+    onSendQuickAffection: () -> Unit,
+    onForceSync: () -> Unit,
+    onSendThinkingOfYou: () -> Unit,
     onSendQuickAction: (type: String, emoji: String, label: String) -> Unit
 ) {
     val context = LocalContext.current
@@ -283,6 +331,14 @@ private fun WearAmorWatchApp(
     var isPlayingWhisper by remember { mutableStateOf(false) }
     var whisperError by remember { mutableStateOf<String?>(null) }
     var currentSection by remember { mutableStateOf(WearSection.SUMMARY) }
+    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
 
     LaunchedEffect(requestedSection) {
         if (requestedSection != null) {
@@ -302,12 +358,15 @@ private fun WearAmorWatchApp(
         currentSection = WearSection.SUMMARY
     }
 
-    val distanceLabel = remember(snapshot.distanceKm) {
+    val distanceLabel = remember(snapshot.distanceKm, context) {
         if (snapshot.distanceKm >= 0.0) {
-            if (snapshot.distanceKm < 1.0) "${(snapshot.distanceKm * 1000).roundToInt()} m entre ustedes"
-            else "${snapshot.distanceKm.roundToInt()} km entre ustedes"
+            if (snapshot.distanceKm < 1.0) {
+                context.getString(R.string.wear_distance_meters_fmt, (snapshot.distanceKm * 1000).roundToInt())
+            } else {
+                context.getString(R.string.wear_distance_km_fmt, snapshot.distanceKm.roundToInt())
+            }
         } else {
-            "GPS pendiente en teléfono"
+            context.getString(R.string.wear_distance_pending)
         }
     }
 
@@ -319,14 +378,32 @@ private fun WearAmorWatchApp(
     val partnerLocTs = snapshot.partnerLocationUpdatedAtMillis.takeIf { it > 0L } ?: snapshot.locationUpdatedAtMillis
     val statusTs = snapshot.partnerStatusUpdatedAtMillis.takeIf { it > 0L } ?: snapshot.updatedAtMillis
 
-    val selfLocTimeText = remember(selfLocTs) {
-        WearStateStore.formatRelativeTimeEs(selfLocTs)
+    val selfLocTimeText = remember(selfLocTs, context) {
+        WearStateStore.formatRelativeTime(context, selfLocTs)
     }
-    val partnerLocTimeText = remember(partnerLocTs) {
-        WearStateStore.formatRelativeTimeEs(partnerLocTs)
+    val partnerLocTimeText = remember(partnerLocTs, context) {
+        WearStateStore.formatRelativeTime(context, partnerLocTs)
     }
-    val statusFreshnessText = remember(statusTs) {
-        WearStateStore.formatRelativeTimeEs(statusTs)
+    val statusFreshnessText = remember(statusTs, context) {
+        WearStateStore.formatRelativeTime(context, statusTs)
+    }
+    val lastSyncText = remember(snapshot.updatedAtMillis, context) {
+        WearStateStore.formatRelativeTime(context, snapshot.updatedAtMillis)
+    }
+    val streakLabel = if (snapshot.sharedStreak > 0L) {
+        stringResource(R.string.wear_shared_streak_fmt, snapshot.sharedStreak)
+    } else {
+        stringResource(R.string.wear_shared_streak_start)
+    }
+    val partnerRolePrefix = stringResource(
+        if (snapshot.bondMode == "friends") R.string.wear_role_friends else R.string.wear_role_couple
+    )
+    val isOfflineOrUnsynced = snapshot.updatedAtMillis <= 0L
+    val activePartnerThinking = remember(snapshot.thinkingText, snapshot.thinkingExpiresAtMillis, nowMillis) {
+        snapshot.activePartnerThinkingText(nowMillis)
+    }
+    val activeMyThinking = remember(snapshot.myThinkingText, snapshot.myThinkingExpiresAtMillis, nowMillis) {
+        snapshot.activeMyThinkingText(nowMillis)
     }
 
     AppScaffold {
@@ -348,14 +425,18 @@ private fun WearAmorWatchApp(
                             icon = {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Volver"
+                                    contentDescription = stringResource(R.string.wear_back)
                                 )
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .transformedHeight(this, transformationSpec)
                         ) {
-                            Text("Volver al inicio", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = stringResource(R.string.wear_back_home),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -377,7 +458,7 @@ private fun WearAmorWatchApp(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "${snapshot.partnerPresenceLabel.ifBlank { "Conectados 💞" }} · $statusFreshnessText",
+                                        text = "${snapshot.partnerPresenceLabel.ifBlank { stringResource(R.string.wear_connected_default) }} · $statusFreshnessText",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.secondary,
                                         maxLines = 1,
@@ -387,9 +468,178 @@ private fun WearAmorWatchApp(
                             }
                         }
 
+                        // Quick shortcuts block (Quick Affection, Instant Sync, Couple Status)
+                        item {
+                            ListHeader(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec),
+                                transformation = SurfaceTransformation(transformationSpec)
+                            ) {
+                                Text(stringResource(R.string.wear_shortcuts_header))
+                            }
+                        }
+
+                        item {
+                            Button(
+                                onClick = onSendQuickAffection,
+                                transformation = SurfaceTransformation(transformationSpec),
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Favorite,
+                                        contentDescription = stringResource(R.string.wear_shortcut_affection)
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.wear_shortcut_affection),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        item {
+                            FilledTonalButton(
+                                onClick = onForceSync,
+                                transformation = SurfaceTransformation(transformationSpec),
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Sync,
+                                        contentDescription = stringResource(R.string.wear_shortcut_sync)
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        if (isSyncing) R.string.wear_shortcut_syncing
+                                        else R.string.wear_shortcut_sync
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        item {
+                            FilledTonalButton(
+                                onClick = onSendThinkingOfYou,
+                                transformation = SurfaceTransformation(transformationSpec),
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Mood,
+                                        contentDescription = stringResource(R.string.wear_shortcut_thinking)
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.wear_shortcut_thinking),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        item {
+                            FilledTonalButton(
+                                onClick = { currentSection = WearSection.STATUS },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Whatshot,
+                                        contentDescription = stringResource(R.string.wear_shortcut_status)
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.wear_shortcut_status),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (!statusNote.isNullOrBlank()) {
+                            item {
+                                Text(
+                                    text = statusNote,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+
+                        if (activePartnerThinking.isNotBlank() || activeMyThinking.isNotBlank()) {
+                            item {
+                                Card(
+                                    onClick = { currentSection = WearSection.STATUS },
+                                    transformation = SurfaceTransformation(transformationSpec),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .transformedHeight(this, transformationSpec)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        if (activePartnerThinking.isNotBlank()) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.wear_thinking_partner_title,
+                                                    partnerRolePrefix
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = "💭 $activePartnerThinking",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = WearStateStore.formatThinkingRemaining(
+                                                    context,
+                                                    snapshot.thinkingExpiresAtMillis,
+                                                    nowMillis
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.secondary
+                                            )
+                                        }
+                                        if (activeMyThinking.isNotBlank()) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.wear_thinking_you_title,
+                                                    activeMyThinking
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Shared streak & days together card
                         item {
                             Card(
-                                onClick = { onSendQuickAction("heartbeat", "💓", "Latido rápido desde reloj") },
+                                onClick = { currentSection = WearSection.STATUS },
                                 transformation = SurfaceTransformation(transformationSpec),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -402,32 +652,52 @@ private fun WearAmorWatchApp(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Favorite,
-                                            contentDescription = "Días juntos",
+                                            contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary
                                         )
                                         Text(
-                                            text = "${snapshot.daysTogether} días juntos",
+                                            text = stringResource(R.string.wear_days_together_fmt, snapshot.daysTogether),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
+                                    Text(
+                                        text = streakLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.wear_weekly_goal_fmt,
+                                            snapshot.weeklyGoalDone,
+                                            snapshot.weeklyGoalTarget,
+                                            snapshot.weeklyActiveDays
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.FlightTakeoff,
-                                            contentDescription = "Cuenta regresiva",
+                                            contentDescription = null,
                                             tint = MaterialTheme.colorScheme.secondary
                                         )
                                         Text(
-                                            text = "Reencuentro en ${snapshot.daysToReunion}d",
+                                            text = stringResource(R.string.wear_reunion_in_fmt, snapshot.daysToReunion),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     Text(
-                                        text = "Toca para enviar un latido 💓",
+                                        text = stringResource(R.string.wear_tap_heartbeat_hint),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -445,7 +715,7 @@ private fun WearAmorWatchApp(
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
-                                        text = if (snapshot.bondMode == "friends") "Vínculo: ${snapshot.partnerMood}" else "Pareja: ${snapshot.partnerMood}",
+                                        text = "$partnerRolePrefix: ${snapshot.partnerMood}",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.primary,
                                         maxLines = 1,
@@ -458,7 +728,7 @@ private fun WearAmorWatchApp(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Tú: ${snapshot.myMood}",
+                                        text = stringResource(R.string.wear_mood_you_fmt, snapshot.myMood),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -482,7 +752,7 @@ private fun WearAmorWatchApp(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Pets,
-                                        contentDescription = "Mascota",
+                                        contentDescription = stringResource(R.string.wear_pet_desc),
                                         tint = MaterialTheme.colorScheme.secondary
                                     )
                                     Text(
@@ -509,7 +779,7 @@ private fun WearAmorWatchApp(
                                                 onFinished = { isPlayingWhisper = false },
                                                 onError = {
                                                     isPlayingWhisper = false
-                                                    whisperError = "No se pudo reproducir"
+                                                    whisperError = context.getString(R.string.wear_whisper_error)
                                                 }
                                             )
                                             isPlayingWhisper = started
@@ -527,11 +797,15 @@ private fun WearAmorWatchApp(
                                         ) {
                                             Icon(
                                                 imageVector = if (isPlayingWhisper) Icons.Default.Stop else Icons.Default.PlayArrow,
-                                                contentDescription = if (isPlayingWhisper) "Detener" else "Reproducir",
+                                                contentDescription = stringResource(if (isPlayingWhisper) R.string.wear_stop else R.string.wear_play),
                                                 tint = MaterialTheme.colorScheme.primary
                                             )
                                             Text(
-                                                text = if (isPlayingWhisper) "Detener susurro" else "Susurro (${snapshot.whisperDurationSec.coerceAtLeast(1L)}s)",
+                                                text = if (isPlayingWhisper) {
+                                                    stringResource(R.string.wear_whisper_stop)
+                                                } else {
+                                                    stringResource(R.string.wear_whisper_play_fmt, snapshot.whisperDurationSec.coerceAtLeast(1L))
+                                                },
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -546,7 +820,7 @@ private fun WearAmorWatchApp(
                                                 tint = MaterialTheme.colorScheme.secondary
                                             )
                                             Text(
-                                                text = snapshot.whisperTitle.ifBlank { "Nota de voz de tu amor" },
+                                                text = snapshot.whisperTitle.ifBlank { stringResource(R.string.wear_whisper_fallback) },
                                                 style = MaterialTheme.typography.bodySmall,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -564,18 +838,6 @@ private fun WearAmorWatchApp(
                             }
                         }
 
-                        if (!statusNote.isNullOrBlank()) {
-                            item {
-                                Text(
-                                    text = statusNote,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-
                         item {
                             ListHeader(
                                 modifier = Modifier
@@ -583,7 +845,7 @@ private fun WearAmorWatchApp(
                                     .transformedHeight(this, transformationSpec),
                                 transformation = SurfaceTransformation(transformationSpec)
                             ) {
-                                Text("Secciones del reloj")
+                                Text(stringResource(R.string.wear_sections_header))
                             }
                         }
 
@@ -591,7 +853,7 @@ private fun WearAmorWatchApp(
                             FilledTonalButton(
                                 onClick = { currentSection = WearSection.DISTANCE },
                                 transformation = SurfaceTransformation(transformationSpec),
-                                icon = { Icon(Icons.Default.LocationOn, contentDescription = "Distancia") },
+                                icon = { Icon(Icons.Default.LocationOn, contentDescription = null) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec)
@@ -604,13 +866,17 @@ private fun WearAmorWatchApp(
                             FilledTonalButton(
                                 onClick = { currentSection = WearSection.CHAT },
                                 transformation = SurfaceTransformation(transformationSpec),
-                                icon = { Icon(Icons.Default.ChatBubble, contentDescription = "Chat") },
+                                icon = { Icon(Icons.Default.ChatBubble, contentDescription = null) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec)
                             ) {
                                 Text(
-                                    text = if (recentMsgs.isNotEmpty()) "Chat (${recentMsgs.size} recientes)" else "Chat y respuestas",
+                                    text = if (recentMsgs.isNotEmpty()) {
+                                        stringResource(R.string.wear_chat_recent_count_fmt, recentMsgs.size)
+                                    } else {
+                                        stringResource(R.string.wear_chat_and_replies)
+                                    },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -621,12 +887,16 @@ private fun WearAmorWatchApp(
                             FilledTonalButton(
                                 onClick = { currentSection = WearSection.MOODS },
                                 transformation = SurfaceTransformation(transformationSpec),
-                                icon = { Icon(Icons.Default.Mood, contentDescription = "Ánimo y Latidos") },
+                                icon = { Icon(Icons.Default.Mood, contentDescription = null) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec)
                             ) {
-                                Text("Latidos y Ánimo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    text = stringResource(R.string.wear_moods_and_heartbeats),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
 
@@ -634,12 +904,16 @@ private fun WearAmorWatchApp(
                             FilledTonalButton(
                                 onClick = { currentSection = WearSection.DAILY_QUESTION },
                                 transformation = SurfaceTransformation(transformationSpec),
-                                icon = { Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Pregunta del Día") },
+                                icon = { Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec)
                             ) {
-                                Text("Pregunta del Día", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    text = stringResource(R.string.wear_daily_question),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
 
@@ -647,16 +921,16 @@ private fun WearAmorWatchApp(
                             FilledTonalButton(
                                 onClick = { currentSection = WearSection.SLEEP },
                                 transformation = SurfaceTransformation(transformationSpec),
-                                icon = { Icon(Icons.Default.Bedtime, contentDescription = "Sueño") },
+                                icon = { Icon(Icons.Default.Bedtime, contentDescription = null) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec)
                             ) {
                                 Text(
                                     text = if (snapshot.mySleepSummary.isNotBlank()) {
-                                        "Sueño · ${snapshot.mySleepSummary}"
+                                        stringResource(R.string.wear_sleep_prefix_fmt, snapshot.mySleepSummary)
                                     } else {
-                                        "Sueño y descanso"
+                                        stringResource(R.string.wear_sleep_title)
                                     },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -666,13 +940,152 @@ private fun WearAmorWatchApp(
 
                         item {
                             Text(
-                                text = "Amor Diario v${snapshot.appVersion.ifBlank { "7.3.G" }}",
+                                text = "Amor Diario v${snapshot.appVersion.ifBlank { "7.4" }}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
+
+                    WearSection.STATUS -> {
+                        item {
+                            ListHeader(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec),
+                                transformation = SurfaceTransformation(transformationSpec)
+                            ) {
+                                Text(stringResource(R.string.wear_status_header))
+                            }
+                        }
+
+                        item {
+                            Card(
+                                onClick = {},
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = streakLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "$partnerRolePrefix: ${snapshot.partnerMood}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.wear_mood_you_fmt, snapshot.myMood),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (activePartnerThinking.isNotBlank()) {
+                                        Text(
+                                            text = "💭 $activePartnerThinking · ${WearStateStore.formatThinkingRemaining(context, snapshot.thinkingExpiresAtMillis, nowMillis)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    if (activeMyThinking.isNotBlank()) {
+                                        Text(
+                                            text = "${stringResource(R.string.wear_thinking_you_title, activeMyThinking)} · ${WearStateStore.formatThinkingRemaining(context, snapshot.myThinkingExpiresAtMillis, nowMillis)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(
+                                            if (snapshot.myQuestionAnswered && snapshot.partnerQuestionAnswered) {
+                                                R.string.wear_status_today_both
+                                            } else {
+                                                R.string.wear_status_today_waiting
+                                            }
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.wear_weekly_goal_fmt,
+                                            snapshot.weeklyGoalDone,
+                                            snapshot.weeklyGoalTarget,
+                                            snapshot.weeklyActiveDays
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    if (snapshot.windDownActive) {
+                                        Text(
+                                            text = stringResource(R.string.wear_wind_down_active),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                    Text(
+                                        text = if (isOfflineOrUnsynced) {
+                                            stringResource(R.string.wear_offline_notice)
+                                        } else {
+                                            stringResource(R.string.wear_last_sync_fmt, lastSyncText)
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        item {
+                            Button(
+                                onClick = onSendQuickAffection,
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.wear_shortcut_affection),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        item {
+                            FilledTonalButton(
+                                onClick = onForceSync,
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        if (isSyncing) R.string.wear_shortcut_syncing
+                                        else R.string.wear_shortcut_sync
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (!statusNote.isNullOrBlank()) {
+                            item {
+                                Text(
+                                    text = statusNote,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
 
@@ -684,7 +1097,7 @@ private fun WearAmorWatchApp(
                                     .transformedHeight(this, transformationSpec),
                                 transformation = SurfaceTransformation(transformationSpec)
                             ) {
-                                Text("Distancia en vivo 📍")
+                                Text(stringResource(R.string.wear_distance_header))
                             }
                         }
 
@@ -704,19 +1117,27 @@ private fun WearAmorWatchApp(
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
-                                        text = "Tú (${snapshot.selfCity.ifBlank { "GPS" }}): $selfLocTimeText",
+                                        text = stringResource(
+                                            R.string.wear_distance_you_fmt,
+                                            snapshot.selfCity.ifBlank { "GPS" },
+                                            selfLocTimeText
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Pareja (${snapshot.partnerCity.ifBlank { "GPS" }}): $partnerLocTimeText",
+                                        text = stringResource(
+                                            R.string.wear_distance_partner_fmt,
+                                            snapshot.partnerCity.ifBlank { "GPS" },
+                                            partnerLocTimeText
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Estado pareja: $statusFreshnessText",
+                                        text = stringResource(R.string.wear_partner_status_age_fmt, statusFreshnessText),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -725,14 +1146,15 @@ private fun WearAmorWatchApp(
                         }
 
                         item {
+                            val distHeartLabel = stringResource(R.string.wear_btn_distance_heartbeat)
                             Button(
-                                onClick = { onSendQuickAction("heartbeat", "💓", "Latido a la distancia") },
+                                onClick = { onSendQuickAction("heartbeat", "💓", distHeartLabel) },
                                 transformation = SurfaceTransformation(transformationSpec),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec)
                             ) {
-                                Text("💓 Latido a la distancia", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(distHeartLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -746,9 +1168,9 @@ private fun WearAmorWatchApp(
                                 transformation = SurfaceTransformation(transformationSpec)
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("Chat reciente 💬")
+                                    Text(stringResource(R.string.wear_chat_header))
                                     Text(
-                                        text = snapshot.partnerPresenceLabel.ifBlank { "Conectados" },
+                                        text = snapshot.partnerPresenceLabel.ifBlank { stringResource(R.string.wear_connected_default) },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.secondary,
                                         maxLines = 1,
@@ -768,7 +1190,7 @@ private fun WearAmorWatchApp(
                                         .transformedHeight(this, transformationSpec)
                                 ) {
                                     Text(
-                                        text = "Sin mensajes recientes sincronizados aún.",
+                                        text = stringResource(R.string.wear_chat_empty),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -802,15 +1224,15 @@ private fun WearAmorWatchApp(
                                     .transformedHeight(this, transformationSpec),
                                 transformation = SurfaceTransformation(transformationSpec)
                             ) {
-                                Text("Respuestas rápidas")
+                                Text(stringResource(R.string.wear_chat_quick_replies))
                             }
                         }
 
                         val replies = listOf(
-                            "💖" to "Te amo 💖",
-                            "🏃" to "Ya voy 🏃",
-                            "🥰" to "¿Cómo estás? 🥰",
-                            "🥺" to "Te extraño 🥺"
+                            "💖" to context.getString(R.string.wear_reply_love),
+                            "🏃" to context.getString(R.string.wear_reply_onway),
+                            "🥰" to context.getString(R.string.wear_reply_howareyou),
+                            "🥺" to context.getString(R.string.wear_reply_missyou)
                         )
                         replies.forEach { (emoji, label) ->
                             item {
@@ -848,67 +1270,72 @@ private fun WearAmorWatchApp(
                                     .transformedHeight(this, transformationSpec),
                                 transformation = SurfaceTransformation(transformationSpec)
                             ) {
-                                Text("Latidos y Ánimo 💓")
+                                Text(stringResource(R.string.wear_moods_header))
                             }
                         }
 
                         item {
+                            val hbLabel = stringResource(R.string.wear_mood_heartbeat_label)
                             Button(
-                                onClick = { onSendQuickAction("heartbeat", "💓", "Latido rápido") },
+                                onClick = { onSendQuickAction("heartbeat", "💓", hbLabel) },
                                 transformation = SurfaceTransformation(transformationSpec),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec)
                             ) {
-                                Text("💓 Latido rápido", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("💓 $hbLabel", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
 
                         item {
+                            val hugLabel = stringResource(R.string.wear_mood_hug_label)
                             FilledTonalButton(
-                                onClick = { onSendQuickAction("hug", "🫂", "Abrazo desde el reloj") },
+                                onClick = { onSendQuickAction("hug", "🫂", hugLabel) },
                                 transformation = SurfaceTransformation(transformationSpec),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec)
                             ) {
-                                Text("🫂 Abrazo fuerte", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(R.string.wear_mood_hug_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
 
                         item {
+                            val happyLabel = stringResource(R.string.wear_mood_happy_label)
                             FilledTonalButton(
-                                onClick = { onSendQuickAction("mood", "🥰", "Feliz contigo") },
+                                onClick = { onSendQuickAction("mood", "🥰", happyLabel) },
                                 transformation = SurfaceTransformation(transformationSpec),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec)
                             ) {
-                                Text("🥰 Feliz contigo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("🥰 $happyLabel", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
 
                         item {
+                            val missLabel = stringResource(R.string.wear_mood_miss_label)
                             FilledTonalButton(
-                                onClick = { onSendQuickAction("mood", "🥺", "Te extraño") },
+                                onClick = { onSendQuickAction("mood", "🥺", missLabel) },
                                 transformation = SurfaceTransformation(transformationSpec),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec)
                             ) {
-                                Text("🥺 Te extraño", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("🥺 $missLabel", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
 
                         item {
+                            val thinkLabel = stringResource(R.string.wear_mood_thinking_label)
                             FilledTonalButton(
-                                onClick = { onSendQuickAction("mood", "☕", "Pensando en ti") },
+                                onClick = { onSendQuickAction("mood", "☕", thinkLabel) },
                                 transformation = SurfaceTransformation(transformationSpec),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec)
                             ) {
-                                Text("☕ Pensando en ti", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("☕ $thinkLabel", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
 
@@ -933,7 +1360,7 @@ private fun WearAmorWatchApp(
                                     .transformedHeight(this, transformationSpec),
                                 transformation = SurfaceTransformation(transformationSpec)
                             ) {
-                                Text("Pregunta del Día 🔒")
+                                Text(stringResource(R.string.wear_question_header))
                             }
                         }
 
@@ -948,21 +1375,42 @@ private fun WearAmorWatchApp(
                                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
                                         text = snapshot.dailyQuestionText.ifBlank {
-                                            "Abre Amor Diario en tu teléfono para sincronizar la pregunta de hoy."
+                                            stringResource(R.string.wear_question_sync_hint)
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Medium
                                     )
                                     Text(
-                                        text = if (snapshot.myQuestionAnswered) "Tú: ✓ Respondida" else "Tú: ⏳ Pendiente",
+                                        text = streakLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            if (snapshot.myQuestionAnswered) R.string.wear_question_you_done
+                                            else R.string.wear_question_you_pending
+                                        ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (snapshot.myQuestionAnswered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = if (snapshot.partnerQuestionAnswered) "Pareja: ✓ Respondida" else "Pareja: ⏳ Esperando",
+                                        text = stringResource(
+                                            if (snapshot.partnerQuestionAnswered) R.string.wear_question_partner_done
+                                            else R.string.wear_question_partner_pending
+                                        ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (snapshot.partnerQuestionAnswered) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    if (snapshot.wildcardAnsweredCount > 0) {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.wear_question_wildcard_fmt,
+                                                snapshot.wildcardAnsweredCount
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -970,7 +1418,7 @@ private fun WearAmorWatchApp(
                         if (!snapshot.myQuestionAnswered) {
                             item {
                                 Text(
-                                    text = "Respóndela en tu teléfono para desbloquear ambas respuestas 💌",
+                                    text = stringResource(R.string.wear_question_phone_prompt),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
@@ -988,7 +1436,7 @@ private fun WearAmorWatchApp(
                                     .transformedHeight(this, transformationSpec),
                                 transformation = SurfaceTransformation(transformationSpec)
                             ) {
-                                Text("Sueño y Descanso 🌙")
+                                Text(stringResource(R.string.wear_sleep_header))
                             }
                         }
 
@@ -1002,13 +1450,19 @@ private fun WearAmorWatchApp(
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        text = "Tú: ${snapshot.mySleepSummary.ifBlank { "Sin registro aún" }}",
+                                        text = stringResource(
+                                            R.string.wear_sleep_you_fmt,
+                                            snapshot.mySleepSummary.ifBlank { stringResource(R.string.wear_sleep_none) }
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
-                                        text = "Vínculo: ${snapshot.partnerSleepSummary.ifBlank { "Pendiente" }}",
+                                        text = stringResource(
+                                            R.string.wear_sleep_partner_fmt,
+                                            snapshot.partnerSleepSummary.ifBlank { stringResource(R.string.wear_sleep_pending) }
+                                        ),
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                     if (snapshot.sleepSourceLabel.isNotBlank()) {
@@ -1020,31 +1474,40 @@ private fun WearAmorWatchApp(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    if (snapshot.windDownActive) {
+                                        Text(
+                                            text = stringResource(R.string.wear_wind_down_active),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
                         }
 
                         item {
+                            val goingLabel = stringResource(R.string.wear_sleep_going_label)
                             FilledTonalButton(
-                                onClick = { onSendQuickAction("mood", "😴", "Descansando ahora") },
+                                onClick = { onSendQuickAction("mood", "😴", goingLabel) },
                                 transformation = SurfaceTransformation(transformationSpec),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec)
                             ) {
-                                Text("😴 Voy a dormir", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(R.string.wear_sleep_going_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
 
                         item {
+                            val wokeLabel = stringResource(R.string.wear_sleep_woke_label)
                             FilledTonalButton(
-                                onClick = { onSendQuickAction("mood", "☀️", "Ya desperté") },
+                                onClick = { onSendQuickAction("mood", "☀️", wokeLabel) },
                                 transformation = SurfaceTransformation(transformationSpec),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec)
                             ) {
-                                Text("☀️ Ya desperté", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(R.string.wear_sleep_woke_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
 

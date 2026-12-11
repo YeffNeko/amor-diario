@@ -27,9 +27,25 @@ data class CoupleComplicationContent(
     val isSynced: Boolean
 )
 
+data class WearWatchFaceStrings(
+    val defaultMood: String = "💌 Conectados",
+    val openOnPhoneHint: String = "Abre en teléfono",
+    val roleFriends: String = "Vínculo",
+    val roleCouple: String = "Pareja",
+    val syncedSuffix: String = "sincronizado",
+    val unsyncedDescription: String = "Amor Diario. Sin sincronización reciente. Toca para abrir en el reloj."
+)
+
+enum class WatchFaceTapZone {
+    QUICK_AFFECTION,
+    CENTER_PULSE,
+    COUPLE_STATUS
+}
+
 object WearWatchFaceHelper {
 
     const val PULSE_DURATION_MS = 2200L
+    const val AFFECTION_FEEDBACK_DURATION_MS = 4500L
 
     fun resolveThemeKey(styleThemeId: String, syncedThemeKey: String): String {
         val cleanedStyle = styleThemeId.trim()
@@ -37,6 +53,28 @@ object WearWatchFaceHelper {
             syncedThemeKey.ifBlank { "rose_classic" }
         } else {
             cleanedStyle
+        }
+    }
+
+    fun resolveTapZone(tapY: Float, height: Int): WatchFaceTapZone {
+        val safeHeight = height.coerceAtLeast(1).toFloat()
+        return when {
+            tapY <= safeHeight * 0.34f -> WatchFaceTapZone.QUICK_AFFECTION
+            tapY >= safeHeight * 0.64f -> WatchFaceTapZone.COUPLE_STATUS
+            else -> WatchFaceTapZone.CENTER_PULSE
+        }
+    }
+
+    fun isAffectionFeedbackActive(feedbackUntilMillis: Long, nowMillis: Long): Boolean {
+        return feedbackUntilMillis > 0L && nowMillis <= feedbackUntilMillis
+    }
+
+    fun formatWatchFaceHeader(snapshot: WearCoupleSnapshot): String {
+        val days = snapshot.daysTogether.coerceAtLeast(1L)
+        return if (snapshot.sharedStreak > 0L) {
+            "AMOR DIARIO · ${days}D · 🔥${snapshot.sharedStreak}D"
+        } else {
+            "AMOR DIARIO · ${days}D"
         }
     }
 
@@ -144,26 +182,32 @@ object WearWatchFaceHelper {
         if (elapsedMillis < 0L || elapsedMillis >= PULSE_DURATION_MS) return 0f
         val progress = elapsedMillis.toFloat() / PULSE_DURATION_MS.toFloat()
         val envelope = exp(-2.8f * progress)
-        // Two gentle beats per pulse window
         val wave = sin(progress * Math.PI.toFloat() * 4.0f)
         return (kotlin.math.abs(wave) * envelope).coerceIn(0f, 1f)
     }
 
-    fun buildCoupleComplicationSummary(snapshot: WearCoupleSnapshot): CoupleComplicationContent {
+    fun buildCoupleComplicationSummary(
+        snapshot: WearCoupleSnapshot,
+        strings: WearWatchFaceStrings = WearWatchFaceStrings(),
+        nowMillis: Long = System.currentTimeMillis()
+    ): CoupleComplicationContent {
         val isSynced = snapshot.updatedAtMillis > 0L
         val days = snapshot.daysTogether.coerceAtLeast(1L)
-        val rolePrefix = if (snapshot.bondMode == "friends") "Vínculo" else "Pareja"
-        val mood = snapshot.partnerMood.trim().ifBlank { "💌 Conectados" }
+        val streak = snapshot.sharedStreak.coerceAtLeast(0L)
+        val rolePrefix = if (snapshot.bondMode == "friends") strings.roleFriends else strings.roleCouple
+        val mood = snapshot.partnerMood.trim().ifBlank { strings.defaultMood }
         val note = snapshot.quickNote.trim()
         val presence = snapshot.partnerPresenceLabel.trim()
+        val activeThinking = snapshot.activePartnerThinkingText(nowMillis)
 
         if (!isSynced) {
+            val unsyncedShortTitle = if (streak > 0L) "${days}d 🔥${streak}" else "${days}d 💞"
             return CoupleComplicationContent(
-                shortTitle = "${days}d 💞",
+                shortTitle = truncateEllipsis(unsyncedShortTitle, 14),
                 shortText = truncateEllipsis(mood, 16),
-                longTitle = "Amor Diario · ${days}d",
-                longText = "$mood · Abre en teléfono",
-                contentDescription = "Amor Diario. Sin sincronización reciente. Toca para abrir en el reloj.",
+                longTitle = if (streak > 0L) "Amor Diario · ${days}d · 🔥${streak}d" else "Amor Diario · ${days}d",
+                longText = "$mood · ${strings.openOnPhoneHint}",
+                contentDescription = strings.unsyncedDescription,
                 isSynced = false
             )
         }
@@ -172,10 +216,10 @@ object WearWatchFaceHelper {
             !note.startsWith("Abre Amor Diario", ignoreCase = true) &&
             !note.startsWith("Sincroniza desde", ignoreCase = true)
 
-        val shortTitle = if (snapshot.daysToReunion > 0L) {
-            "${days}d · ✈${snapshot.daysToReunion}d"
-        } else {
-            "${days}d 💞"
+        val shortTitle = when {
+            streak > 0L -> "${days}d · 🔥${streak}d"
+            snapshot.daysToReunion > 0L -> "${days}d · ✈${snapshot.daysToReunion}d"
+            else -> "${days}d 💞"
         }
 
         val longTitle = buildString {
@@ -183,28 +227,53 @@ object WearWatchFaceHelper {
             append(" · ")
             append(days)
             append("d")
+            if (streak > 0L) {
+                append(" · 🔥")
+                append(streak)
+                append("d")
+            }
         }
 
         val longText = when {
+            activeThinking.isNotBlank() -> truncateEllipsis("💭 $activeThinking", 38)
             hasCustomNote -> truncateEllipsis("“$note”", 38)
             presence.isNotBlank() -> "$rolePrefix: $presence"
-            else -> "$rolePrefix sincronizado"
+            else -> "$rolePrefix ${strings.syncedSuffix}"
+        }
+
+        val shortText = if (activeThinking.isNotBlank()) {
+            truncateEllipsis("💭 $activeThinking", 16)
+        } else {
+            truncateEllipsis(mood, 16)
         }
 
         return CoupleComplicationContent(
             shortTitle = truncateEllipsis(shortTitle, 14),
-            shortText = truncateEllipsis(mood, 16),
-            longTitle = truncateEllipsis(longTitle, 30),
+            shortText = shortText,
+            longTitle = truncateEllipsis(longTitle, 32),
             longText = longText,
             contentDescription = "$rolePrefix: $mood. $longText",
             isSynced = true
         )
     }
 
-    fun formatAmbientStatusLine(snapshot: WearCoupleSnapshot): String {
-        val mood = snapshot.partnerMood.trim().ifBlank { "💞" }
+    fun formatAmbientStatusLine(
+        snapshot: WearCoupleSnapshot,
+        nowMillis: Long = System.currentTimeMillis()
+    ): String {
+        val activeThinking = snapshot.activePartnerThinkingText(nowMillis)
+        val detail = if (activeThinking.isNotBlank()) {
+            "💭 $activeThinking"
+        } else {
+            snapshot.partnerMood.trim().ifBlank { "💞" }
+        }
         val days = snapshot.daysTogether.coerceAtLeast(1L)
-        return truncateEllipsis("${days}d · $mood", 24)
+        val raw = if (snapshot.sharedStreak > 0L) {
+            "${days}d · 🔥${snapshot.sharedStreak}d · $detail"
+        } else {
+            "${days}d · $detail"
+        }
+        return truncateEllipsis(raw, 26)
     }
 
     internal fun truncateEllipsis(raw: String, maxChars: Int): String {

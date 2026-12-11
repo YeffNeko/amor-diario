@@ -16,6 +16,7 @@ import androidx.wear.protolayout.material.Typography
 import androidx.wear.protolayout.material.layouts.PrimaryLayout
 import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
+import com.example.amordiario.wear.R
 import com.example.amordiario.wear.WearStateStore
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -27,13 +28,13 @@ class LiveDistanceTileService : TileService() {
         requestParams: RequestBuilders.TileRequest
     ): ListenableFuture<TileBuilders.Tile> {
         if (requestParams.currentState.lastClickableId == CLICK_REFRESH_DISTANCE) {
-            WearStateStore.syncFromDataLayer(applicationContext)
+            WearStateStore.requestInstantSync(applicationContext)
         }
         val snapshot = WearStateStore.load(applicationContext)
         val palette = wearTilePaletteForTheme(snapshot.themeKey)
 
         val distanceText = when {
-            snapshot.distanceKm < 0.0 -> "GPS pendiente"
+            snapshot.distanceKm < 0.0 -> getString(R.string.wear_tile_gps_pending)
             snapshot.distanceKm < 1.0 -> "${(snapshot.distanceKm * 1000).roundToInt()} m"
             else -> "${snapshot.distanceKm.roundToInt()} km"
         }
@@ -43,9 +44,15 @@ class LiveDistanceTileService : TileService() {
         val partnerUpdatedTs = snapshot.partnerLocationUpdatedAtMillis.takeIf { it > 0L }
             ?: snapshot.locationUpdatedAtMillis
 
-        val partnerRoleLabel = if (snapshot.bondMode == "friends") "Vínculo" else "Amor"
-        val selfLine = "Tú (${snapshot.selfCity.ifBlank { "GPS" }}): ${WearStateStore.formatRelativeTimeEs(selfUpdatedTs)}"
-        val partnerLine = "$partnerRoleLabel (${snapshot.partnerCity.ifBlank { "GPS" }}): ${WearStateStore.formatRelativeTimeEs(partnerUpdatedTs)}"
+        val partnerRoleLabel = getString(
+            if (snapshot.bondMode == "friends") R.string.wear_role_friends else R.string.wear_role_couple
+        )
+        val selfLine = getString(
+            R.string.wear_distance_you_fmt,
+            snapshot.selfCity.ifBlank { "GPS" },
+            WearStateStore.formatRelativeTime(this, selfUpdatedTs)
+        )
+        val partnerLine = "$partnerRoleLabel (${snapshot.partnerCity.ifBlank { "GPS" }}): ${WearStateStore.formatRelativeTime(this, partnerUpdatedTs)}"
 
         val openDistanceClickable = ModifiersBuilders.Clickable.Builder()
             .setId(CLICK_OPEN_DISTANCE)
@@ -72,7 +79,7 @@ class LiveDistanceTileService : TileService() {
             .setOnClick(ActionBuilders.LoadAction.Builder().build())
             .build()
 
-        val primaryLabel = Text.Builder(this, "Distancia en vivo 📍")
+        val primaryLabel = Text.Builder(this, getString(R.string.wear_distance_header))
             .setTypography(Typography.TYPOGRAPHY_CAPTION1)
             .setColor(argb(palette.accentSecondary))
             .setMaxLines(1)
@@ -118,7 +125,7 @@ class LiveDistanceTileService : TileService() {
 
         val refreshChip = CompactChip.Builder(
             this,
-            "🔄 Actualizar",
+            getString(R.string.wear_tile_distance_refresh),
             refreshClickable,
             requestParams.deviceConfiguration
         )

@@ -38,7 +38,8 @@ class PhoneWearListenerService : WearableListenerService() {
                 LoveRepository(appContext).handleWearQuickActionInBackground(
                     type = action.type,
                     emojiOrValue = action.emojiOrValue,
-                    label = action.label
+                    label = action.label,
+                    context = appContext
                 )
             }
         }

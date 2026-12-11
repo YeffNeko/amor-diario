@@ -134,7 +134,7 @@ fun OurLoveHubScreen(
     onPinWidgetWithImage: (String) -> Unit,
     onSaveHomeDate: (recipeTitle: String, movieTitle: String, ambience: String, notes: String) -> Unit,
     onSaveVoiceWhisper: (title: String, moodHint: String?, audioBase64: String, durationSec: Long) -> Unit,
-    onSaveSupportCapsule: (title: String, body: String, moodHint: String) -> Unit,
+    onSaveSupportCapsule: (title: String, body: String, moodHint: String, unlockAtMillis: Long?) -> Unit,
     onOpenSupportCapsule: (CoupleMemoryDoc) -> Unit,
     onUpdatePet: (
         species: String,
@@ -164,6 +164,8 @@ fun OurLoveHubScreen(
     healthConnectSyncing: Boolean = false,
     onRefreshHealthConnectStatus: () -> Unit = {},
     onSyncHealthConnect: () -> Unit = {},
+    nightReminderEnabled: Boolean = true,
+    onToggleNightReminder: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -625,7 +627,9 @@ fun OurLoveHubScreen(
                                 healthConnectGranted = healthConnectGranted,
                                 healthConnectSyncing = healthConnectSyncing,
                                 onRefreshHealthConnectStatus = onRefreshHealthConnectStatus,
-                                onSyncHealthConnect = onSyncHealthConnect
+                                onSyncHealthConnect = onSyncHealthConnect,
+                                nightReminderEnabled = nightReminderEnabled,
+                                onToggleNightReminder = onToggleNightReminder
                             )
                         }
                     }

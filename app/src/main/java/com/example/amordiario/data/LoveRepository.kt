@@ -7,6 +7,8 @@ import com.example.amordiario.call.CallIceCandidateDoc
 import com.example.amordiario.call.CallStatus
 import com.example.amordiario.call.CallType
 import com.example.amordiario.call.CoupleCallDoc
+import com.example.amordiario.wear.PhoneWearSyncManager
+import com.example.amordiario.wear.WearSummaryPayload
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
@@ -15,6 +17,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
@@ -28,6 +31,12 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
+import java.util.concurrent.TimeUnit
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 class LoveRepository(
     private val dbProvider: () -> FirebaseFirestore,
@@ -2213,10 +2222,152 @@ class LoveRepository(
         }
     }
 
+    suspend fun publishThinkingStatus(
+        coupleId: String,
+        memberUids: List<String>,
+        emoji: String,
+        message: String,
+        durationHours: Long = ThinkingStatusLogic.DEFAULT_DURATION_HOURS
+    ): Result<Long> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Sin sesión"))
+        val cleanMsg = message.trim().take(160)
+        if (cleanMsg.isBlank()) {
+            return Result.failure(IllegalArgumentException("Escribe un mensaje corto."))
+        }
+        val cleanEmoji = emoji.trim().take(16).ifBlank { "💭" }
+        val expiresAtMillis = ThinkingStatusLogic.computeExpiresAtMillis(durationHours)
+        val docId = ThinkingStatusLogic.thinkingDocId(uid)
+        val path = "couples/$coupleId/memories/$docId"
+        return try {
+            val ref = db.collection("couples").document(coupleId)
+                .collection("memories").document(docId)
+            val cleanMembers = memberUids.ifEmpty { listOf(uid) }.let { list ->
+                if (uid in list) list else listOf(uid) + list
+            }.distinct().take(2)
+            val existing = ref.get().await()
+            if (existing.exists()) {
+                ref.update(
+                    mapOf(
+                        "title" to cleanMsg,
+                        "body" to "${durationHours.coerceIn(1L, 12L)}h",
+                        "category" to ThinkingStatusLogic.CATEGORY_THINKING_NOW,
+                        "emoji" to cleanEmoji,
+                        "eventTimestamp" to expiresAtMillis,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                ref.set(
+                    mapOf(
+                        "coupleId" to coupleId,
+                        "authorUid" to uid,
+                        "memberUids" to cleanMembers,
+                        "memoryType" to ThinkingStatusLogic.MEMORY_TYPE_EPHEMERAL,
+                        "title" to cleanMsg,
+                        "body" to "${durationHours.coerceIn(1L, 12L)}h",
+                        "category" to ThinkingStatusLogic.CATEGORY_THINKING_NOW,
+                        "emoji" to cleanEmoji,
+                        "eventTimestamp" to expiresAtMillis,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(expiresAtMillis)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(FirestoreOperationException(OperationType.WRITE, path, e))
+        }
+    }
+
+    suspend fun clearThinkingStatus(coupleId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Sin sesión"))
+        val docId = ThinkingStatusLogic.thinkingDocId(uid)
+        val path = "couples/$coupleId/memories/$docId"
+        return try {
+            val ref = db.collection("couples").document(coupleId)
+                .collection("memories").document(docId)
+            if (ref.get().await().exists()) {
+                ref.delete().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(FirestoreOperationException(OperationType.DELETE, path, e))
+        }
+    }
+
+    suspend fun saveBlindQuestionReaction(
+        coupleId: String,
+        memberUids: List<String>,
+        dayKey: String,
+        questionId: String,
+        questionPreview: String,
+        emoji: String,
+        label: String
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Sin sesión"))
+        val cleanDay = dayKey.trim().take(20)
+        val cleanQId = questionId.trim().take(40)
+        val cleanEmoji = emoji.trim().take(16).ifBlank { "💖" }
+        val cleanLabel = label.trim().take(160).ifBlank { "Me encantó" }
+        val docId = ThinkingStatusLogic.blindReactionDocId(cleanDay, cleanQId, uid)
+        val category = ThinkingStatusLogic.blindReactionCategory(cleanDay, cleanQId)
+        val path = "couples/$coupleId/memories/$docId"
+        return try {
+            val ref = db.collection("couples").document(coupleId)
+                .collection("memories").document(docId)
+            val cleanMembers = memberUids.ifEmpty { listOf(uid) }.let { list ->
+                if (uid in list) list else listOf(uid) + list
+            }.distinct().take(2)
+            val now = System.currentTimeMillis()
+            val existing = ref.get().await()
+            if (existing.exists()) {
+                ref.update(
+                    mapOf(
+                        "title" to cleanLabel,
+                        "body" to questionPreview.trim().take(400),
+                        "category" to category,
+                        "emoji" to cleanEmoji,
+                        "eventTimestamp" to now,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                ref.set(
+                    mapOf(
+                        "coupleId" to coupleId,
+                        "authorUid" to uid,
+                        "memberUids" to cleanMembers,
+                        "memoryType" to ThinkingStatusLogic.MEMORY_TYPE_EPHEMERAL,
+                        "title" to cleanLabel,
+                        "body" to questionPreview.trim().take(400),
+                        "category" to category,
+                        "emoji" to cleanEmoji,
+                        "eventTimestamp" to now,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(FirestoreOperationException(OperationType.WRITE, path, e))
+        }
+    }
+
     suspend fun handleWearQuickActionInBackground(
         type: String,
         emojiOrValue: String,
-        label: String
+        label: String,
+        context: Context? = null
     ): Result<Unit> {
         val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: return Result.failure(IllegalStateException("Sin sesión"))
@@ -2241,6 +2392,25 @@ class LoveRepository(
                 ?: "Tú"
 
             when (type) {
+                "sync_now" -> {
+                    val ctx = context?.applicationContext ?: return Result.success(Unit)
+                    pushWearSummaryFromFirestore(ctx, uid, coupleId, userSnap, roomSnap)
+                    Result.success(Unit)
+                }
+                "thinking" -> {
+                    val msg = label.ifBlank { "Pensando en ti" }
+                    val res = publishThinkingStatus(
+                        coupleId = coupleId,
+                        memberUids = memberUids,
+                        emoji = emojiOrValue.ifBlank { "💭" },
+                        message = msg,
+                        durationHours = ThinkingStatusLogic.DEFAULT_DURATION_HOURS
+                    )
+                    if (res.isSuccess && context != null) {
+                        pushWearSummaryFromFirestore(context.applicationContext, uid, coupleId, userSnap, roomSnap)
+                    }
+                    if (res.isSuccess) Result.success(Unit) else Result.failure(res.exceptionOrNull() ?: IllegalStateException("Error"))
+                }
                 "mood" -> {
                     val memberRef = db.collection("couples").document(coupleId)
                         .collection("members").document(uid)
@@ -2256,19 +2426,24 @@ class LoveRepository(
                     }
                     Result.success(Unit)
                 }
-                "hug", "heartbeat" -> {
+                "hug", "heartbeat", "affection" -> {
                     sendVirtualHug(coupleId)
+                    val isAffection = type == "affection"
                     val isHeartbeat = type == "heartbeat"
                     sendChatMessage(
                         coupleId = coupleId,
                         memberUids = memberUids,
                         senderName = displayName,
-                        messageText = if (isHeartbeat) {
-                            "💓 ¡Latido enviado desde mi reloj: ${label.ifBlank { "Te siento cerca" }}!"
-                        } else {
-                            "¡Te mandé un abrazo gigante desde mi reloj! 🫂✨"
+                        messageText = when {
+                            isAffection -> "⌚ 💖 ${label.ifBlank { "Toque de cariño desde el reloj" }}"
+                            isHeartbeat -> "💓 ¡Latido enviado desde mi reloj: ${label.ifBlank { "Te siento cerca" }}!"
+                            else -> "¡Te mandé un abrazo gigante desde mi reloj! 🫂✨"
                         },
-                        stickerEmoji = if (isHeartbeat) emojiOrValue.ifBlank { "💓" }.take(32) else "🫂",
+                        stickerEmoji = when {
+                            isAffection -> emojiOrValue.ifBlank { "💖" }.take(32)
+                            isHeartbeat -> emojiOrValue.ifBlank { "💓" }.take(32)
+                            else -> "🫂"
+                        },
                         msgType = "hug"
                     )
                 }
@@ -2290,6 +2465,159 @@ class LoveRepository(
             Log.w(TAG, "Wear background sync failed: ${e.message}")
             Result.failure(e)
         }
+    }
+
+    private suspend fun pushWearSummaryFromFirestore(
+        context: Context,
+        uid: String,
+        coupleId: String,
+        userSnap: DocumentSnapshot,
+        roomSnap: DocumentSnapshot
+    ) {
+        val coupleRef = db.collection("couples").document(coupleId)
+        val members = runCatching {
+            coupleRef.collection("members")
+                .whereArrayContains("memberUids", uid)
+                .get().await()
+                .toObjects(CoupleMemberStatusDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        }.getOrDefault(emptyList())
+        val selfStatus = members.firstOrNull { it.userId == uid }
+        val partnerStatus = members.firstOrNull { it.userId != uid }
+
+        val blindAnswers = runCatching {
+            coupleRef.collection("blindQuestions")
+                .whereArrayContains("memberUids", uid)
+                .limit(30)
+                .get().await()
+                .toObjects(BlindQuestionAnswerDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
+        }.getOrDefault(emptyList())
+
+        val recentMessages = runCatching {
+            coupleRef.collection("messages")
+                .whereArrayContains("memberUids", uid)
+                .limit(25)
+                .get().await()
+                .toObjects(CoupleChatMessageDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedBy { it.createdAt?.toDate()?.time ?: 0L }
+                .takeLast(20)
+        }.getOrDefault(emptyList())
+
+        val memories = runCatching {
+            coupleRef.collection("memories")
+                .whereArrayContains("memberUids", uid)
+                .limit(30)
+                .get().await()
+                .toObjects(CoupleMemoryDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedByDescending { it.updatedAt?.toDate()?.time ?: it.createdAt?.toDate()?.time ?: 0L }
+        }.getOrDefault(emptyList())
+
+        val sleepLogs = runCatching {
+            coupleRef.collection("sleepLogs")
+                .whereArrayContains("memberUids", uid)
+                .limit(14)
+                .get().await()
+                .toObjects(SleepRecordDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedByDescending { it.loggedAtMillis }
+        }.getOrDefault(emptyList())
+
+        val myName = userSnap.getString("boyfriendName").orEmpty().ifBlank { "Tú" }
+        val partnerName = userSnap.getString("girlfriendNickname").orEmpty()
+            .ifBlank { userSnap.getString("girlfriendName").orEmpty() }
+            .ifBlank { "Mi Amor" }
+        val annivMillis = userSnap.getLong("anniversaryMillis") ?: System.currentTimeMillis()
+        val reunionMillis = roomSnap.getLong("reunionMillis") ?: userSnap.getLong("reunionMillis") ?: System.currentTimeMillis()
+        val daysTogether = max(1L, TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - annivMillis))
+        val daysToReunion = max(0L, TimeUnit.MILLISECONDS.toDays(reunionMillis - System.currentTimeMillis()))
+
+        val dayKey = CoupleContentRepository.currentDayKey()
+        val dailyQ = CoupleContentRepository.getDailyBlindQuestion(dayKey)
+        val todayAnswers = blindAnswers.filter { it.dayKey == dayKey && it.questionId == dailyQ.id }
+        val todayWildcardCount = blindAnswers.count {
+            it.dayKey == dayKey && ThinkingStatusLogic.isWildcardQuestionId(it.questionId)
+        }
+
+        val nowMs = System.currentTimeMillis()
+        val partnerThinking = ThinkingStatusLogic.resolveActiveThinkingStatus(
+            memories = memories,
+            excludeAuthorUid = uid,
+            nowMillis = nowMs
+        )
+        val myThinking = ThinkingStatusLogic.resolveActiveThinkingStatus(
+            memories = memories,
+            targetAuthorUid = uid,
+            nowMillis = nowMs
+        )
+
+        val selfLat = selfStatus?.latitude
+        val selfLon = selfStatus?.longitude
+        val partnerLat = partnerStatus?.latitude
+        val partnerLon = partnerStatus?.longitude
+        val distKm = if (selfLat != null && selfLon != null && partnerLat != null && partnerLon != null) {
+            haversineKm(selfLat, selfLon, partnerLat, partnerLon)
+        } else -1.0
+
+        val sharedStreak = SharedStreakLogic.computeSharedStreak(
+            myUid = uid,
+            partnerUid = partnerStatus?.userId.orEmpty(),
+            blindAnswers = blindAnswers,
+            messages = recentMessages,
+            memories = memories,
+            sleeps = sleepLogs
+        )
+
+        val compactMsgs = recentMessages.takeLast(4).joinToString("\n") { msg ->
+            val who = if (msg.senderUid == uid) "Tú" else msg.senderName.ifBlank { "Amor" }.substringBefore(" ")
+            val body = msg.messageText.ifBlank { msg.stickerEmoji.orEmpty() }.replace("\n", " ").trim().take(52)
+            "$who: $body"
+        }
+
+        val payload = WearSummaryPayload(
+            coupleTitle = "$myName & $partnerName",
+            daysTogether = daysTogether,
+            daysToReunion = daysToReunion,
+            partnerMood = partnerStatus?.let { "${it.moodEmoji} ${it.moodLabel}" } ?: "💌 Conectados",
+            myMood = selfStatus?.let { "${it.moodEmoji} ${it.moodLabel}" } ?: "🥰 Feliz",
+            quickNote = partnerStatus?.moodNote?.takeIf { it.isNotBlank() } ?: "Te pienso mucho hoy 💖",
+            petSummary = "🐾 Mascota compartida",
+            themeKey = userSnap.getString("themeKey").orEmpty().ifBlank { "rose_classic" },
+            distanceKm = distKm,
+            selfCity = selfStatus?.cityLabel.orEmpty(),
+            partnerCity = partnerStatus?.cityLabel.orEmpty(),
+            locationUpdatedAtMillis = maxOf(
+                partnerStatus?.locationUpdatedAtMillis ?: 0L,
+                selfStatus?.locationUpdatedAtMillis ?: 0L
+            ),
+            selfLocationUpdatedAtMillis = selfStatus?.locationUpdatedAtMillis ?: 0L,
+            partnerLocationUpdatedAtMillis = partnerStatus?.locationUpdatedAtMillis ?: 0L,
+            partnerStatusUpdatedAtMillis = partnerStatus?.lastActiveAtMillis
+                ?: partnerStatus?.updatedAt?.toDate()?.time
+                ?: 0L,
+            partnerPresenceLabel = partnerStatus?.let { "Activo" } ?: "Conectados",
+            dailyQuestionText = "✨ ${dailyQ.question}",
+            myQuestionAnswered = todayAnswers.any { it.authorUid == uid },
+            partnerQuestionAnswered = todayAnswers.any { it.authorUid != uid },
+            recentMessagesCompact = compactMsgs,
+            appVersion = "7.4",
+            bondMode = userSnap.getString("bondMode").orEmpty().ifBlank { "couple" },
+            sharedStreak = sharedStreak.sharedDaysStreak,
+            thinkingText = partnerThinking?.let { "${it.emoji} ${it.message}" }.orEmpty(),
+            thinkingExpiresAtMillis = partnerThinking?.expiresAtMillis ?: 0L,
+            myThinkingText = myThinking?.let { "${it.emoji} ${it.message}" }.orEmpty(),
+            myThinkingExpiresAtMillis = myThinking?.expiresAtMillis ?: 0L,
+            wildcardAnsweredCount = todayWildcardCount
+        )
+        PhoneWearSyncManager.pushSummaryToWatch(context, payload)
+    }
+
+    private fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val r = 6371.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = sin(dLat / 2) * sin(dLat / 2) +
+            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
+            sin(dLon / 2) * sin(dLon / 2)
+        return 2 * r * atan2(sqrt(a), sqrt(1 - a))
     }
 
     fun observeCoupleCalls(coupleId: String, uid: String): Flow<List<CoupleCallDoc>> = flow {

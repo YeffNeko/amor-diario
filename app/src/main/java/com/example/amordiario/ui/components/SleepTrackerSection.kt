@@ -264,7 +264,9 @@ fun SleepTrackerPanel(
     healthConnectGranted: Boolean = false,
     healthConnectSyncing: Boolean = false,
     onRefreshHealthConnectStatus: () -> Unit = {},
-    onSyncHealthConnect: () -> Unit = {}
+    onSyncHealthConnect: () -> Unit = {},
+    nightReminderEnabled: Boolean = true,
+    onToggleNightReminder: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val myLatest = remember(sleepLogs, currentUserId) {
@@ -528,6 +530,89 @@ fun SleepTrackerPanel(
                             fontFamily = AmorMetaSnasmFont,
                             color = MaterialTheme.colorScheme.primary
                         )
+                    }
+                }
+
+                val windDownPreview = remember(
+                    autoSleepState.windowStartMinutes,
+                    nightReminderEnabled,
+                    sleepLogs,
+                    currentUserId,
+                    healthConnectGranted
+                ) {
+                    com.example.amordiario.data.WeeklyRhythmLogic.evaluateNightWindDown(
+                        nowMillis = System.currentTimeMillis(),
+                        windowStartMinutes = autoSleepState.windowStartMinutes,
+                        nightReminderEnabled = nightReminderEnabled,
+                        sleepLogs = sleepLogs,
+                        currentUserId = currentUserId,
+                        healthConnectGranted = healthConnectGranted
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.sleep_night_toggle_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontFamily = AmorDisplayLetterFont,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.sleep_night_toggle_desc_fmt,
+                                        windDownPreview.bedtimeLabel
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = nightReminderEnabled,
+                                onCheckedChange = { enabled ->
+                                    playSound(AppSoundEffect.SWITCH_TOGGLE)
+                                    onToggleNightReminder(enabled)
+                                },
+                                modifier = Modifier.testTag("sleep_night_reminder_switch")
+                            )
+                        }
+
+                        Text(
+                            text = when (windDownPreview.mode) {
+                                com.example.amordiario.data.NightReminderMode.ACTIVE_WIND_DOWN ->
+                                    stringResource(R.string.sleep_night_status_active)
+                                com.example.amordiario.data.NightReminderMode.DAYTIME_STANDBY ->
+                                    stringResource(R.string.sleep_night_status_standby)
+                                com.example.amordiario.data.NightReminderMode.DISABLED ->
+                                    stringResource(R.string.sleep_night_status_off)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = AmorMetaSnasmFont,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+
+                        if (!healthConnectGranted || healthConnectAvailability != HealthConnectAvailability.AVAILABLE) {
+                            Text(
+                                text = stringResource(R.string.sleep_night_fallback_note),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

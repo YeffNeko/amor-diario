@@ -79,11 +79,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.amordiario.R
+import com.example.amordiario.data.BlindQuestionAnswerDoc
 import com.example.amordiario.data.BondMode
+import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.CoupleQuestion
+import com.example.amordiario.data.SleepRecordDoc
 import com.example.amordiario.data.UserProfileDoc
+import com.example.amordiario.data.WeeklyRhythmLogic
 import com.example.amordiario.ui.components.Couple3DGameSection
+import com.example.amordiario.ui.components.WeeklyGoalBannerCard
+import com.example.amordiario.ui.components.WeeklyMomentsRecapDialog
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
 import com.example.amordiario.ui.components.amorCardShape
@@ -132,14 +138,46 @@ fun CoupleGamesScreen(
     partnerUid: String = "",
     localWeeklyScores: Pair<Int, Int> = 0 to 0,
     onAddWeekly3DPoints: (forMe: Boolean, pointsEarned: Int, currentDisplayedScore: Int) -> Unit = { _, _, _ -> },
+    blindAnswers: List<BlindQuestionAnswerDoc> = emptyList(),
+    chatMessages: List<CoupleChatMessageDoc> = emptyList(),
+    sleepLogs: List<SleepRecordDoc> = emptyList(),
+    sharedStreakDays: Long = 0L,
+    onOpenCapsules: () -> Unit = {},
     isWideLayout: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var activityHubTab by remember { mutableIntStateOf(0) } // 0 = Juegos, 1 = Karaoke, 2 = Físico
     var selectedGame by remember { mutableStateOf(MiniGameTab.GAME_3D) }
+    var showWeeklyRecapDialog by remember { mutableStateOf(false) }
     val myName = profile?.boyfriendName ?: stringResource(R.string.common_you)
     val partnerName = profile?.girlfriendNickname?.ifBlank { profile.girlfriendName }
         ?: stringResource(R.string.common_my_love)
+    val weeklyRecap = remember(
+        currentUserId,
+        partnerUid,
+        myName,
+        partnerName,
+        blindAnswers,
+        memories,
+        chatMessages,
+        sleepLogs,
+        sharedStreakDays,
+        localWeeklyScores
+    ) {
+        WeeklyRhythmLogic.computeWeeklyRhythmRecap(
+            myUid = currentUserId,
+            partnerUid = partnerUid,
+            myName = myName,
+            partnerName = partnerName,
+            blindAnswers = blindAnswers,
+            memories = memories,
+            messages = chatMessages,
+            sleepLogs = sleepLogs,
+            sharedStreakDays = sharedStreakDays,
+            local3dMyScore = localWeeklyScores.first,
+            local3dPartnerScore = localWeeklyScores.second
+        )
+    }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -214,6 +252,16 @@ fun CoupleGamesScreen(
             }
 
             if (activityHubTab == 0) {
+                item {
+                    WeeklyGoalBannerCard(
+                        goal = weeklyRecap.weeklyGoal,
+                        myName = myName,
+                        partnerName = partnerName,
+                        activeDaysCount = weeklyRecap.activeDaysCount,
+                        onOpenRecap = { showWeeklyRecapDialog = true },
+                        onOpenCapsules = onOpenCapsules
+                    )
+                }
                 item {
                     Row(
                         modifier = Modifier
@@ -322,6 +370,16 @@ fun CoupleGamesScreen(
                 }
             }
         }
+    }
+
+    if (showWeeklyRecapDialog) {
+        WeeklyMomentsRecapDialog(
+            recap = weeklyRecap,
+            myName = myName,
+            partnerName = partnerName,
+            onOpenCapsules = onOpenCapsules,
+            onDismiss = { showWeeklyRecapDialog = false }
+        )
     }
 }
 

@@ -168,17 +168,33 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
                 complicationSlot: ComplicationSlot?
             ) {
                 if (tapType == TapType.UP) {
-                    renderer.triggerPulse()
-                    WearHaptics.performSoftTap(applicationContext)
                     val tapY = tapEvent.yPos.toFloat()
                     val height = renderer.lastHeight.coerceAtLeast(1)
-                    // Lower couple card zone opens the companion Wear app cleanly
-                    if (tapY >= height * 0.64f) {
-                        runCatching {
-                            val launchIntent = Intent(applicationContext, WearMainActivity::class.java).apply {
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    when (WearWatchFaceHelper.resolveTapZone(tapY, height)) {
+                        WatchFaceTapZone.QUICK_AFFECTION -> {
+                            renderer.triggerPulse()
+                            WearHaptics.performHeartbeatPulse(applicationContext)
+                            WearStateStore.sendQuickAffection(
+                                context = applicationContext,
+                                label = applicationContext.getString(R.string.wear_shortcut_affection)
+                            ) { connected ->
+                                renderer.showAffectionFeedback(connected)
                             }
-                            startActivity(launchIntent)
+                        }
+                        WatchFaceTapZone.COUPLE_STATUS -> {
+                            renderer.triggerPulse()
+                            WearHaptics.performSoftTap(applicationContext)
+                            runCatching { WearStateStore.syncFromDataLayer(applicationContext) }
+                            runCatching {
+                                val launchIntent = Intent(applicationContext, WearMainActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                }
+                                startActivity(launchIntent)
+                            }
+                        }
+                        WatchFaceTapZone.CENTER_PULSE -> {
+                            renderer.triggerPulse()
+                            WearHaptics.performSoftTap(applicationContext)
                         }
                     }
                 }
@@ -206,8 +222,13 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         private var pulseJob: Job? = null
+        private var feedbackJob: Job? = null
         @Volatile
         private var pulseStartElapsedMs: Long = SystemClock.elapsedRealtime()
+        @Volatile
+        private var affectionFeedbackUntilElapsedMs: Long = 0L
+        @Volatile
+        private var affectionFeedbackText: String = ""
         @Volatile
         private var styleThemeId: String = "auto"
         @Volatile
@@ -313,10 +334,26 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
             }
         }
 
+        fun showAffectionFeedback(connected: Boolean) {
+            affectionFeedbackText = context.getString(
+                if (connected) R.string.wear_watchface_affection_sent
+                else R.string.wear_watchface_affection_offline
+            )
+            affectionFeedbackUntilElapsedMs =
+                SystemClock.elapsedRealtime() + WearWatchFaceHelper.AFFECTION_FEEDBACK_DURATION_MS
+            invalidate()
+            feedbackJob?.cancel()
+            feedbackJob = scope.launch {
+                delay(WearWatchFaceHelper.AFFECTION_FEEDBACK_DURATION_MS + 60L)
+                invalidate()
+            }
+        }
+
         override suspend fun createSharedAssets(): SharedAssets = SharedAssets()
 
         override fun onDestroy() {
             pulseJob?.cancel()
+            feedbackJob?.cancel()
             scope.cancel()
             super.onDestroy()
         }
@@ -388,15 +425,15 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
                 alpha = 180
             )
 
-            // Compact single-line couple indicator in AOD
-            val coupleSummary = resolveDisplaySummary()
+            // Compact single-line couple indicator with shared streak in AOD
+            val coupleBodyNow = zonedDateTime.toInstant().toEpochMilli()
             coupleBodyPaint.color = palette.ambientText
             coupleBodyPaint.alpha = 200
             coupleBodyPaint.textSize = h * 0.056f
             val ambientCouple = TextUtils.ellipsize(
-                coupleSummary.shortTitle + " · " + coupleSummary.shortText,
+                WearWatchFaceHelper.formatAmbientStatusLine(latestSnapshot, coupleBodyNow),
                 coupleBodyPaint,
-                w * 0.68f,
+                w * 0.72f,
                 TextUtils.TruncateAt.END
             ).toString()
             canvas.drawText(ambientCouple, cx, h * 0.78f, coupleBodyPaint)
@@ -451,28 +488,53 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
                 canvas.drawCircle(cx, cy, haloRadius, haloPaint)
             }
 
-            // Heart emblem with lub-dub scale pulse
+            // Heart emblem with lub-dub scale pulse (top zone = direct quick affection tap)
             val heartScale = 1f + pulse * 0.24f
             drawHeart(
                 canvas = canvas,
                 cx = cx,
-                cy = h * 0.165f,
-                size = h * 0.068f * heartScale,
+                cy = h * 0.145f,
+                size = h * 0.064f * heartScale,
                 color = palette.accentPrimary,
                 alpha = 255
             )
 
-            // Brand / days header
-            titlePaint.color = palette.accentSecondary
-            titlePaint.textSize = h * 0.048f
-            val daysLabel = "AMOR DIARIO · ${latestSnapshot.daysTogether.coerceAtLeast(1L)}D"
-            canvas.drawText(daysLabel, cx, h * 0.275f, titlePaint)
+            // Subtle quick affection cue + brand / days / shared streak header
+            val feedbackActive = WearWatchFaceHelper.isAffectionFeedbackActive(
+                affectionFeedbackUntilElapsedMs,
+                SystemClock.elapsedRealtime()
+            )
+            titlePaint.color = if (feedbackActive) palette.accentPrimary else palette.accentSecondary
+            titlePaint.textSize = h * 0.045f
+            val headerText = if (feedbackActive) {
+                affectionFeedbackText
+            } else {
+                WearWatchFaceHelper.formatWatchFaceHeader(latestSnapshot)
+            }
+            val ellipsizedHeader = TextUtils.ellipsize(
+                headerText,
+                titlePaint,
+                w * 0.74f,
+                TextUtils.TruncateAt.END
+            ).toString()
+            canvas.drawText(ellipsizedHeader, cx, h * 0.245f, titlePaint)
+
+            if (!feedbackActive) {
+                coupleBodyPaint.color = palette.textSecondary
+                coupleBodyPaint.textSize = h * 0.038f
+                canvas.drawText(
+                    context.getString(R.string.wear_watchface_affection_badge),
+                    cx,
+                    h * 0.300f,
+                    coupleBodyPaint
+                )
+            }
 
             // Main digital time
             val hm = formatHourMinute(zonedDateTime)
             timePaint.color = palette.textPrimary
-            timePaint.textSize = h * 0.245f
-            val timeBaseline = cy + h * 0.015f
+            timePaint.textSize = h * 0.240f
+            val timeBaseline = cy + h * 0.025f
             canvas.drawText(hm, cx - w * 0.03f, timeBaseline, timePaint)
 
             // Subtle seconds next to time
@@ -486,7 +548,7 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
             val formattedDate = dateFormatter.format(zonedDateTime).replaceFirstChar { it.uppercase() }
             datePaint.color = palette.textSecondary
             datePaint.textSize = h * 0.056f
-            canvas.drawText(formattedDate, cx, cy + h * 0.125f, datePaint)
+            canvas.drawText(formattedDate, cx, cy + h * 0.130f, datePaint)
 
             // Dedicated Couple Card / Complication Zone
             coupleCardRect.set(w * 0.13f, h * 0.655f, w * 0.87f, h * 0.865f)
@@ -512,10 +574,13 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
             if (isExternalComplication) {
                 coupleSlot.render(canvas, zonedDateTime, renderParameters)
             } else {
-                val summary = resolveDisplaySummary(slotData)
+                val summary = resolveDisplaySummary(
+                    slotData = slotData,
+                    nowMillis = zonedDateTime.toInstant().toEpochMilli()
+                )
                 val maxTextWidth = coupleCardRect.width() - w * 0.08f
                 coupleTitlePaint.color = palette.accentPrimary
-                coupleTitlePaint.textSize = h * 0.056f
+                coupleTitlePaint.textSize = h * 0.054f
                 val ellipsizedTitle = TextUtils.ellipsize(
                     summary.longTitle,
                     coupleTitlePaint,
@@ -530,7 +595,7 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
                 )
 
                 coupleBodyPaint.color = if (summary.isSynced) palette.textPrimary else palette.textSecondary
-                coupleBodyPaint.textSize = h * 0.050f
+                coupleBodyPaint.textSize = h * 0.048f
                 val ellipsizedBody = TextUtils.ellipsize(
                     summary.longText,
                     coupleBodyPaint,
@@ -546,8 +611,23 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
             }
         }
 
-        private fun resolveDisplaySummary(slotData: ComplicationData? = null): CoupleComplicationContent {
-            val snapSummary = WearWatchFaceHelper.buildCoupleComplicationSummary(latestSnapshot)
+        private fun resolveDisplaySummary(
+            slotData: ComplicationData? = null,
+            nowMillis: Long = System.currentTimeMillis()
+        ): CoupleComplicationContent {
+            val localizedStrings = WearWatchFaceStrings(
+                defaultMood = "💌 ${context.getString(R.string.wear_connected_default)}",
+                openOnPhoneHint = context.getString(R.string.wear_watchface_open_app_hint),
+                roleFriends = context.getString(R.string.wear_role_friends),
+                roleCouple = context.getString(R.string.wear_role_couple),
+                syncedSuffix = context.getString(R.string.wear_role_synced_suffix),
+                unsyncedDescription = context.getString(R.string.wear_offline_notice)
+            )
+            val snapSummary = WearWatchFaceHelper.buildCoupleComplicationSummary(
+                snapshot = latestSnapshot,
+                strings = localizedStrings,
+                nowMillis = nowMillis
+            )
             if (snapSummary.isSynced) return snapSummary
             return when (slotData) {
                 is LongTextComplicationData -> {
@@ -579,9 +659,15 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
                 is ShortTextComplicationData -> data.contentDescription?.getTextAt(context.resources, now)?.toString()
                 else -> null
             } ?: return false
+            val coupleLabel = context.getString(R.string.wear_role_couple)
+            val friendsLabel = context.getString(R.string.wear_role_friends)
+            val compLabel = context.getString(R.string.complication_couple_label)
             return desc.contains("Pareja", ignoreCase = true) ||
                 desc.contains("Vínculo", ignoreCase = true) ||
-                desc.contains("Amor Diario", ignoreCase = true)
+                desc.contains("Amor Diario", ignoreCase = true) ||
+                desc.contains(coupleLabel, ignoreCase = true) ||
+                desc.contains(friendsLabel, ignoreCase = true) ||
+                desc.contains(compLabel, ignoreCase = true)
         }
 
         override fun renderHighlightLayer(

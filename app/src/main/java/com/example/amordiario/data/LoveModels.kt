@@ -1366,6 +1366,21 @@ object CoupleContentRepository {
         CoupleQuestion("bq10", "Orgullo", "¿Cuál es el logro pequeño o grande mío que más te ha llenado de orgullo?")
     )
 
+    val wildcardQuestionsPool = listOf(
+        CoupleQuestion("wq1", "Comodín ✨", "Si hoy nos regalaran un fin de semana sorpresa sin equipaje, ¿a dónde nos escaparíamos?"),
+        CoupleQuestion("wq2", "Aventura 🎲", "¿Qué actividad loca o diferente deberíamos intentar juntos al menos una vez este año?"),
+        CoupleQuestion("wq3", "Confesión 🌙", "¿Qué pensamiento bonito tuviste sobre nosotros esta semana y aún no me contabas?"),
+        CoupleQuestion("wq4", "Súper Poder ⚡", "Si pudieras activar hoy un superpoder solo para consentirme a distancia, ¿cuál elegirías?"),
+        CoupleQuestion("wq5", "Banda Sonora 🎧", "Si nuestra semana fuera una playlist de 3 canciones, ¿cuál abriría el día de hoy?"),
+        CoupleQuestion("wq6", "Desafío Dulce 🍫", "¿Qué mini reto divertido o cariñoso te gustaría proponerme para los próximos 3 días?"),
+        CoupleQuestion("wq7", "Máquina del Tiempo ⏳", "Si volviéramos a nuestra primera cita por 10 minutos, ¿qué te dirías o harías distinto?"),
+        CoupleQuestion("wq8", "Modo Juego 🎮", "Si fuéramos un dúo en un videojuego cooperativo, ¿qué rol tendría cada uno?"),
+        CoupleQuestion("wq9", "Sabores 🍓", "¿Cuál es ese antojo secreto que compartirías conmigo a medianoche sin dudarlo?"),
+        CoupleQuestion("wq10", "Chispa 💫", "¿Qué detalle inesperado mío te sacaría una sonrisa instantánea en los próximos 5 minutos?"),
+        CoupleQuestion("wq11", "Refugio 🏡", "Describe en tres palabras cómo se siente tu lugar seguro cuando estás conmigo."),
+        CoupleQuestion("wq12", "Deseo Rápido 🌠", "Pide un deseo sencillo para nosotros dos que podamos cumplir esta misma semana.")
+    )
+
     val homeDateAmbiences = listOf(
         "🕯️ Velas cálidas y luces tenues",
         "🎶 Playlist acústica o lo-fi de fondo",
@@ -1402,6 +1417,17 @@ object CoupleContentRepository {
     fun getDailyBlindQuestion(dayKey: String = currentDayKey()): CoupleQuestion {
         val idx = (dayKey.hashCode() and 0x7FFFFFFF) % blindQuestionsPool.size
         return blindQuestionsPool[idx]
+    }
+
+    fun getDailyWildcardQuestion(
+        dayKey: String = currentDayKey(),
+        variantIndex: Int = 0
+    ): CoupleQuestion {
+        val baseIdx = ((dayKey + "_wildcard").hashCode() and 0x7FFFFFFF)
+        val poolSize = wildcardQuestionsPool.size
+        val normalizedVariant = ((variantIndex % poolSize) + poolSize) % poolSize
+        val idx = (baseIdx + normalizedVariant) % poolSize
+        return wildcardQuestionsPool[idx]
     }
 
     fun formatLoveText(template: String, nickname: String, sender: String): String {

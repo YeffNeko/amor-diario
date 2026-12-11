@@ -1,7 +1,9 @@
 package com.example.amordiario.ui.components
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,15 +14,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -31,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,11 +42,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.amordiario.R
 import com.example.amordiario.data.BlindQuestionAnswerDoc
 import com.example.amordiario.data.CoupleContentRepository
+import com.example.amordiario.data.CoupleMemoryDoc
+import com.example.amordiario.data.CoupleQuestion
+import com.example.amordiario.data.ThinkingStatusLogic
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import com.example.amordiario.util.AppSoundEffect
@@ -54,8 +60,10 @@ fun BlindDailyQuestionCard(
     myName: String,
     partnerName: String,
     blindAnswers: List<BlindQuestionAnswerDoc>,
+    memories: List<CoupleMemoryDoc> = emptyList(),
     onSubmitAnswer: (dayKey: String, questionId: String, questionText: String, answerText: String) -> Unit,
     onShareUnlockedToChat: (String) -> Unit,
+    onReactToAnswer: (dayKey: String, questionId: String, questionText: String, emoji: String, label: String) -> Unit = { _, _, _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var dayKey by remember { mutableStateOf(CoupleContentRepository.currentDayKey()) }
@@ -68,17 +76,53 @@ fun BlindDailyQuestionCard(
             }
         }
     }
-    val todayQuestion = remember(dayKey) { CoupleContentRepository.getDailyBlindQuestion(dayKey) }
 
-    val todayAnswers = remember(blindAnswers, dayKey, todayQuestion.id) {
-        blindAnswers.filter { it.dayKey == dayKey && it.questionId == todayQuestion.id }
+    var useWildcardMode by remember { mutableStateOf(false) }
+    var wildcardVariant by remember(dayKey) { mutableIntStateOf(0) }
+
+    val todayStandardQuestion = remember(dayKey) {
+        CoupleContentRepository.getDailyBlindQuestion(dayKey)
+    }
+
+    val todayWildcardAnswers = remember(blindAnswers, dayKey) {
+        blindAnswers.filter { it.dayKey == dayKey && ThinkingStatusLogic.isWildcardQuestionId(it.questionId) }
+    }
+    val myWildcardAnswer = todayWildcardAnswers.firstOrNull { it.authorUid == currentUserId }
+    val partnerWildcardAnswer = todayWildcardAnswers.firstOrNull { it.authorUid != currentUserId }
+    val anchoredWildcardDoc = myWildcardAnswer ?: partnerWildcardAnswer
+
+    val wildcardQuestion = remember(dayKey, wildcardVariant, anchoredWildcardDoc?.questionId, anchoredWildcardDoc?.questionText) {
+        if (wildcardVariant == 0 && anchoredWildcardDoc != null) {
+            CoupleContentRepository.wildcardQuestionsPool.firstOrNull { it.id == anchoredWildcardDoc.questionId }
+                ?: CoupleQuestion(
+                    id = anchoredWildcardDoc.questionId,
+                    category = "Comodín ✨",
+                    question = anchoredWildcardDoc.questionText
+                )
+        } else {
+            CoupleContentRepository.getDailyWildcardQuestion(dayKey, wildcardVariant)
+        }
+    }
+
+    val activeQuestion = if (useWildcardMode) wildcardQuestion else todayStandardQuestion
+
+    val todayAnswers = remember(blindAnswers, dayKey, activeQuestion.id) {
+        blindAnswers.filter { it.dayKey == dayKey && it.questionId == activeQuestion.id }
     }
     val myAnswer = todayAnswers.firstOrNull { it.authorUid == currentUserId }
     val partnerAnswer = todayAnswers.firstOrNull { it.authorUid != currentUserId }
     val bothAnswered = myAnswer != null && partnerAnswer != null
 
-    var draft by remember(myAnswer?.answerText) { mutableStateOf(myAnswer?.answerText.orEmpty()) }
-    var editing by remember { mutableStateOf(false) }
+    val reactions = remember(memories, dayKey, activeQuestion.id) {
+        ThinkingStatusLogic.resolveBlindReactions(memories, dayKey, activeQuestion.id)
+    }
+    val myReaction = reactions.firstOrNull { it.authorUid == currentUserId }
+    val partnerReaction = reactions.firstOrNull { it.authorUid != currentUserId }
+
+    var draft by remember(myAnswer?.answerText, activeQuestion.id) {
+        mutableStateOf(myAnswer?.answerText.orEmpty())
+    }
+    var editing by remember(activeQuestion.id) { mutableStateOf(false) }
     var showPastHistory by remember { mutableStateOf(false) }
 
     val pastUnlockedDays = remember(blindAnswers, dayKey) {
@@ -124,8 +168,11 @@ fun BlindDailyQuestionCard(
                     Column {
                         Text(
                             text = when {
+                                isPipBoy && useWildcardMode -> "COMODÍN // WILDCARD"
                                 isPipBoy -> "PREGUNTA_CIEGA // LOCKED"
+                                isPokedex && useWildcardMode -> "DEX // COMODÍN DIARIO"
                                 isPokedex -> "DEX // PREGUNTA DIARIA"
+                                useWildcardMode -> stringResource(R.string.blind_wildcard_title)
                                 else -> stringResource(R.string.blind_title)
                             },
                             style = MaterialTheme.typography.titleMedium,
@@ -151,7 +198,7 @@ fun BlindDailyQuestionCard(
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
-                        text = todayQuestion.category,
+                        text = activeQuestion.category,
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = AmorMetaSnasmFont,
                         fontWeight = FontWeight.Bold,
@@ -159,6 +206,118 @@ fun BlindDailyQuestionCard(
                         maxLines = 1,
                         softWrap = false,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            // Daily vs Wildcard mode toggle + optional reroll when wildcard hasn't started yet
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val dailySelected = !useWildcardMode
+                Surface(
+                    onClick = {
+                        if (useWildcardMode) {
+                            playSound(AppSoundEffect.CHIP_SELECT)
+                            useWildcardMode = false
+                        }
+                    },
+                    shape = amorControlShape(),
+                    color = if (dailySelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                    },
+                    border = if (dailySelected) {
+                        BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
+                    } else {
+                        amorCardBorder()
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("blind_mode_daily_chip")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                        Text(
+                            text = stringResource(R.string.blind_mode_daily),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = AmorMetaSnasmFont,
+                            fontWeight = if (dailySelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (dailySelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                val wildcardSelected = useWildcardMode
+                Surface(
+                    onClick = {
+                        if (!useWildcardMode) {
+                            playSound(AppSoundEffect.CHIP_SELECT)
+                            useWildcardMode = true
+                        }
+                    },
+                    shape = amorControlShape(),
+                    color = if (wildcardSelected) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                    },
+                    border = if (wildcardSelected) {
+                        BorderStroke(1.2.dp, MaterialTheme.colorScheme.tertiary)
+                    } else {
+                        amorCardBorder()
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("blind_mode_wildcard_chip")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                        Text(
+                            text = stringResource(R.string.blind_mode_wildcard),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = AmorMetaSnasmFont,
+                            fontWeight = if (wildcardSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (wildcardSelected) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            if (partnerWildcardAnswer != null && !useWildcardMode) {
+                Surface(
+                    onClick = {
+                        playSound(AppSoundEffect.CARD_OPEN)
+                        useWildcardMode = true
+                    },
+                    shape = amorSubcardShape(),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                    border = amorCardBorder(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("blind_partner_wildcard_hint")
+                ) {
+                    Text(
+                        text = "🎲 " + stringResource(R.string.blind_wildcard_partner_badge_fmt, partnerName),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     )
                 }
             }
@@ -173,13 +332,37 @@ fun BlindDailyQuestionCard(
                 border = amorCardBorder(),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = if (isPipBoy) "> ${todayQuestion.question}" else "✨ ${todayQuestion.question}",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontFamily = AmorDisplayLetterFont,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(14.dp)
-                )
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (isPipBoy) "> ${activeQuestion.question}" else "✨ ${activeQuestion.question}",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontFamily = AmorDisplayLetterFont,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (useWildcardMode && myAnswer == null && partnerWildcardAnswer == null) {
+                        OutlinedButton(
+                            onClick = {
+                                playSound(AppSoundEffect.CHIP_SELECT)
+                                wildcardVariant += 1
+                            },
+                            shape = amorControlShape(),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("blind_wildcard_reroll_button")
+                        ) {
+                            Icon(Icons.Default.Casino, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.blind_wildcard_reroll),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = AmorMetaSnasmFont
+                            )
+                        }
+                    }
+                }
             }
 
             if (myAnswer == null || editing) {
@@ -214,7 +397,7 @@ fun BlindDailyQuestionCard(
                         onClick = {
                             if (draft.isNotBlank()) {
                                 playSound(AppSoundEffect.SUCCESS)
-                                onSubmitAnswer(dayKey, todayQuestion.id, todayQuestion.question, draft.trim())
+                                onSubmitAnswer(dayKey, activeQuestion.id, activeQuestion.question, draft.trim())
                                 editing = false
                             }
                         },
@@ -256,6 +439,27 @@ fun BlindDailyQuestionCard(
                                 }
                             }
                             Text(myAnswer.answerText, style = MaterialTheme.typography.bodyMedium)
+                            if (bothAnswered && partnerReaction != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                    border = amorCardBorder(),
+                                    modifier = Modifier.testTag("blind_partner_reaction_badge")
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.blind_partner_reacted_fmt,
+                                            partnerName,
+                                            partnerReaction.emoji,
+                                            partnerReaction.label
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -268,7 +472,7 @@ fun BlindDailyQuestionCard(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = "💞 ${partnerAnswer?.authorName ?: partnerName}",
                                 style = MaterialTheme.typography.labelMedium,
@@ -276,6 +480,91 @@ fun BlindDailyQuestionCard(
                             )
                             if (bothAnswered) {
                                 Text(partnerAnswer.answerText, style = MaterialTheme.typography.bodyMedium)
+
+                                Text(
+                                    text = stringResource(R.string.blind_reactions_header),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = AmorMetaSnasmFont,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    ThinkingStatusLogic.quickReactions.forEach { option ->
+                                        val localizedLabel = when (option.key) {
+                                            "loved" -> stringResource(R.string.blind_react_loved)
+                                            "sweet" -> stringResource(R.string.blind_react_sweet)
+                                            "agree" -> stringResource(R.string.blind_react_agree)
+                                            "hug" -> stringResource(R.string.blind_react_hug)
+                                            else -> stringResource(R.string.blind_react_more)
+                                        }
+                                        val isSelected = myReaction?.emoji == option.emoji &&
+                                            myReaction.label.equals(localizedLabel, ignoreCase = true)
+                                        Surface(
+                                            onClick = {
+                                                playSound(AppSoundEffect.CHIP_SELECT)
+                                                onReactToAnswer(
+                                                    dayKey,
+                                                    activeQuestion.id,
+                                                    activeQuestion.question,
+                                                    option.emoji,
+                                                    localizedLabel
+                                                )
+                                            },
+                                            shape = RoundedCornerShape(50),
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)
+                                            },
+                                            border = if (isSelected) {
+                                                BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                                            } else {
+                                                amorCardBorder()
+                                            },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("blind_quick_react_${option.key}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Text(option.emoji)
+                                                Text(
+                                                    text = localizedLabel,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isSelected) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    },
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (myReaction != null) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.blind_you_reacted_fmt,
+                                            myReaction.emoji,
+                                            myReaction.label
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             } else {
                                 Box(
                                     modifier = Modifier
@@ -320,7 +609,7 @@ fun BlindDailyQuestionCard(
                             onClick = {
                                 playSound(AppSoundEffect.MSG_SENT)
                                 onShareUnlockedToChat(
-                                    "🔓 Pregunta Ciega del Día:\n\"${todayQuestion.question}\"\n\n" +
+                                    "🔓 ${activeQuestion.category}:\n\"${activeQuestion.question}\"\n\n" +
                                         "💖 $myName: ${myAnswer.answerText}\n" +
                                         "💞 ${partnerAnswer.authorName}: ${partnerAnswer.answerText}"
                                 )

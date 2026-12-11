@@ -41,17 +41,43 @@ data class WearCoupleSnapshot(
     val myQuestionAnswered: Boolean = false,
     val partnerQuestionAnswered: Boolean = false,
     val recentMessagesCompact: String = "",
-    val appVersion: String = "7.3.G",
+    val appVersion: String = "7.4",
     val bondMode: String = "couple",
     val mySleepSummary: String = "",
     val partnerSleepSummary: String = "",
-    val sleepSourceLabel: String = ""
+    val sleepSourceLabel: String = "",
+    val sharedStreak: Long = 0L,
+    val lastAffectionSentAtMillis: Long = 0L,
+    val lastSyncRequestedAtMillis: Long = 0L,
+    val thinkingText: String = "",
+    val thinkingExpiresAtMillis: Long = 0L,
+    val myThinkingText: String = "",
+    val myThinkingExpiresAtMillis: Long = 0L,
+    val wildcardAnsweredCount: Int = 0,
+    val weeklyGoalDone: Int = 0,
+    val weeklyGoalTarget: Int = 14,
+    val weeklyActiveDays: Int = 0,
+    val windDownActive: Boolean = false
 ) {
     fun recentMessageLines(): List<String> =
         recentMessagesCompact
             .split('\n')
             .map { it.trim() }
             .filter { it.isNotBlank() }
+
+    fun activePartnerThinkingText(nowMillis: Long = System.currentTimeMillis()): String =
+        if (thinkingText.isNotBlank() && thinkingExpiresAtMillis > nowMillis) {
+            thinkingText.trim()
+        } else {
+            ""
+        }
+
+    fun activeMyThinkingText(nowMillis: Long = System.currentTimeMillis()): String =
+        if (myThinkingText.isNotBlank() && myThinkingExpiresAtMillis > nowMillis) {
+            myThinkingText.trim()
+        } else {
+            ""
+        }
 }
 
 object WearStateStore {
@@ -86,6 +112,18 @@ object WearStateStore {
     private const val KEY_MY_SLEEP = "my_sleep"
     private const val KEY_PARTNER_SLEEP = "partner_sleep"
     private const val KEY_SLEEP_SOURCE = "sleep_source"
+    private const val KEY_SHARED_STREAK = "shared_streak"
+    private const val KEY_LAST_AFFECTION_AT = "last_affection_at"
+    private const val KEY_LAST_SYNC_REQUESTED_AT = "last_sync_requested_at"
+    private const val KEY_THINKING_TEXT = "thinking_text"
+    private const val KEY_THINKING_EXPIRES_AT = "thinking_expires_at"
+    private const val KEY_MY_THINKING_TEXT = "my_thinking_text"
+    private const val KEY_MY_THINKING_EXPIRES_AT = "my_thinking_expires_at"
+    private const val KEY_WILDCARD_ANSWERED_COUNT = "wildcard_answered_count"
+    private const val KEY_WEEKLY_GOAL_DONE = "weekly_goal_done"
+    private const val KEY_WEEKLY_GOAL_TARGET = "weekly_goal_target"
+    private const val KEY_WEEKLY_ACTIVE_DAYS = "weekly_active_days"
+    private const val KEY_WIND_DOWN_ACTIVE = "wind_down_active"
 
     private val _snapshot = MutableStateFlow(WearCoupleSnapshot())
     val snapshot = _snapshot.asStateFlow()
@@ -119,11 +157,23 @@ object WearStateStore {
             myQuestionAnswered = prefs.getBoolean(KEY_MY_Q_ANSWERED, false),
             partnerQuestionAnswered = prefs.getBoolean(KEY_PARTNER_Q_ANSWERED, false),
             recentMessagesCompact = prefs.getString(KEY_RECENT_MSGS, "") ?: "",
-            appVersion = prefs.getString(KEY_APP_VERSION, "7.3.G") ?: "7.3.G",
+            appVersion = prefs.getString(KEY_APP_VERSION, "7.4") ?: "7.4",
             bondMode = prefs.getString(KEY_BOND_MODE, "couple") ?: "couple",
             mySleepSummary = prefs.getString(KEY_MY_SLEEP, "") ?: "",
             partnerSleepSummary = prefs.getString(KEY_PARTNER_SLEEP, "") ?: "",
-            sleepSourceLabel = prefs.getString(KEY_SLEEP_SOURCE, "") ?: ""
+            sleepSourceLabel = prefs.getString(KEY_SLEEP_SOURCE, "") ?: "",
+            sharedStreak = prefs.getLong(KEY_SHARED_STREAK, 0L),
+            lastAffectionSentAtMillis = prefs.getLong(KEY_LAST_AFFECTION_AT, 0L),
+            lastSyncRequestedAtMillis = prefs.getLong(KEY_LAST_SYNC_REQUESTED_AT, 0L),
+            thinkingText = prefs.getString(KEY_THINKING_TEXT, "") ?: "",
+            thinkingExpiresAtMillis = prefs.getLong(KEY_THINKING_EXPIRES_AT, 0L),
+            myThinkingText = prefs.getString(KEY_MY_THINKING_TEXT, "") ?: "",
+            myThinkingExpiresAtMillis = prefs.getLong(KEY_MY_THINKING_EXPIRES_AT, 0L),
+            wildcardAnsweredCount = prefs.getInt(KEY_WILDCARD_ANSWERED_COUNT, 0),
+            weeklyGoalDone = prefs.getInt(KEY_WEEKLY_GOAL_DONE, 0),
+            weeklyGoalTarget = prefs.getInt(KEY_WEEKLY_GOAL_TARGET, 14),
+            weeklyActiveDays = prefs.getInt(KEY_WEEKLY_ACTIVE_DAYS, 0),
+            windDownActive = prefs.getBoolean(KEY_WIND_DOWN_ACTIVE, false)
         )
         _snapshot.value = loaded
         return loaded
@@ -163,6 +213,18 @@ object WearStateStore {
             .putString(KEY_MY_SLEEP, snapshot.mySleepSummary)
             .putString(KEY_PARTNER_SLEEP, snapshot.partnerSleepSummary)
             .putString(KEY_SLEEP_SOURCE, snapshot.sleepSourceLabel)
+            .putLong(KEY_SHARED_STREAK, snapshot.sharedStreak)
+            .putLong(KEY_LAST_AFFECTION_AT, snapshot.lastAffectionSentAtMillis)
+            .putLong(KEY_LAST_SYNC_REQUESTED_AT, snapshot.lastSyncRequestedAtMillis)
+            .putString(KEY_THINKING_TEXT, snapshot.thinkingText)
+            .putLong(KEY_THINKING_EXPIRES_AT, snapshot.thinkingExpiresAtMillis)
+            .putString(KEY_MY_THINKING_TEXT, snapshot.myThinkingText)
+            .putLong(KEY_MY_THINKING_EXPIRES_AT, snapshot.myThinkingExpiresAtMillis)
+            .putInt(KEY_WILDCARD_ANSWERED_COUNT, snapshot.wildcardAnsweredCount)
+            .putInt(KEY_WEEKLY_GOAL_DONE, snapshot.weeklyGoalDone)
+            .putInt(KEY_WEEKLY_GOAL_TARGET, snapshot.weeklyGoalTarget)
+            .putInt(KEY_WEEKLY_ACTIVE_DAYS, snapshot.weeklyActiveDays)
+            .putBoolean(KEY_WIND_DOWN_ACTIVE, snapshot.windDownActive)
             .apply()
         _snapshot.value = snapshot
         requestTileRefresh(appCtx)
@@ -198,11 +260,118 @@ object WearStateStore {
     }
 
     fun recordTileHeartbeat(context: Context) {
+        val now = System.currentTimeMillis()
         val current = load(context)
         save(
             context,
-            current.copy(tileHeartbeatAtMillis = System.currentTimeMillis())
+            current.copy(
+                tileHeartbeatAtMillis = now,
+                lastAffectionSentAtMillis = now
+            )
         )
+    }
+
+    fun sendQuickAffection(
+        context: Context,
+        label: String = "Toque de cariño desde el reloj",
+        onResult: (Boolean) -> Unit = {}
+    ) {
+        val appCtx = context.applicationContext
+        runCatching { recordTileHeartbeat(appCtx) }
+        sendActionToPhone(
+            context = appCtx,
+            type = "affection",
+            emojiOrValue = "💖",
+            label = label,
+            onResult = onResult
+        )
+    }
+
+    fun requestInstantSync(
+        context: Context,
+        onResult: (Boolean) -> Unit = {}
+    ) {
+        val appCtx = context.applicationContext
+        val now = System.currentTimeMillis()
+        runCatching {
+            val current = load(appCtx)
+            save(appCtx, current.copy(lastSyncRequestedAtMillis = now))
+        }
+        syncFromDataLayer(appCtx)
+        sendActionToPhone(
+            context = appCtx,
+            type = "sync_now",
+            emojiOrValue = "🔄",
+            label = "InstantSync",
+            onResult = onResult
+        )
+    }
+
+    fun sendThinkingOfYou(
+        context: Context,
+        emoji: String = "💭",
+        label: String,
+        durationHours: Long = 4L,
+        onResult: (Boolean) -> Unit = {}
+    ) {
+        val appCtx = context.applicationContext
+        val now = System.currentTimeMillis()
+        val expiresAt = now + durationHours.coerceIn(1L, 24L) * 3_600_000L
+        runCatching {
+            val current = load(appCtx)
+            save(
+                appCtx,
+                current.copy(
+                    myThinkingText = "$emoji ${label.trim()}".trim(),
+                    myThinkingExpiresAtMillis = expiresAt,
+                    updatedAtMillis = now
+                )
+            )
+        }
+        sendActionToPhone(
+            context = appCtx,
+            type = "thinking",
+            emojiOrValue = emoji,
+            label = label,
+            onResult = onResult
+        )
+    }
+
+    fun formatThinkingRemaining(
+        context: Context,
+        expiresAtMillis: Long,
+        nowMillis: Long = System.currentTimeMillis()
+    ): String {
+        val diffMs = (expiresAtMillis - nowMillis).coerceAtLeast(0L)
+        val totalMins = ((diffMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+        val hours = totalMins / 60L
+        val mins = totalMins % 60L
+        return if (hours > 0L) {
+            context.getString(R.string.wear_thinking_expires_hm_fmt, hours, mins)
+        } else {
+            context.getString(R.string.wear_thinking_expires_m_fmt, totalMins)
+        }
+    }
+
+    fun formatRelativeTime(context: Context, timestampMillis: Long): String {
+        if (timestampMillis <= 0L) return context.getString(R.string.wear_time_no_update)
+        val diffMs = (System.currentTimeMillis() - timestampMillis).coerceAtLeast(0L)
+        val mins = diffMs / 60_000L
+        return when {
+            mins < 1L -> context.getString(R.string.wear_time_just_now)
+            mins == 1L -> context.getString(R.string.wear_time_min_one)
+            mins < 60L -> context.getString(R.string.wear_time_mins_fmt, mins)
+            mins < 24L * 60L -> {
+                val hours = mins / 60L
+                if (hours == 1L) context.getString(R.string.wear_time_hour_one)
+                else context.getString(R.string.wear_time_hours_fmt, hours)
+            }
+            else -> {
+                val days = mins / (24L * 60L)
+                if (days == 1L) context.getString(R.string.wear_time_day_one)
+                else context.getString(R.string.wear_time_days_fmt, days)
+            }
+        }
     }
 
     fun formatRelativeTimeEs(timestampMillis: Long): String {
@@ -255,11 +424,23 @@ object WearStateStore {
                 myQuestionAnswered = map.getBoolean("myQuestionAnswered", false),
                 partnerQuestionAnswered = map.getBoolean("partnerQuestionAnswered", false),
                 recentMessagesCompact = map.getString("recentMessagesCompact", ""),
-                appVersion = map.getString("appVersion", "7.3.G"),
+                appVersion = map.getString("appVersion", "7.4"),
                 bondMode = map.getString("bondMode", "couple"),
                 mySleepSummary = map.getString("mySleepSummary", ""),
                 partnerSleepSummary = map.getString("partnerSleepSummary", ""),
-                sleepSourceLabel = map.getString("sleepSourceLabel", "")
+                sleepSourceLabel = map.getString("sleepSourceLabel", ""),
+                sharedStreak = map.getLong("sharedStreak", existing.sharedStreak),
+                lastAffectionSentAtMillis = existing.lastAffectionSentAtMillis,
+                lastSyncRequestedAtMillis = existing.lastSyncRequestedAtMillis,
+                thinkingText = map.getString("thinkingText", ""),
+                thinkingExpiresAtMillis = map.getLong("thinkingExpiresAtMillis", 0L),
+                myThinkingText = map.getString("myThinkingText", ""),
+                myThinkingExpiresAtMillis = map.getLong("myThinkingExpiresAtMillis", 0L),
+                wildcardAnsweredCount = map.getInt("wildcardAnsweredCount", 0),
+                weeklyGoalDone = map.getInt("weeklyGoalDone", 0),
+                weeklyGoalTarget = map.getInt("weeklyGoalTarget", 14),
+                weeklyActiveDays = map.getInt("weeklyActiveDays", 0),
+                windDownActive = map.getBoolean("windDownActive", false)
             )
         )
     }

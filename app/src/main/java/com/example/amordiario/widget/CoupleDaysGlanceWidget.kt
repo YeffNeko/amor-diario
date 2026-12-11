@@ -177,7 +177,7 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = if (snapshot.isLoggedIn && snapshot.hasCouple) snapshot.reunionBadge else "✨ v7.3.G",
+                            text = if (snapshot.isLoggedIn && snapshot.hasCouple) snapshot.reunionBadge else "✨ v7.4",
                             style = TextStyle(
                                 color = ColorProvider(palette.chipText),
                                 fontSize = 10.sp,

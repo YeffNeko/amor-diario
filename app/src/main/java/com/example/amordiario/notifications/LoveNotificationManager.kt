@@ -255,6 +255,37 @@ class LoveNotificationManager(private val context: Context) {
         }
     }
 
+    fun showNightWindDownNotification(title: String, body: String) {
+        if (!hasNotificationPermission()) return
+        ensureChannels()
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            2099,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_DAILY)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .applyAudioPreferences()
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(2099, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+
     fun showActivityNotification(
         coupleId: String,
         targetCoupleIdFilter: String,

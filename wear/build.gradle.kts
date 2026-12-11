@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.amordiario"
         minSdk = 30
         targetSdk = 36
-        versionCode = 7
-        versionName = "7.3.G"
+        versionCode = 8
+        versionName = "7.4"
     }
 
     signingConfigs {
