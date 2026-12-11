@@ -216,8 +216,10 @@ private enum class NavDestination(val icon: ImageVector) {
 
 private fun Context.withAppLocale(language: AppLanguage): Context {
     val locale = Locale.forLanguageTag(language.code)
+    Locale.setDefault(locale)
     val config = Configuration(resources.configuration)
     config.setLocale(locale)
+    config.setLocales(android.os.LocaleList(locale))
     val localized = createConfigurationContext(config)
     return object : ContextWrapper(this) {
         override fun getResources(): Resources = localized.resources

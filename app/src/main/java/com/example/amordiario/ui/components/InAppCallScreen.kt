@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,6 +84,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import com.example.amordiario.R
 import com.example.amordiario.call.CallSessionUiState
 import com.example.amordiario.call.CallStatus
 import com.example.amordiario.call.CallType
@@ -453,14 +455,14 @@ fun InAppCallScreen(
                                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
                                     shape = RoundedCornerShape(14.dp)
                                 ) {
-                                    Text("Rechazar", color = Color.White)
+                                    Text(stringResource(R.string.call_decline), color = Color.White)
                                 }
                                 Button(
                                     onClick = { requestPermissionsAndAccept() },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954)),
                                     shape = RoundedCornerShape(14.dp)
                                 ) {
-                                    Text("Permitir y Contestar", color = Color.White)
+                                    Text(stringResource(R.string.call_allow_and_answer), color = Color.White)
                                 }
                             }
                         }
@@ -486,7 +488,7 @@ fun InAppCallScreen(
                         ) {
                             CallRoundControl(
                                 icon = Icons.Default.CallEnd,
-                                label = "Rechazar",
+                                label = stringResource(R.string.call_decline),
                                 containerColor = Color(0xFFE53935),
                                 iconTint = Color.White,
                                 sizeDp = 64,

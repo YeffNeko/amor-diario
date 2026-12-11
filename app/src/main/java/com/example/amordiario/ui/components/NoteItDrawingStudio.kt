@@ -87,12 +87,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.amordiario.R
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
@@ -212,13 +214,13 @@ fun NoteItDrawingStudio(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Estudio NoteIt: Dibujos y Fotos 🎨",
+                    text = stringResource(R.string.noteit_title),
                     style = MaterialTheme.typography.titleLarge,
                     fontFamily = AmorDisplayLetterFont,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Dibuja a mano, edita fotos con filtros y envíalo al chat o widget",
+                    text = stringResource(R.string.noteit_subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -228,7 +230,7 @@ fun NoteItDrawingStudio(
                     playSound(AppSoundEffect.TAP)
                     onDismiss()
                 }) {
-                    Icon(Icons.Default.Close, contentDescription = "Cerrar estudio")
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.noteit_close_desc))
                 }
             }
         }
@@ -253,7 +255,7 @@ fun NoteItDrawingStudio(
             ) {
                 Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Subir Foto 📷")
+                Text(stringResource(R.string.noteit_upload_photo))
             }
 
             if (loadedPhoto != null) {
@@ -266,7 +268,7 @@ fun NoteItDrawingStudio(
                 ) {
                     Icon(Icons.Default.RotateRight, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Rotar", fontFamily = AmorMetaSnasmFont)
+                    Text(stringResource(R.string.noteit_rotate), fontFamily = AmorMetaSnasmFont)
                 }
                 OutlinedButton(
                     onClick = {
@@ -275,7 +277,7 @@ fun NoteItDrawingStudio(
                     },
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("Quitar Foto", fontFamily = AmorMetaSnasmFont)
+                    Text(stringResource(R.string.noteit_remove_photo), fontFamily = AmorMetaSnasmFont)
                 }
             } else {
                 CanvasPaperStyle.entries.forEach { style ->
@@ -307,7 +309,7 @@ fun NoteItDrawingStudio(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.PhotoFilter, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Editor de Foto", style = MaterialTheme.typography.labelLarge, fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.noteit_photo_editor), style = MaterialTheme.typography.labelLarge, fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.Bold)
                     }
                     Row(
                         modifier = Modifier
@@ -332,7 +334,7 @@ fun NoteItDrawingStudio(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Brillo", style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont)
+                            Text(stringResource(R.string.noteit_brightness), style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont)
                             Slider(
                                 value = brightness,
                                 onValueChange = { brightness = it },
@@ -340,7 +342,7 @@ fun NoteItDrawingStudio(
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Contraste", style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont)
+                            Text(stringResource(R.string.noteit_contrast), style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont)
                             Slider(
                                 value = contrast,
                                 onValueChange = { contrast = it },
@@ -641,8 +643,8 @@ fun NoteItDrawingStudio(
                 OutlinedTextField(
                     value = captionText,
                     onValueChange = { captionText = it },
-                    label = { Text("Mensaje sobre el dibujo o foto") },
-                    placeholder = { Text("Ej. Te extraño mucho ❤️") },
+                    label = { Text(stringResource(R.string.noteit_caption_label)) },
+                    placeholder = { Text(stringResource(R.string.noteit_caption_placeholder)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -653,7 +655,7 @@ fun NoteItDrawingStudio(
         OutlinedTextField(
             value = artworkTitle,
             onValueChange = { artworkTitle = it },
-            label = { Text("Título del NoteIt / Dibujo (opcional)") },
+            label = { Text(stringResource(R.string.noteit_artwork_title_label)) },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
@@ -676,7 +678,7 @@ fun NoteItDrawingStudio(
                         onDismiss?.invoke()
                     } else {
                         playSound(AppSoundEffect.ERROR)
-                        Toast.makeText(context, "Imagen demasiado pesada para enviar.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.noteit_too_large), Toast.LENGTH_SHORT).show()
                     }
                 },
                 shape = RoundedCornerShape(14.dp),
@@ -687,7 +689,7 @@ fun NoteItDrawingStudio(
             ) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Enviar NoteIt")
+                Text(stringResource(R.string.noteit_send_btn))
             }
             OutlinedButton(
                 onClick = {
@@ -710,14 +712,14 @@ fun NoteItDrawingStudio(
             ) {
                 Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Guardar y Widget", fontFamily = AmorMetaSnasmFont)
+                Text(stringResource(R.string.noteit_save_widget_btn), fontFamily = AmorMetaSnasmFont)
             }
         }
 
         // Gallery of Couple NoteIt Drawings & Edited Photos
         if (showGallery && savedDrawings.isNotEmpty()) {
             Text(
-                text = "Galería de Dibujos y Fotos (${savedDrawings.size}) 🖼️",
+                text = stringResource(R.string.noteit_gallery_fmt, savedDrawings.size),
                 style = MaterialTheme.typography.titleMedium,
                 fontFamily = AmorDisplayLetterFont,
                 fontWeight = FontWeight.Bold

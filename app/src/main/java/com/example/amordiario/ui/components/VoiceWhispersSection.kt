@@ -46,12 +46,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.amordiario.R
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
@@ -86,7 +89,8 @@ fun VoiceWhispersSection(
     val whispers = remember(savedMemories) {
         savedMemories.filter { it.memoryType == "whisper" && !it.audioBase64.isNullOrBlank() }
     }
-    val dateFmt = remember { SimpleDateFormat("dd MMM · HH:mm", Locale("es", "ES")) }
+    val config = LocalConfiguration.current
+    val dateFmt = remember(config) { SimpleDateFormat("dd MMM · HH:mm", Locale.getDefault()) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -144,13 +148,13 @@ fun VoiceWhispersSection(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "Rincón de Voz / Susurros 🎙️",
+                            text = stringResource(R.string.whisper_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Graba mensajes cortitos de hasta 15 segundos para escucharlos cuando se extrañen.",
+                            text = stringResource(R.string.whisper_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = AmorReadableBodyFont,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -179,7 +183,7 @@ fun VoiceWhispersSection(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Título del susurro (ej. Escúchalo al despertar)") },
+                    label = { Text(stringResource(R.string.whisper_field_title)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -193,7 +197,7 @@ fun VoiceWhispersSection(
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "🔴 Grabando susurro... ${elapsedSec}s / 15s",
+                                text = stringResource(R.string.whisper_recording_fmt, elapsedSec),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontFamily = AmorMetaSnasmFont,
                                 fontWeight = FontWeight.Bold,
@@ -244,7 +248,10 @@ fun VoiceWhispersSection(
                     ) {
                         Icon(if (isRecording) Icons.Default.Stop else Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isRecording) "Detener (${elapsedSec}s)" else "Grabar Susurro (máx 15s)")
+                        Text(
+                            if (isRecording) stringResource(R.string.whisper_stop_fmt, elapsedSec)
+                            else stringResource(R.string.whisper_record_btn)
+                        )
                     }
                 }
 
@@ -275,7 +282,7 @@ fun VoiceWhispersSection(
                             ) {
                                 Icon(if (playingId == "draft") Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = "Escuchar borrador")
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Probar (${readyAudio.second}s)", fontFamily = AmorMetaSnasmFont)
+                                Text(stringResource(R.string.whisper_test_fmt, readyAudio.second), fontFamily = AmorMetaSnasmFont)
                             }
 
                             Button(
@@ -297,7 +304,7 @@ fun VoiceWhispersSection(
                                     .heightIn(min = 48.dp)
                                     .testTag("whisper_save_button")
                             ) {
-                                Text("Guardar (+10 🪙)")
+                                Text(stringResource(R.string.whisper_save_btn))
                             }
                         }
                     }
@@ -319,9 +326,9 @@ fun VoiceWhispersSection(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text("🎙️", fontSize = 32.sp)
-                    Text("Su Rincón de Voz está esperando", fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.whisper_empty_title), fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
                     Text(
-                        "Graba un 'te amo' o un consejo dulce de hasta 15 segundos para guardarlo aquí.",
+                        stringResource(R.string.whisper_empty_body),
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = AmorReadableBodyFont,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -330,7 +337,7 @@ fun VoiceWhispersSection(
             }
         } else {
             Text(
-                "Susurros Guardados (${whispers.size}) 🎧",
+                stringResource(R.string.whisper_saved_title_fmt, whispers.size),
                 style = MaterialTheme.typography.titleSmall,
                 fontFamily = AmorDisplayLetterFont,
                 fontWeight = FontWeight.Bold
@@ -387,7 +394,7 @@ fun VoiceWhispersSection(
                             }
                             onDeleteWhisper(w.id)
                         }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Eliminar susurro")
+                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.whisper_delete_desc))
                         }
                     }
                 }

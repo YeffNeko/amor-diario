@@ -681,7 +681,7 @@ private fun WeeklyScorePill(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "$score pts",
+                text = stringResource(R.string.game3d_pts_fmt, score),
                 style = MaterialTheme.typography.titleMedium,
                 fontFamily = AmorMetaSnasmFont,
                 fontWeight = FontWeight.ExtraBold,

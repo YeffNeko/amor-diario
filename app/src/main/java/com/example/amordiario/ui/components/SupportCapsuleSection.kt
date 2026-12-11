@@ -34,10 +34,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.R
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
@@ -65,7 +68,8 @@ fun SupportCapsuleSection(
     val capsules = remember(savedMemories) {
         savedMemories.filter { it.memoryType == "capsule" }
     }
-    val dateFmt = remember { SimpleDateFormat("dd MMM yyyy", Locale("es", "ES")) }
+    val config = LocalConfiguration.current
+    val dateFmt = remember(config) { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Card(
@@ -84,13 +88,13 @@ fun SupportCapsuleSection(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "Cápsula para Días Difíciles",
+                            text = stringResource(R.string.capsule_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Deja notas de aliento selladas para cuando $partnerName necesite ánimo hoy.",
+                            text = stringResource(R.string.capsule_subtitle_fmt, partnerName),
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = AmorReadableBodyFont,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -101,7 +105,7 @@ fun SupportCapsuleSection(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Para cuándo abrirla (ej. Cuando tengas un día pesado)") },
+                    label = { Text(stringResource(R.string.capsule_field_when)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -109,7 +113,7 @@ fun SupportCapsuleSection(
                 OutlinedTextField(
                     value = body,
                     onValueChange = { body = it },
-                    label = { Text("Mensaje de amor y aliento que aparecerá al abrirla") },
+                    label = { Text(stringResource(R.string.capsule_field_body)) },
                     minLines = 3,
                     maxLines = 5,
                     shape = RoundedCornerShape(14.dp),
@@ -118,7 +122,7 @@ fun SupportCapsuleSection(
                 OutlinedTextField(
                     value = hint,
                     onValueChange = { hint = it },
-                    label = { Text("Etiqueta breve (ej. Abrazo de emergencia)") },
+                    label = { Text(stringResource(R.string.capsule_field_hint)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -143,7 +147,7 @@ fun SupportCapsuleSection(
                 ) {
                     Icon(Icons.Default.Favorite, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Sellar Cápsula de Ánimo (+10 🪙)")
+                    Text(stringResource(R.string.capsule_seal_btn))
                 }
             }
         }
@@ -162,9 +166,9 @@ fun SupportCapsuleSection(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text("💛", fontSize = 32.sp)
-                    Text("Aún no hay cápsulas selladas", fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.capsule_empty_title), fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
                     Text(
-                        "Escribe una cápsula de cariño para abrazar a tu pareja en un día complicado.",
+                        stringResource(R.string.capsule_empty_body),
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = AmorReadableBodyFont,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -173,7 +177,7 @@ fun SupportCapsuleSection(
             }
         } else {
             Text(
-                "Cápsulas Guardadas (${capsules.size}) 💛",
+                stringResource(R.string.capsule_saved_title_fmt, capsules.size),
                 style = MaterialTheme.typography.titleSmall,
                 fontFamily = AmorDisplayLetterFont,
                 fontWeight = FontWeight.Bold
@@ -213,18 +217,14 @@ fun SupportCapsuleSection(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
                                     Text(cap.title, style = MaterialTheme.typography.titleSmall, fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
+                                    val openedAt = cap.openedAtMillis
+                                    val statusSuffix = when {
+                                        openedAt != null -> stringResource(R.string.capsule_opened_on_fmt, dateFmt.format(Date(openedAt)))
+                                        isAuthor -> stringResource(R.string.capsule_sealed_for_fmt, partnerName)
+                                        else -> stringResource(R.string.capsule_sealed_for_you)
+                                    }
                                     Text(
-                                        text = buildString {
-                                            append(cap.category ?: "Cápsula")
-                                            val openedAt = cap.openedAtMillis
-                                            if (openedAt != null) {
-                                                append(" · Abierta el ${dateFmt.format(Date(openedAt))}")
-                                            } else if (isAuthor) {
-                                                append(" · Sellada para $partnerName 🔒")
-                                            } else {
-                                                append(" · Sellada para ti 💛")
-                                            }
-                                        },
+                                        text = "${cap.category ?: "Cápsula"} · $statusSuffix",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontFamily = AmorMetaSnasmFont,
                                         color = MaterialTheme.colorScheme.primary
@@ -236,7 +236,7 @@ fun SupportCapsuleSection(
                                     playSound(AppSoundEffect.TAP)
                                     onDeleteCapsule(cap.id)
                                 }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Eliminar cápsula")
+                                    Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.capsule_delete_desc))
                                 }
                             }
                         }
@@ -266,7 +266,7 @@ fun SupportCapsuleSection(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "🔒 Cápsula sellada con cariño para cuando necesites apoyo",
+                                    text = stringResource(R.string.capsule_locked_banner),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontFamily = AmorMetaSnasmFont,
                                     fontWeight = FontWeight.Bold
@@ -283,7 +283,7 @@ fun SupportCapsuleSection(
                                     .heightIn(min = 48.dp)
                                     .testTag("open_capsule_${cap.id}")
                             ) {
-                                Text("Necesito ánimo hoy 💛")
+                                Text(stringResource(R.string.capsule_open_btn))
                             }
                         }
                     }

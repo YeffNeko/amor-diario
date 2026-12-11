@@ -64,10 +64,12 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.R
 import com.example.amordiario.data.CoupleRoomDoc
 import com.example.amordiario.data.PetGestureType
 import com.example.amordiario.data.PetLifecycleHelper
@@ -294,7 +296,13 @@ fun CouplePetCard(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Etapa ${computed.stage.stageNumber}/4: ${computed.stage.title} ${computed.stage.badgeEmoji} (Nv.${computed.level})",
+                            text = stringResource(
+                                R.string.pet_stage_fmt,
+                                computed.stage.stageNumber,
+                                computed.stage.title,
+                                computed.stage.badgeEmoji,
+                                computed.level
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.Bold,
@@ -305,7 +313,7 @@ fun CouplePetCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Traje: ${outfit.displayName} ${outfit.emoji}",
+                                text = stringResource(R.string.pet_outfit_fmt, outfit.displayName, outfit.emoji),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -334,7 +342,7 @@ fun CouplePetCard(
                     },
                     modifier = Modifier.testTag("customize_pet_button")
                 ) {
-                    Icon(Icons.Default.Edit, contentDescription = "Personalizar Mascota")
+                    Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.pet_customize_desc))
                 }
             }
 
@@ -361,7 +369,7 @@ fun CouplePetCard(
                         )
                         if (computed.status == "active" || computed.status == "hungry") {
                             Text(
-                                text = "Toca · Doble toque · Mantén presionado para mimos 🐾",
+                                text = stringResource(R.string.pet_gesture_hint),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -382,12 +390,12 @@ fun CouplePetCard(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "🕊️ $petName cruzó el arcoíris",
+                                text = stringResource(R.string.pet_deceased_title_fmt, petName),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Pasaron más de 4 días sin alimento ni cuidados. Pueden adoptar un nuevo compañero para seguir cuidándolo juntos.",
+                                text = stringResource(R.string.pet_deceased_body),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -407,7 +415,7 @@ fun CouplePetCard(
                                     .heightIn(min = 48.dp)
                                     .testTag("pet_adopt_new_button")
                             ) {
-                                Text("Adoptar Nuevo Compañero 🥚")
+                                Text(stringResource(R.string.pet_adopt_btn))
                             }
                         }
                     }
@@ -424,13 +432,13 @@ fun CouplePetCard(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "🐾 ¡$petName se escapó de casa!",
+                                text = stringResource(R.string.pet_runaway_title_fmt, petName),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
                             Text(
-                                text = "Lleva ${computed.hoursSinceFed}h sin comer. Quedan ${computed.hoursUntilDeceased}h para rescatarlo antes de que sea demasiado tarde.",
+                                text = stringResource(R.string.pet_runaway_body_fmt, computed.hoursSinceFed, computed.hoursUntilDeceased),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -452,7 +460,7 @@ fun CouplePetCard(
                                     .heightIn(min = 48.dp)
                                     .testTag("pet_rescue_button")
                             ) {
-                                Text("Buscar y Alimentar Ahora 🍓")
+                                Text(stringResource(R.string.pet_rescue_btn))
                             }
                         }
                     }
@@ -466,7 +474,7 @@ fun CouplePetCard(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "⚠️ ¡Tiene hambre! Aliméntalo antes de ${computed.hoursUntilRunaway}h o podría escapar.",
+                                text = stringResource(R.string.pet_hungry_warn_fmt, computed.hoursUntilRunaway),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
@@ -475,9 +483,9 @@ fun CouplePetCard(
                         }
                     }
 
-                    PetStatBar(label = "Amor 💖", value = computed.effectiveHappiness.toLong())
-                    PetStatBar(label = "Energía ⚡", value = computed.effectiveEnergy.toLong())
-                    PetStatBar(label = "Pancita 🍓", value = computed.effectiveHunger.toLong())
+                    PetStatBar(label = stringResource(R.string.pet_stat_love), value = computed.effectiveHappiness.toLong())
+                    PetStatBar(label = stringResource(R.string.pet_stat_energy), value = computed.effectiveEnergy.toLong())
+                    PetStatBar(label = stringResource(R.string.pet_stat_belly), value = computed.effectiveHunger.toLong())
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -500,7 +508,7 @@ fun CouplePetCard(
                                 .heightIn(min = 48.dp)
                                 .testTag("pet_feed_button")
                         ) {
-                            Text("Snack 🍓", fontFamily = AmorMetaSnasmFont)
+                            Text(stringResource(R.string.pet_btn_snack), fontFamily = AmorMetaSnasmFont)
                         }
                         OutlinedButton(
                             onClick = {
@@ -519,7 +527,7 @@ fun CouplePetCard(
                                 .heightIn(min = 48.dp)
                                 .testTag("pet_play_button")
                         ) {
-                            Text("Jugar 🎾", fontFamily = AmorMetaSnasmFont)
+                            Text(stringResource(R.string.pet_btn_play), fontFamily = AmorMetaSnasmFont)
                         }
                         OutlinedButton(
                             onClick = {
@@ -538,7 +546,7 @@ fun CouplePetCard(
                                 .heightIn(min = 48.dp)
                                 .testTag("pet_rest_button")
                         ) {
-                            Text("Siesta 😴", fontFamily = AmorMetaSnasmFont)
+                            Text(stringResource(R.string.pet_btn_nap), fontFamily = AmorMetaSnasmFont)
                         }
                     }
 
@@ -562,7 +570,7 @@ fun CouplePetCard(
                             Icon(Icons.Default.ShoppingBag, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Tienda (${computed.unlockedOutfits.size}/${PetOutfit.entries.size})",
+                                text = stringResource(R.string.pet_btn_store_fmt, computed.unlockedOutfits.size, PetOutfit.entries.size),
                                 fontFamily = AmorMetaSnasmFont,
                                 maxLines = 1,
                                 softWrap = false,
@@ -582,7 +590,7 @@ fun CouplePetCard(
                                 .testTag("pet_wardrobe_button")
                         ) {
                             Text(
-                                text = "Mascotas 🐾",
+                                text = stringResource(R.string.pet_btn_pets),
                                 fontFamily = AmorMetaSnasmFont,
                                 maxLines = 1,
                                 softWrap = false,
@@ -619,7 +627,11 @@ fun CouplePetCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (dialogTab == 0) "Tienda de Ropa 🛍️" else "Mascota (${PetSpecies.entries.size}) 🐾",
+                        text = if (dialogTab == 0) {
+                            stringResource(R.string.pet_dialog_store_title)
+                        } else {
+                            stringResource(R.string.pet_dialog_pets_title_fmt, PetSpecies.entries.size)
+                        },
                         fontFamily = AmorDisplayLetterFont,
                         fontWeight = FontWeight.Bold
                     )
@@ -628,7 +640,7 @@ fun CouplePetCard(
                         color = MaterialTheme.colorScheme.tertiaryContainer
                     ) {
                         Text(
-                            text = "🪙 ${computed.coins} monedas",
+                            text = stringResource(R.string.pet_coins_fmt, computed.coins),
                             style = MaterialTheme.typography.labelMedium,
                             fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.ExtraBold,
@@ -652,7 +664,7 @@ fun CouplePetCard(
                                 playSound(AppSoundEffect.NAV_TAB)
                                 dialogTab = 0
                             },
-                            text = { Text("Ropa 🛍️", fontFamily = AmorMetaSnasmFont) }
+                            text = { Text(stringResource(R.string.pet_tab_clothes), fontFamily = AmorMetaSnasmFont) }
                         )
                         Tab(
                             selected = dialogTab == 1,
@@ -660,7 +672,7 @@ fun CouplePetCard(
                                 playSound(AppSoundEffect.NAV_TAB)
                                 dialogTab = 1
                             },
-                            text = { Text("Animalitos 🐾", fontFamily = AmorMetaSnasmFont) }
+                            text = { Text(stringResource(R.string.pet_tab_animals), fontFamily = AmorMetaSnasmFont) }
                         )
                     }
 
@@ -689,12 +701,12 @@ fun CouplePetCard(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Vista previa: ${previewOutfit.displayName} ${previewOutfit.emoji}",
+                                    text = stringResource(R.string.pet_preview_outfit_fmt, previewOutfit.displayName, previewOutfit.emoji),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    text = "Gana 🪙 cuidándolo o completando retos diarios.",
+                                    text = stringResource(R.string.pet_earn_coins_hint),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -760,7 +772,11 @@ fun CouplePetCard(
                                         Column {
                                             Text(fit.displayName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                                             Text(
-                                                text = if (isUnlocked) "${fit.category} · En tu armario" else "${fit.category} · Precio: ${fit.priceCoins} 🪙",
+                                                text = if (isUnlocked) {
+                                                    stringResource(R.string.pet_wardrobe_unlocked_fmt, fit.category)
+                                                } else {
+                                                    stringResource(R.string.pet_wardrobe_price_fmt, fit.category, fit.priceCoins)
+                                                },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontFamily = AmorMetaSnasmFont,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -779,10 +795,10 @@ fun CouplePetCard(
                                     ) {
                                         Text(
                                             text = when {
-                                                isEquipped -> "Puesto ✓"
-                                                isUnlocked -> "Equipar"
-                                                canAfford -> "Comprar ${fit.priceCoins}🪙"
-                                                else -> "Faltan 🪙"
+                                                isEquipped -> stringResource(R.string.pet_outfit_equipped)
+                                                isUnlocked -> stringResource(R.string.pet_outfit_equip)
+                                                canAfford -> stringResource(R.string.pet_outfit_buy_fmt, fit.priceCoins)
+                                                else -> stringResource(R.string.pet_outfit_need_coins)
                                             },
                                             style = MaterialTheme.typography.labelMedium,
                                             fontFamily = AmorMetaSnasmFont
@@ -795,14 +811,14 @@ fun CouplePetCard(
                         OutlinedTextField(
                             value = editedName,
                             onValueChange = { editedName = it },
-                            label = { Text("Nombre de la mascota") },
+                            label = { Text(stringResource(R.string.pet_field_name)) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
 
                         Text(
-                            text = "Elige animalito (${PetSpecies.entries.size} modelos):",
+                            text = stringResource(R.string.pet_choose_species_fmt, PetSpecies.entries.size),
                             style = MaterialTheme.typography.labelMedium,
                             fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.Bold
@@ -846,14 +862,14 @@ fun CouplePetCard(
                         )
                         showCustomize = false
                     }) {
-                        Text("Guardar Mascota")
+                        Text(stringResource(R.string.pet_save_btn))
                     }
                 } else {
                     TextButton(onClick = {
                         playSound(AppSoundEffect.TAP)
                         showCustomize = false
                     }) {
-                        Text("Listo", fontFamily = AmorMetaSnasmFont)
+                        Text(stringResource(R.string.pet_done_btn), fontFamily = AmorMetaSnasmFont)
                     }
                 }
             },
@@ -862,7 +878,7 @@ fun CouplePetCard(
                     playSound(AppSoundEffect.TAP)
                     showCustomize = false
                 }) {
-                    Text("Cerrar", fontFamily = AmorMetaSnasmFont)
+                    Text(stringResource(R.string.pet_close_btn), fontFamily = AmorMetaSnasmFont)
                 }
             }
         )

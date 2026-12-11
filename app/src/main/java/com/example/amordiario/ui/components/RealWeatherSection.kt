@@ -31,10 +31,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.R
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import com.example.amordiario.util.AppSoundEffect
@@ -75,19 +77,19 @@ fun CoupleRealWeatherCard(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Icon(
                         imageVector = Icons.Default.CloudSync,
-                        contentDescription = "Clima Real",
+                        contentDescription = stringResource(R.string.weather_icon_desc),
                         tint = MaterialTheme.colorScheme.secondary
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "Clima Real de Cada Uno 🌤️",
+                            text = stringResource(R.string.weather_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Temperatura y condiciones reales en sus ciudades",
+                            text = stringResource(R.string.weather_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -103,7 +105,7 @@ fun CoupleRealWeatherCard(
                         },
                         modifier = Modifier.testTag("refresh_real_weather_button")
                     ) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Actualizar clima real")
+                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.weather_refresh_desc))
                     }
                 }
             }
@@ -113,15 +115,15 @@ fun CoupleRealWeatherCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 WeatherPersonTile(
-                    personLabel = "Tu clima ($myName)",
+                    personLabel = stringResource(R.string.weather_person_mine_fmt, myName),
                     weather = myWeather,
-                    emptyHint = "Activa GPS o busca tu ciudad",
+                    emptyHint = stringResource(R.string.weather_hint_mine),
                     modifier = Modifier.weight(1f)
                 )
                 WeatherPersonTile(
-                    personLabel = "Clima de $partnerName",
+                    personLabel = stringResource(R.string.weather_person_partner_fmt, partnerName),
                     weather = partnerWeather,
-                    emptyHint = "Esperando GPS de tu pareja",
+                    emptyHint = stringResource(R.string.weather_hint_partner),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -135,7 +137,7 @@ fun CoupleRealWeatherCard(
                     OutlinedTextField(
                         value = cityInput,
                         onValueChange = { cityInput = it },
-                        placeholder = { Text("O escribe tu ciudad (ej. Bogotá, Madrid)...") },
+                        placeholder = { Text(stringResource(R.string.weather_city_placeholder)) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -156,7 +158,7 @@ fun CoupleRealWeatherCard(
                             .size(48.dp)
                             .testTag("weather_city_search_button")
                     ) {
-                        Icon(Icons.Default.Search, contentDescription = "Buscar clima por ciudad")
+                        Icon(Icons.Default.Search, contentDescription = stringResource(R.string.weather_city_search_desc))
                     }
                 }
             }
@@ -217,7 +219,11 @@ private fun WeatherPersonTile(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "💧 ${weather.humidityPct}% · 💨 ${String.format(Locale.US, "%.0f", weather.windKmh)} km/h",
+                    text = stringResource(
+                        R.string.weather_metrics_fmt,
+                        weather.humidityPct,
+                        String.format(Locale.US, "%.0f", weather.windKmh)
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = AmorMetaSnasmFont,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

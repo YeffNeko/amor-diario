@@ -36,8 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.amordiario.R
 import com.example.amordiario.data.BondModeHelper
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemoryDoc
@@ -92,13 +94,13 @@ fun DatePlannerSection(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            text = "Planificador por Gustos 🗓️",
+            text = stringResource(R.string.date_planner_title),
             style = MaterialTheme.typography.titleLarge,
             fontFamily = AmorDisplayLetterFont,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Elijan su comida, ambiente, música y presupuesto para armar la cita perfecta",
+            text = stringResource(R.string.date_planner_subtitle),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -115,7 +117,7 @@ fun DatePlannerSection(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 TasteGroup(
-                    label = "🍽️ Comida favorita",
+                    label = stringResource(R.string.date_planner_group_food),
                     options = CoupleContentRepository.tasteFoodOptions,
                     selected = selectedTastes,
                     onToggle = { item ->
@@ -123,7 +125,7 @@ fun DatePlannerSection(
                     }
                 )
                 TasteGroup(
-                    label = "🌄 Ambiente ideal",
+                    label = stringResource(R.string.date_planner_group_vibe),
                     options = CoupleContentRepository.tasteVibeOptions,
                     selected = selectedTastes,
                     onToggle = { item ->
@@ -131,7 +133,7 @@ fun DatePlannerSection(
                     }
                 )
                 TasteGroup(
-                    label = "🎶 Música",
+                    label = stringResource(R.string.date_planner_group_music),
                     options = CoupleContentRepository.tasteMusicOptions,
                     selected = selectedTastes,
                     onToggle = { item ->
@@ -139,7 +141,7 @@ fun DatePlannerSection(
                     }
                 )
                 TasteGroup(
-                    label = "💰 Presupuesto",
+                    label = stringResource(R.string.date_planner_group_budget),
                     options = CoupleContentRepository.tasteBudgetOptions,
                     selected = selectedTastes,
                     onToggle = { item ->
@@ -158,7 +160,7 @@ fun DatePlannerSection(
                         .heightIn(min = 48.dp)
                         .testTag("save_couple_tastes_button")
                 ) {
-                    Text("Guardar Nuestros Gustos en la Nube 💕")
+                    Text(stringResource(R.string.date_planner_save_tastes_btn))
                 }
             }
         }
@@ -198,7 +200,7 @@ fun DatePlannerSection(
                     ) {
                         Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Agendar Cita")
+                        Text(stringResource(R.string.date_planner_schedule_btn))
                     }
                     OutlinedButton(
                         onClick = {
@@ -210,7 +212,7 @@ fun DatePlannerSection(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Al Chat", fontFamily = AmorMetaSnasmFont)
+                        Text(stringResource(R.string.date_planner_chat_btn), fontFamily = AmorMetaSnasmFont)
                     }
                 }
 
@@ -226,14 +228,14 @@ fun DatePlannerSection(
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Personalizar aún más con Varka ✨", fontFamily = AmorMetaSnasmFont)
+                    Text(stringResource(R.string.date_planner_ai_btn), fontFamily = AmorMetaSnasmFont)
                 }
             }
         }
 
         if (savedPlans.isNotEmpty()) {
             Text(
-                "Citas Agendadas (${savedPlans.size})",
+                stringResource(R.string.date_planner_saved_fmt, savedPlans.size),
                 style = MaterialTheme.typography.titleSmall,
                 fontFamily = AmorDisplayLetterFont,
                 fontWeight = FontWeight.Bold

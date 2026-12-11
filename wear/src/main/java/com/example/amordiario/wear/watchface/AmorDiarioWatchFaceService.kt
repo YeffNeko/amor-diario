@@ -147,8 +147,8 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
         complicationSlotsManager: ComplicationSlotsManager,
         currentUserStyleRepository: CurrentUserStyleRepository
     ): WatchFace {
-        WearStateStore.load(applicationContext)
-        WearStateStore.syncFromDataLayer(applicationContext)
+        runCatching { WearStateStore.load(applicationContext) }
+        runCatching { WearStateStore.syncFromDataLayer(applicationContext) }
 
         val renderer = AmorDiarioCanvasRenderer(
             context = applicationContext,
@@ -211,7 +211,9 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
         @Volatile
         private var styleThemeId: String = "auto"
         @Volatile
-        private var latestSnapshot: WearCoupleSnapshot = WearStateStore.load(context)
+        private var latestSnapshot: WearCoupleSnapshot = runCatching {
+            WearStateStore.load(context)
+        }.getOrElse { WearCoupleSnapshot() }
         @Volatile
         var lastHeight: Int = 400
             private set
@@ -264,7 +266,7 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
         private val heartPath = Path()
         private val coupleCardRect = RectF()
 
-        private val dateFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.forLanguageTag("es-ES"))
+        private val dateFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
 
         init {
             scope.launch {

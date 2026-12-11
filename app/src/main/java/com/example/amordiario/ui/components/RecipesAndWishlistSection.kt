@@ -38,10 +38,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.R
 import com.example.amordiario.data.CoupleRecipeDoc
 import com.example.amordiario.data.CoupleWishlistItemDoc
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
@@ -87,13 +89,13 @@ fun CoupleRecipesSection(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Diario de Recetas en Pareja 🍳",
+                            text = stringResource(R.string.recipes_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Guarden platillos para cocinar juntos o en videollamada",
+                            text = stringResource(R.string.recipes_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = AmorReadableBodyFont,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -109,7 +111,7 @@ fun CoupleRecipesSection(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Nueva")
+                        Text(stringResource(R.string.recipes_new_btn))
                     }
                 }
 
@@ -120,7 +122,7 @@ fun CoupleRecipesSection(
                             playSound(AppSoundEffect.CHIP_SELECT)
                             statusFilter = "all"
                         },
-                        label = { Text("Todas (${recipes.size})", fontFamily = AmorMetaSnasmFont) }
+                        label = { Text(stringResource(R.string.recipes_filter_all_fmt, recipes.size), fontFamily = AmorMetaSnasmFont) }
                     )
                     FilterChip(
                         selected = statusFilter == "pending",
@@ -128,7 +130,7 @@ fun CoupleRecipesSection(
                             playSound(AppSoundEffect.CHIP_SELECT)
                             statusFilter = "pending"
                         },
-                        label = { Text("Por hacer (${recipes.count { it.status != "completed" }})", fontFamily = AmorMetaSnasmFont) }
+                        label = { Text(stringResource(R.string.recipes_filter_todo_fmt, recipes.count { it.status != "completed" }), fontFamily = AmorMetaSnasmFont) }
                     )
                     FilterChip(
                         selected = statusFilter == "completed",
@@ -136,7 +138,7 @@ fun CoupleRecipesSection(
                             playSound(AppSoundEffect.CHIP_SELECT)
                             statusFilter = "completed"
                         },
-                        label = { Text("Cocinadas (${recipes.count { it.status == "completed" }})", fontFamily = AmorMetaSnasmFont) }
+                        label = { Text(stringResource(R.string.recipes_filter_done_fmt, recipes.count { it.status == "completed" }), fontFamily = AmorMetaSnasmFont) }
                     )
                 }
             }
@@ -150,9 +152,9 @@ fun CoupleRecipesSection(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text("🍝", fontSize = 34.sp)
-                    Text("Sin recetas en esta vista", fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.recipes_empty_title), fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "Agrega su próxima cena especial, postre o bebida favorita.",
+                        text = stringResource(R.string.recipes_empty_body),
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = AmorReadableBodyFont,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -189,7 +191,9 @@ fun CoupleRecipesSection(
                         ) {
                             Icon(
                                 imageVector = if (done) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                                contentDescription = if (done) "Marcar por hacer" else "Marcar completada",
+                                contentDescription = stringResource(
+                                    if (done) R.string.recipes_toggle_todo_desc else R.string.recipes_toggle_done_desc
+                                ),
                                 tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                             )
                         }
@@ -205,7 +209,7 @@ fun CoupleRecipesSection(
                                 textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None
                             )
                             Text(
-                                text = "Ingredientes: ${recipe.ingredients}",
+                                text = stringResource(R.string.recipes_ingredients_fmt, recipe.ingredients),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -225,7 +229,9 @@ fun CoupleRecipesSection(
                                 }
                             ) {
                                 Text(
-                                    text = if (done) "Completada ✓" else "Por hacer",
+                                    text = stringResource(
+                                        if (done) R.string.recipes_status_done else R.string.recipes_status_todo
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = AmorMetaSnasmFont,
                                     fontWeight = FontWeight.SemiBold,
@@ -237,7 +243,7 @@ fun CoupleRecipesSection(
                             playSound(AppSoundEffect.TAP)
                             onDeleteRecipe(recipe.id)
                         }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Eliminar receta")
+                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.recipes_delete_desc))
                         }
                     }
                 }
@@ -257,7 +263,7 @@ fun CoupleRecipesSection(
                 playSound(AppSoundEffect.TAP)
                 showAddDialog = false
             },
-            title = { Text("Nueva Receta Compartida 🍳", fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.recipes_dialog_title), fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -278,14 +284,14 @@ fun CoupleRecipesSection(
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
-                        label = { Text("Nombre del platillo") },
+                        label = { Text(stringResource(R.string.recipes_field_name)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = ingredients,
                         onValueChange = { ingredients = it },
-                        label = { Text("Ingredientes principales") },
+                        label = { Text(stringResource(R.string.recipes_field_ingredients)) },
                         minLines = 2,
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
@@ -293,7 +299,7 @@ fun CoupleRecipesSection(
                     OutlinedTextField(
                         value = notes,
                         onValueChange = { notes = it },
-                        label = { Text("Pasos o nota romántica (opcional)") },
+                        label = { Text(stringResource(R.string.recipes_field_notes)) },
                         minLines = 2,
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
@@ -312,14 +318,14 @@ fun CoupleRecipesSection(
                     enabled = title.trim().isNotEmpty(),
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Guardar Receta")
+                    Text(stringResource(R.string.recipes_save_btn))
                 }
             },
             dismissButton = {
                 TextButton(onClick = {
                     playSound(AppSoundEffect.TAP)
                     showAddDialog = false
-                }) { Text("Cancelar", fontFamily = AmorMetaSnasmFont) }
+                }) { Text(stringResource(R.string.common_cancel), fontFamily = AmorMetaSnasmFont) }
             }
         )
     }
@@ -363,13 +369,13 @@ fun CoupleWishlistSection(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Lista de Deseos y Metas 🌟",
+                            text = stringResource(R.string.wishlist_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Sueños, viajes, citas y regalos para cumplir juntos",
+                            text = stringResource(R.string.wishlist_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = AmorReadableBodyFont,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -385,7 +391,7 @@ fun CoupleWishlistSection(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Agregar")
+                        Text(stringResource(R.string.wishlist_add_btn))
                     }
                 }
 
@@ -396,7 +402,7 @@ fun CoupleWishlistSection(
                             playSound(AppSoundEffect.CHIP_SELECT)
                             statusFilter = "all"
                         },
-                        label = { Text("Todas (${items.size})", fontFamily = AmorMetaSnasmFont) }
+                        label = { Text(stringResource(R.string.recipes_filter_all_fmt, items.size), fontFamily = AmorMetaSnasmFont) }
                     )
                     FilterChip(
                         selected = statusFilter == "pending",
@@ -404,7 +410,7 @@ fun CoupleWishlistSection(
                             playSound(AppSoundEffect.CHIP_SELECT)
                             statusFilter = "pending"
                         },
-                        label = { Text("Por hacer (${items.count { it.status != "completed" }})", fontFamily = AmorMetaSnasmFont) }
+                        label = { Text(stringResource(R.string.recipes_filter_todo_fmt, items.count { it.status != "completed" }), fontFamily = AmorMetaSnasmFont) }
                     )
                     FilterChip(
                         selected = statusFilter == "completed",
@@ -412,7 +418,7 @@ fun CoupleWishlistSection(
                             playSound(AppSoundEffect.CHIP_SELECT)
                             statusFilter = "completed"
                         },
-                        label = { Text("Cumplidas (${items.count { it.status == "completed" }})", fontFamily = AmorMetaSnasmFont) }
+                        label = { Text(stringResource(R.string.wishlist_filter_done_fmt, items.count { it.status == "completed" }), fontFamily = AmorMetaSnasmFont) }
                     )
                 }
             }
@@ -426,9 +432,9 @@ fun CoupleWishlistSection(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text("🌠", fontSize = 34.sp)
-                    Text("Su lista de deseos está lista", fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.wishlist_empty_title), fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "Agrega un viaje soñado, una cita especial o un detalle para su futuro.",
+                        text = stringResource(R.string.wishlist_empty_body),
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = AmorReadableBodyFont,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -465,7 +471,9 @@ fun CoupleWishlistSection(
                         ) {
                             Icon(
                                 imageVector = if (done) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                                contentDescription = if (done) "Marcar por hacer" else "Marcar completada",
+                                contentDescription = stringResource(
+                                    if (done) R.string.recipes_toggle_todo_desc else R.string.recipes_toggle_done_desc
+                                ),
                                 tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                             )
                         }
@@ -511,7 +519,9 @@ fun CoupleWishlistSection(
                                     }
                                 ) {
                                     Text(
-                                        text = if (done) "Completado ✓" else "Por hacer",
+                                        text = stringResource(
+                                            if (done) R.string.wishlist_status_done else R.string.recipes_status_todo
+                                        ),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontFamily = AmorMetaSnasmFont,
                                         fontWeight = FontWeight.SemiBold,
@@ -524,7 +534,7 @@ fun CoupleWishlistSection(
                             playSound(AppSoundEffect.TAP)
                             onDeleteItem(wish.id)
                         }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Eliminar meta")
+                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.wishlist_delete_desc))
                         }
                     }
                 }
@@ -537,7 +547,13 @@ fun CoupleWishlistSection(
         var details by remember { mutableStateOf("") }
         var category by remember { mutableStateOf("Viajes") }
         var emoji by remember { mutableStateOf("✈️") }
-        val categories = listOf("Viajes", "Citas", "Hogar", "Regalos", "Sueños")
+        val categories = listOf(
+            "Viajes" to stringResource(R.string.wishlist_cat_travel),
+            "Citas" to stringResource(R.string.wishlist_cat_dates),
+            "Hogar" to stringResource(R.string.wishlist_cat_home),
+            "Regalos" to stringResource(R.string.wishlist_cat_gifts),
+            "Sueños" to stringResource(R.string.wishlist_cat_dreams)
+        )
         val emojis = listOf("✈️", "🌟", "🏡", "🎁", "🎢", "🏖️", "💍")
 
         AlertDialog(
@@ -545,7 +561,7 @@ fun CoupleWishlistSection(
                 playSound(AppSoundEffect.TAP)
                 showAddDialog = false
             },
-            title = { Text("Nuevo Deseo Compartido 🌟", fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.wishlist_dialog_title), fontFamily = AmorDisplayLetterFont, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -567,28 +583,28 @@ fun CoupleWishlistSection(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        categories.forEach { cat ->
+                        categories.forEach { (catKey, catLabel) ->
                             FilterChip(
-                                selected = category == cat,
+                                selected = category == catKey,
                                 onClick = {
                                     playSound(AppSoundEffect.CHIP_SELECT)
-                                    category = cat
+                                    category = catKey
                                 },
-                                label = { Text(cat, fontFamily = AmorMetaSnasmFont) }
+                                label = { Text(catLabel, fontFamily = AmorMetaSnasmFont) }
                             )
                         }
                     }
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
-                        label = { Text("Meta o deseo") },
+                        label = { Text(stringResource(R.string.wishlist_field_title)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = details,
                         onValueChange = { details = it },
-                        label = { Text("Detalles (opcional)") },
+                        label = { Text(stringResource(R.string.wishlist_field_details)) },
                         minLines = 2,
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
@@ -607,14 +623,14 @@ fun CoupleWishlistSection(
                     enabled = title.trim().isNotEmpty(),
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Guardar Meta")
+                    Text(stringResource(R.string.wishlist_save_btn))
                 }
             },
             dismissButton = {
                 TextButton(onClick = {
                     playSound(AppSoundEffect.TAP)
                     showAddDialog = false
-                }) { Text("Cancelar", fontFamily = AmorMetaSnasmFont) }
+                }) { Text(stringResource(R.string.common_cancel), fontFamily = AmorMetaSnasmFont) }
             }
         )
     }

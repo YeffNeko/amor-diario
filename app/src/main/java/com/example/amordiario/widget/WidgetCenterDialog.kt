@@ -33,9 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.amordiario.R
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
 import com.example.amordiario.ui.components.rememberPlaySound
@@ -116,7 +118,7 @@ fun WidgetCenterDialog(
                         Icon(Icons.Default.Widgets, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Widgets de Inicio 📲",
+                            text = stringResource(R.string.widgets_center_title),
                             style = MaterialTheme.typography.titleLarge,
                             fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
@@ -126,12 +128,12 @@ fun WidgetCenterDialog(
                         playSound(AppSoundEffect.TAP)
                         onDismiss()
                     }) {
-                        Icon(Icons.Default.Close, contentDescription = "Cerrar selector de widgets")
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.widgets_close_desc))
                     }
                 }
 
                 Text(
-                    text = "Elige entre los nuevos widgets adaptables al tema activo o los clásicos:",
+                    text = stringResource(R.string.widgets_center_subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -248,7 +250,7 @@ private fun WidgetOptionCard(
                     .heightIn(min = 48.dp)
                     .testTag(testTag)
             ) {
-                Text("Agregar a Pantalla de Inicio 📲")
+                Text(stringResource(R.string.widgets_add_home_btn))
             }
         }
     }

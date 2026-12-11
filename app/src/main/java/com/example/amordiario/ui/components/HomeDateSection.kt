@@ -35,9 +35,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.R
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.CoupleRecipeDoc
@@ -91,13 +93,13 @@ fun HomeDateSection(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "Modo Cita en Casa 🕯️🍿",
+                            text = stringResource(R.string.home_date_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontFamily = AmorDisplayLetterFont,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Combina receta + película + ambiente para una noche acogedora.",
+                            text = stringResource(R.string.home_date_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = AmorReadableBodyFont,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -105,7 +107,7 @@ fun HomeDateSection(
                     }
                 }
 
-                Text("1. Elige la receta o cena 🍳", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.home_date_step1), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -127,13 +129,13 @@ fun HomeDateSection(
                 OutlinedTextField(
                     value = customRecipe,
                     onValueChange = { customRecipe = it },
-                    label = { Text("O escribe otra comida casera (opcional)") },
+                    label = { Text(stringResource(R.string.home_date_custom_recipe)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text("2. Película o serie 🎬", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.home_date_step2), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -155,13 +157,13 @@ fun HomeDateSection(
                 OutlinedTextField(
                     value = customMovie,
                     onValueChange = { customMovie = it },
-                    label = { Text("O escribe película / serie exacta (opcional)") },
+                    label = { Text(stringResource(R.string.home_date_custom_movie)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text("3. Ambiente mágico ✨", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.home_date_step3), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -183,7 +185,7 @@ fun HomeDateSection(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("Detalle especial o horario (ej. 8:30 pm)") },
+                    label = { Text(stringResource(R.string.home_date_note_label)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -196,7 +198,7 @@ fun HomeDateSection(
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            "Vista previa de su Cita en Casa:",
+                            stringResource(R.string.home_date_preview_label),
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = AmorMetaSnasmFont,
                             color = MaterialTheme.colorScheme.primary
@@ -223,7 +225,7 @@ fun HomeDateSection(
                             .heightIn(min = 48.dp)
                             .testTag("home_date_save_button")
                     ) {
-                        Text("Guardar Cita (+15 🪙)")
+                        Text(stringResource(R.string.home_date_save_btn))
                     }
                     OutlinedButton(
                         onClick = {
@@ -243,7 +245,7 @@ fun HomeDateSection(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Invitar", fontFamily = AmorMetaSnasmFont)
+                        Text(stringResource(R.string.home_date_invite_btn), fontFamily = AmorMetaSnasmFont)
                     }
                 }
             }
@@ -251,7 +253,7 @@ fun HomeDateSection(
 
         if (homeDates.isNotEmpty()) {
             Text(
-                text = "Nuestras Citas en Casa (${homeDates.size}) 🕯️",
+                text = stringResource(R.string.home_date_saved_title_fmt, homeDates.size),
                 style = MaterialTheme.typography.titleSmall,
                 fontFamily = AmorDisplayLetterFont,
                 fontWeight = FontWeight.Bold
@@ -277,7 +279,7 @@ fun HomeDateSection(
                             playSound(AppSoundEffect.TAP)
                             onDeleteHomeDate(dateDoc.id)
                         }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Eliminar cita en casa")
+                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.home_date_delete_desc))
                         }
                     }
                 }

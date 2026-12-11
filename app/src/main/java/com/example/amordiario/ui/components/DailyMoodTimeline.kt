@@ -33,10 +33,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.R
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
@@ -113,13 +115,13 @@ fun DailyMoodTimelineCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Ánimo Durante el Día 🌤️",
+                        text = stringResource(R.string.mood_timeline_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontFamily = AmorDisplayLetterFont,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Registro por momentos de $myName y $partnerName (${currentDaySlotLabel()})",
+                        text = stringResource(R.string.mood_timeline_subtitle_fmt, myName, partnerName, currentDaySlotLabel()),
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = AmorReadableBodyFont,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -130,7 +132,7 @@ fun DailyMoodTimelineCard(
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
-                        text = "${todayEntries.size} hoy",
+                        text = stringResource(R.string.mood_timeline_today_count_fmt, todayEntries.size),
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = AmorMetaSnasmFont,
                         fontWeight = FontWeight.Bold,
@@ -181,8 +183,8 @@ fun DailyMoodTimelineCard(
                 OutlinedTextField(
                     value = quickNote,
                     onValueChange = { quickNote = it },
-                    label = { Text("¿Cómo va tu momento? (opcional)") },
-                    placeholder = { Text("Ej. Saliendo de clase / tomando cafecito...") },
+                    label = { Text(stringResource(R.string.mood_timeline_note_label)) },
+                    placeholder = { Text(stringResource(R.string.mood_timeline_note_placeholder)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -206,7 +208,7 @@ fun DailyMoodTimelineCard(
                         .heightIn(min = 48.dp)
                         .testTag("timeline_mood_submit_button")
                 ) {
-                    Text("Registrar en Mi Día: ${selectedMood.emoji} ${selectedMood.label}")
+                    Text(stringResource(R.string.mood_timeline_submit_fmt, selectedMood.emoji, selectedMood.label))
                 }
             }
 
@@ -237,7 +239,7 @@ fun DailyMoodTimelineCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Aún no registran estados hoy. Toca un estado arriba para iniciar su línea del día 💕",
+                        text = stringResource(R.string.mood_timeline_empty),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(12.dp)
