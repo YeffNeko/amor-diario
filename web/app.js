@@ -287,6 +287,7 @@ function persistCache() {
       members: state.members,
       memories: state.memories,
       blindQuestions: state.blindQuestions,
+      messages: state.messages.slice(-150),
       treeDraft: state.treeDraft
     }));
   } catch {
@@ -378,7 +379,20 @@ function buildSeedPreviewData() {
         updatedAtMs: new Date(new Date().getFullYear() - 1, 11, 25, 9, 15, 0).getTime()
       }
     ],
-    blindQuestions: []
+    blindQuestions: [],
+    messages: [
+      {
+        id: "chat_demo_1",
+        coupleId: "preview",
+        senderUid: "local_partner",
+        senderName: "Tu pareja",
+        messageText: "¡Feliz Navidad! Cuando conectes tu Couple ID en Ajustes aquí aparecerán nuestros mensajes reales.",
+        msgType: "text",
+        heartReaction: true,
+        reactionEmoji: "❤️",
+        createdAtMs: now - 1800000
+      }
+    ]
   };
 }
 
@@ -405,6 +419,7 @@ const state = {
   members: seed.members || [],
   memories: seed.memories || [],
   blindQuestions: seed.blindQuestions || [],
+  messages: seed.messages || [],
   treeDraft: null,
   archiveExpanded: false,
   selectedDecQ: getTodayDecQuestionId(),
@@ -413,7 +428,9 @@ const state = {
   installPromptEvent: null,
   toastTimer: null,
   unsubs: [],
-  serverOffsetMs: 0
+  serverOffsetMs: 0,
+  syncError: null, // { code, message, area }
+  authResolved: false
 };
 
 function effectiveNow() {
@@ -681,11 +698,80 @@ function showToast(msg) {
 // ---------------------------------------------------------------------------
 // Firebase v11 Modular CDN Integration
 // ---------------------------------------------------------------------------
+function describeFirebaseError(err, area = "firestore") {
+  const code = err?.code || "unknown";
+  if (code === "permission-denied") {
+    return {
+      code,
+      area,
+      message: "Permiso denegado en Firestore. Verifica que tu cuenta pertenezca al mismo Couple ID y que estés autenticado con Google."
+    };
+  }
+  if (code === "unavailable" || code === "network-request-failed") {
+    return {
+      code,
+      area,
+      message: "No se pudo contactar a Firebase. Revisa tu conexión a internet o el estado de Firestore."
+    };
+  }
+  if (code === "failed-precondition") {
+    return {
+      code,
+      area,
+      message: "Falta una condición o índice de Firestore para esta consulta."
+    };
+  }
+  if (code === "not-found") {
+    return {
+      code,
+      area,
+      message: "No se encontró el documento en Firestore (revisa tu Couple ID)."
+    };
+  }
+  if (code === "auth/popup-blocked" || code === "auth/cancelled-popup-request") {
+    return {
+      code,
+      area,
+      message: "Safari bloqueó la ventana de Google. Se usará redirección automática."
+    };
+  }
+  if (code === "auth/unauthorized-domain") {
+    return {
+      code,
+      area,
+      message: "Este dominio no está autorizado en Firebase Authentication -> Dominios autorizados."
+    };
+  }
+  return {
+    code,
+    area,
+    message: String(err?.message || "Error al conectar con Firebase.")
+  };
+}
+
+function getSyncPhase() {
+  if (!state.online) return "offline";
+  if (state.firebaseSource === "unconfigured" || !state.fb) return "no_config";
+  if (!state.user) return "need_login";
+  if (!state.profile?.coupleId) return "no_couple";
+  if (state.syncError) return "error";
+  return "synced";
+}
+
+function isIosStandaloneOrSafari() {
+  const ua = navigator.userAgent || "";
+  const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isStandalone = window.navigator.standalone === true || window.matchMedia?.("(display-mode: standalone)")?.matches;
+  return isIOS && (isStandalone || /Safari/.test(ua));
+}
+
 async function initFirebaseIfConfigured() {
   const { config, source } = await resolveFirebaseConfig();
   state.firebaseConfig = config;
   state.firebaseSource = source;
+  state.syncError = null;
   if (source === "unconfigured") {
+    state.authResolved = true;
     render();
     return;
   }
@@ -701,9 +787,19 @@ async function initFirebaseIfConfigured() {
     const db = fsMod.getFirestore(app);
     state.fb = { app, auth, db, authMod, fsMod };
 
+    // Handle Google redirect sign-in result (important on iPhone Safari / PWA)
+    try {
+      await authMod.getRedirectResult(auth);
+    } catch (redirectErr) {
+      console.warn("Redirect sign-in error:", redirectErr);
+      state.syncError = describeFirebaseError(redirectErr, "auth");
+    }
+
     authMod.onAuthStateChanged(auth, async (user) => {
       detachListeners();
       state.user = user || null;
+      state.authResolved = true;
+      state.syncError = null;
       if (!user) {
         render();
         return;
@@ -711,8 +807,9 @@ async function initFirebaseIfConfigured() {
       await loadUserProfileAndSubscribe(user);
     });
   } catch (err) {
-    console.warn("Firebase init skipped:", err);
-    state.firebaseSource = "unconfigured";
+    console.warn("Firebase init error:", err);
+    state.syncError = describeFirebaseError(err, "init");
+    state.authResolved = true;
     render();
   }
 }
@@ -727,28 +824,41 @@ function detachListeners() {
 async function loadUserProfileAndSubscribe(user) {
   if (!state.fb) return;
   const { db, fsMod } = state.fb;
+  state.syncError = null;
+
   try {
     const uRef = fsMod.doc(db, "users", user.uid);
     const uSnap = await fsMod.getDoc(uRef);
+    const cachedCoupleId = state.profile?.userId === user.uid ? (state.profile?.coupleId || "") : "";
     if (uSnap.exists()) {
-      state.profile = { ...uSnap.data(), userId: user.uid };
+      const remoteData = uSnap.data();
+      state.profile = { ...remoteData, userId: user.uid, coupleId: remoteData.coupleId || cachedCoupleId || "" };
     } else {
-      state.profile = { userId: user.uid, coupleId: "" };
+      state.profile = { userId: user.uid, coupleId: cachedCoupleId || "" };
     }
-    const coupleId = state.profile?.coupleId;
+    persistCache();
+
+    const coupleId = (state.profile?.coupleId || "").trim();
     if (!coupleId) {
       render();
       return;
     }
 
+    const onSnapError = (area) => (err) => {
+      console.warn(`Firestore listener error (${area}):`, err);
+      state.syncError = describeFirebaseError(err, area);
+      render();
+    };
+
     const cRef = fsMod.doc(db, "couples", coupleId);
     state.unsubs.push(fsMod.onSnapshot(cRef, (snap) => {
       if (snap.exists()) {
         state.couple = { id: snap.id, ...snap.data() };
+        state.syncError = null;
         persistCache();
         render();
       }
-    }));
+    }, onSnapError("couples")));
 
     const membersQ = fsMod.query(
       fsMod.collection(db, "couples", coupleId, "members"),
@@ -768,7 +878,7 @@ async function loadUserProfileAndSubscribe(user) {
       });
       persistCache();
       render();
-    }, () => render()));
+    }, onSnapError("members")));
 
     const memQ = fsMod.query(
       fsMod.collection(db, "couples", coupleId, "memories"),
@@ -789,9 +899,10 @@ async function loadUserProfileAndSubscribe(user) {
       state.serverOffsetMs = diff > 5000 && diff <= 14 * 86400000 ? diff : 0;
       state.memories = list;
       state.treeDraft = null;
+      state.syncError = null;
       persistCache();
       render();
-    }, () => render()));
+    }, onSnapError("memories")));
 
     const bqQ = fsMod.query(
       fsMod.collection(db, "couples", coupleId, "blindQuestions"),
@@ -809,10 +920,90 @@ async function loadUserProfileAndSubscribe(user) {
       });
       persistCache();
       render();
-    }, () => render()));
+    }, onSnapError("blindQuestions")));
+
+    const msgQ = fsMod.query(
+      fsMod.collection(db, "couples", coupleId, "messages"),
+      fsMod.where("memberUids", "array-contains", user.uid)
+    );
+    state.unsubs.push(fsMod.onSnapshot(msgQ, (snap) => {
+      const list = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          ...data,
+          createdAtMs: tsToMillis(data.createdAt) || tsToMillis(data.updatedAt) || Date.now()
+        };
+      });
+      list.sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+      state.messages = list.slice(-200);
+      persistCache();
+      render();
+      if (state.tab === "chat") scrollChatToBottom();
+    }, onSnapError("messages")));
   } catch (err) {
     console.warn("Firestore subscribe error:", err);
-    showToast(t(state.lang, "toastErrGeneric"));
+    state.syncError = describeFirebaseError(err, "profile");
+    showToast(state.syncError.message);
+    render();
+  }
+}
+
+async function retrySync() {
+  if (!state.fb) {
+    await initFirebaseIfConfigured();
+    return;
+  }
+  if (!state.user) {
+    await signInWithGoogle();
+    return;
+  }
+  detachListeners();
+  await loadUserProfileAndSubscribe(state.user);
+}
+
+async function saveManualCoupleId(rawId) {
+  const cleanId = (rawId || "").trim().slice(0, 128);
+  if (cleanId.length < 4) {
+    showToast(t(state.lang, "diagLinkInvalid"));
+    return;
+  }
+  if (!state.fb || !state.user) {
+    state.profile = { ...(state.profile || {}), coupleId: cleanId };
+    persistCache();
+    showToast(t(state.lang, "diagBannerNeedLoginTitle"));
+    render();
+    return;
+  }
+  try {
+    const { db, fsMod } = state.fb;
+    const uid = state.user.uid;
+    const uRef = fsMod.doc(db, "users", uid);
+    const uSnap = await fsMod.getDoc(uRef);
+    if (uSnap.exists()) {
+      await fsMod.updateDoc(uRef, {
+        coupleId: cleanId,
+        updatedAt: fsMod.serverTimestamp()
+      });
+    } else {
+      const code = `AMOR-${uid.slice(0, 6).toUpperCase()}`;
+      await fsMod.setDoc(uRef, {
+        userId: uid,
+        myLoveId: code,
+        coupleId: cleanId,
+        createdAt: fsMod.serverTimestamp(),
+        updatedAt: fsMod.serverTimestamp()
+      });
+    }
+    state.profile = { ...(state.profile || {}), userId: uid, coupleId: cleanId };
+    persistCache();
+    showToast(t(state.lang, "diagLinkSaved"));
+    detachListeners();
+    await loadUserProfileAndSubscribe(state.user);
+  } catch (err) {
+    console.warn("Save coupleId failed:", err);
+    state.syncError = describeFirebaseError(err, "couple_link");
+    showToast(state.syncError.message);
     render();
   }
 }
@@ -822,12 +1013,37 @@ async function signInWithGoogle() {
     showToast(t(state.lang, "toastErrInvalidCfg"));
     return;
   }
+  const provider = new state.fb.authMod.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+
+  // iPhone Safari standalone / Home Screen handles redirect more reliably than popup
+  if (isIosStandaloneOrSafari() && (window.navigator.standalone === true || window.matchMedia?.("(display-mode: standalone)")?.matches)) {
+    try {
+      await state.fb.authMod.signInWithRedirect(state.fb.auth, provider);
+    } catch (err) {
+      state.syncError = describeFirebaseError(err, "auth");
+      showToast(state.syncError.message);
+      render();
+    }
+    return;
+  }
+
   try {
-    const provider = new state.fb.authMod.GoogleAuthProvider();
     await state.fb.authMod.signInWithPopup(state.fb.auth, provider);
   } catch (err) {
+    if (err?.code === "auth/popup-blocked" || err?.code === "auth/operation-not-supported-in-this-environment") {
+      try {
+        await state.fb.authMod.signInWithRedirect(state.fb.auth, provider);
+        return;
+      } catch (rErr) {
+        state.syncError = describeFirebaseError(rErr, "auth");
+      }
+    } else {
+      state.syncError = describeFirebaseError(err, "auth");
+    }
     console.warn("Google Sign-In failed:", err);
-    showToast(t(state.lang, "toastErrGeneric"));
+    showToast(state.syncError.message);
+    render();
   }
 }
 
@@ -837,10 +1053,100 @@ async function signOutGoogle() {
     detachListeners();
     await state.fb.authMod.signOut(state.fb.auth);
     state.user = null;
+    state.syncError = null;
     render();
   } catch (err) {
     console.warn(err);
   }
+}
+
+async function sendChatMessage(rawText, stickerEmoji = null) {
+  const cleanText = (rawText || "").trim().slice(0, 4000);
+  if (!cleanText && !stickerEmoji) return false;
+  const uid = myUid();
+  const senderName = (state.user?.displayName || state.profile?.boyfriendName || t(state.lang, "weeklyMine")).slice(0, 60);
+  const coupleId = state.profile?.coupleId || "preview";
+  const msgId = makeLocalId("msg");
+  const now = Date.now();
+  const msgType = stickerEmoji && !cleanText ? "sticker" : "text";
+  const finalText = cleanText || stickerEmoji;
+
+  const localMsg = {
+    id: msgId,
+    coupleId,
+    senderUid: uid,
+    senderName,
+    memberUids: memberUids(),
+    messageText: finalText,
+    stickerEmoji: stickerEmoji || null,
+    msgType,
+    heartReaction: false,
+    reactionEmoji: null,
+    createdAtMs: now
+  };
+  state.messages = [...state.messages, localMsg].slice(-200);
+  persistCache();
+  render();
+  scrollChatToBottom();
+
+  if (isCloudReady()) {
+    try {
+      const { db, fsMod } = state.fb;
+      const payload = {
+        coupleId,
+        senderUid: uid,
+        senderName,
+        memberUids: memberUids(),
+        messageText: finalText,
+        msgType,
+        heartReaction: false,
+        createdAt: fsMod.serverTimestamp(),
+        updatedAt: fsMod.serverTimestamp()
+      };
+      if (stickerEmoji) payload.stickerEmoji = String(stickerEmoji).slice(0, 32);
+      await fsMod.setDoc(fsMod.doc(db, "couples", coupleId, "messages", msgId), payload);
+    } catch (err) {
+      console.warn("Send chat failed:", err);
+      state.syncError = describeFirebaseError(err, "messages_write");
+      showToast(state.syncError.message);
+      render();
+      return false;
+    }
+  }
+  showToast(t(state.lang, "chatSentToast"));
+  return true;
+}
+
+async function toggleChatHeart(msg) {
+  const nextHeart = !msg.heartReaction;
+  const nextEmoji = nextHeart ? "❤️" : null;
+  msg.heartReaction = nextHeart;
+  msg.reactionEmoji = nextEmoji;
+  persistCache();
+  render();
+
+  if (isCloudReady() && !String(msg.id).startsWith("chat_demo_")) {
+    try {
+      const { db, fsMod } = state.fb;
+      await fsMod.updateDoc(fsMod.doc(db, "couples", state.profile.coupleId, "messages", msg.id), {
+        heartReaction: nextHeart,
+        reactionEmoji: nextEmoji,
+        updatedAt: fsMod.serverTimestamp()
+      });
+    } catch (err) {
+      console.warn("React chat failed:", err);
+      state.syncError = describeFirebaseError(err, "messages_react");
+      showToast(state.syncError.message);
+      render();
+    }
+  }
+}
+
+function scrollChatToBottom() {
+  requestAnimationFrame(() => {
+    const box = document.getElementById("chat-messages-box");
+    if (box) box.scrollTop = box.scrollHeight;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1382,6 +1688,7 @@ function visibleNavItems() {
     items.push({ id: "tree", icon: "🎄", label: t(state.lang, "navTree") });
   }
   items.push({ id: "moments", icon: "💌", label: t(state.lang, "navMoments"), short: t(state.lang, "navMomentsShort") });
+  items.push({ id: "chat", icon: "💬", label: t(state.lang, "navChat") });
   items.push({ id: "settings", icon: "⚙️", label: t(state.lang, "navSettings") });
   return items;
 }
@@ -1389,13 +1696,66 @@ function visibleNavItems() {
 function setTab(tabId) {
   state.tab = tabId;
   render();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (tabId === "chat") scrollChatToBottom();
+  else window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function statusBadgeInfo() {
-  if (isCloudReady()) return { cls: "synced", text: t(state.lang, "statusSynced") };
-  if (!state.online) return { cls: "offline", text: t(state.lang, "statusOffline") };
-  return { cls: "preview", text: t(state.lang, "statusPreview") };
+  const phase = getSyncPhase();
+  if (phase === "synced") return { cls: "synced", text: t(state.lang, "statusSynced") };
+  if (phase === "offline") return { cls: "offline", text: t(state.lang, "statusOffline") };
+  if (phase === "no_config") return { cls: "warn", text: t(state.lang, "statusNoConfig") };
+  if (phase === "need_login") return { cls: "warn", text: t(state.lang, "statusNeedLogin") };
+  if (phase === "no_couple") return { cls: "warn", text: t(state.lang, "statusNoCouple") };
+  if (phase === "error") return { cls: "error", text: t(state.lang, "statusSyncError") };
+  return { cls: "warn", text: t(state.lang, "statusPreview") };
+}
+
+function renderSyncBanner() {
+  const root = document.getElementById("sync-banner-root");
+  if (!root) return;
+  const phase = getSyncPhase();
+  if (phase === "synced" || state.tab === "settings") {
+    root.replaceChildren();
+    return;
+  }
+
+  let title = "";
+  let body = "";
+  let isError = false;
+  let actionBtn = null;
+
+  if (phase === "offline") {
+    title = t(state.lang, "statusOffline");
+    body = t(state.lang, "chatOfflineNotice");
+  } else if (phase === "no_config") {
+    title = t(state.lang, "diagBannerNoConfigTitle");
+    body = t(state.lang, "diagBannerNoConfigBody");
+    actionBtn = el("button", { type: "button", class: "btn btn-gold btn-sm", text: t(state.lang, "chatGoSettings"), onclick: () => setTab("settings") });
+  } else if (phase === "need_login") {
+    title = t(state.lang, "diagBannerNeedLoginTitle");
+    body = t(state.lang, "diagBannerNeedLoginBody");
+    actionBtn = el("button", { type: "button", class: "btn btn-gold btn-sm", text: t(state.lang, "settingsSignInGoogle"), onclick: signInWithGoogle });
+  } else if (phase === "no_couple") {
+    title = t(state.lang, "diagBannerNoCoupleTitle");
+    body = t(state.lang, "diagBannerNoCoupleBody");
+    actionBtn = el("button", { type: "button", class: "btn btn-gold btn-sm", text: t(state.lang, "chatGoSettings"), onclick: () => setTab("settings") });
+  } else if (phase === "error") {
+    isError = true;
+    title = t(state.lang, "diagBannerErrorTitle");
+    body = `${state.syncError?.code ? `[${state.syncError.code}] ` : ""}${state.syncError?.message || t(state.lang, "toastErrGeneric")}`;
+    actionBtn = el("button", { type: "button", class: "btn btn-ghost btn-sm", text: t(state.lang, "diagRetryBtn"), onclick: retrySync });
+  }
+
+  root.replaceChildren(
+    el("div", { class: `diag-banner ${isError ? "is-error" : ""}` }, [
+      el("div", { class: "diag-banner-text" }, [
+        el("div", { class: "diag-banner-title", text: title }),
+        el("div", { class: "diag-banner-body", text: body })
+      ]),
+      actionBtn
+    ])
+  );
 }
 
 function renderSidebar() {
@@ -1981,6 +2341,114 @@ function renderMomentsView() {
 // ---------------------------------------------------------------------------
 // View 4: Settings (Ajustes)
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// View 4: Couple Chat (Real-time Firestore messages)
+// ---------------------------------------------------------------------------
+function renderChatView() {
+  const phase = getSyncPhase();
+  const uid = myUid();
+  const msgInput = el("input", {
+    type: "text",
+    class: "input",
+    maxlength: 4000,
+    placeholder: t(state.lang, "chatPlaceholder"),
+    onkeydown: async (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        const val = msgInput.value;
+        msgInput.value = "";
+        await sendChatMessage(val);
+      }
+    }
+  });
+
+  const stickers = ["❤️", "🥰", "🎄", "🫂", "💋", "✨", "🎁", "❄️"];
+  const msgNodes = state.messages.length === 0
+    ? [el("div", { class: "empty-note", text: t(state.lang, "chatEmpty") })]
+    : state.messages.map((m) => {
+        const mine = m.senderUid === uid;
+        const isStickerOnly = m.msgType === "sticker" || (m.stickerEmoji && (!m.messageText || m.messageText === m.stickerEmoji));
+        const bodyText = m.msgType === "voice"
+          ? `🎤 ${t(state.lang, "chatVoiceNoteFallback")}`
+          : (m.msgType === "noteit" || m.imageBase64)
+            ? `🖼️ ${m.messageText || t(state.lang, "chatImageNoteFallback")}`
+            : (m.messageText || m.stickerEmoji || "");
+        const timeText = m.createdAtMs ? new Date(m.createdAtMs).toLocaleTimeString(state.lang, { hour: "2-digit", minute: "2-digit" }) : "";
+
+        return el("div", { class: `chat-row ${mine ? "mine" : "partner"}` }, [
+          el("div", { class: isStickerOnly ? "chat-bubble-sticker" : "chat-bubble" }, [
+            m.replyToPreview ? el("div", { class: "chat-quote", text: `${m.replyToSenderName || ""}: ${m.replyToPreview}` }) : null,
+            el("span", { text: bodyText })
+          ]),
+          el("div", { class: "chat-meta" }, [
+            el("span", { text: `${mine ? t(state.lang, "weeklyMine") : (m.senderName || t(state.lang, "weeklyPartner"))}${timeText ? ` · ${timeText}` : ""}` }),
+            el("button", {
+              type: "button",
+              class: `chat-react-btn ${m.heartReaction ? "active" : ""}`,
+              "aria-label": t(state.lang, "chatReactHint"),
+              text: m.heartReaction ? (m.reactionEmoji || "❤️") : "🤍",
+              onclick: () => toggleChatHeart(m)
+            })
+          ])
+        ]);
+      });
+
+  const needsLink = phase === "no_config" || phase === "need_login" || phase === "no_couple";
+
+  return el("div", { class: "view-stack" }, [
+    needsLink ? el("section", { class: "card", style: { borderColor: "var(--border-strong)" } }, [
+      el("h3", { class: "card-title", text: `🔗 ${t(state.lang, "chatNeedLinkTitle")}` }),
+      el("p", { class: "card-subtitle", style: { marginBottom: "12px" }, text: t(state.lang, "chatNeedLinkBody") }),
+      el("div", { class: "row-gap" }, [
+        el("button", { type: "button", class: "btn btn-gold btn-sm", text: t(state.lang, "chatGoSettings"), onclick: () => setTab("settings") }),
+        state.fb && !state.user
+          ? el("button", { type: "button", class: "btn btn-primary btn-sm", text: t(state.lang, "settingsSignInGoogle"), onclick: signInWithGoogle })
+          : null
+      ])
+    ]) : null,
+
+    el("section", { class: "card chat-card" }, [
+      el("div", { class: "chat-header" }, [
+        el("div", {}, [
+          el("h3", { class: "card-title", text: `💬 ${t(state.lang, "chatTitle")}` }),
+          el("p", { class: "card-subtitle", text: t(state.lang, "chatSub") })
+        ]),
+        el("button", {
+          type: "button",
+          class: "btn btn-ghost btn-sm",
+          text: `↻ ${t(state.lang, "chatRetry")}`,
+          onclick: retrySync
+        })
+      ]),
+      el("div", { id: "chat-messages-box", class: "chat-messages" }, msgNodes),
+      el("div", { class: "chat-quick-bar" }, stickers.map((stk) =>
+        el("button", {
+          type: "button",
+          class: "chat-sticker-btn",
+          text: stk,
+          onclick: () => sendChatMessage("", stk)
+        })
+      )),
+      el("div", { class: "chat-composer" }, [
+        msgInput,
+        el("button", {
+          type: "button",
+          class: "btn btn-primary",
+          text: t(state.lang, "chatSend"),
+          onclick: async () => {
+            const val = msgInput.value;
+            msgInput.value = "";
+            await sendChatMessage(val);
+          }
+        })
+      ])
+    ])
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// View 5: Settings (Ajustes)
+// ---------------------------------------------------------------------------
 function renderSettingsView() {
   const apiKeyInput = el("input", {
     type: "text",
@@ -2079,15 +2547,48 @@ function renderSettingsView() {
         el("p", { class: "card-subtitle", text: t(state.lang, "settingsFirebaseSub") })
       ]),
 
-      state.fb ? el("div", { class: "row-gap" }, [
+      state.fb ? el("div", { class: "stack-sm" }, [
         state.user ? el("div", { class: "row-gap", style: { width: "100%", justifyContent: "space-between" } }, [
-          el("div", {}, [
-            el("div", { style: { fontWeight: "800" }, text: state.user.displayName || state.user.email || state.user.uid }),
-            el("div", { style: { fontSize: "0.78rem", color: "var(--text-muted)" }, text: `${t(state.lang, "settingsCoupleId")}: ${state.profile?.coupleId || "—"}` })
+          el("div", { style: { minWidth: "0", flex: "1 1 180px" } }, [
+            el("div", { style: { fontWeight: "800", wordBreak: "break-word" }, text: state.user.displayName || state.user.email || state.user.uid }),
+            el("div", { style: { fontSize: "0.78rem", color: "var(--text-muted)", wordBreak: "break-all" }, text: `${t(state.lang, "settingsCoupleId")}: ${state.profile?.coupleId || "—"}` })
           ]),
-          el("button", { type: "button", class: "btn btn-danger", text: t(state.lang, "settingsSignOut"), onclick: signOutGoogle })
-        ]) : el("button", { type: "button", class: "btn btn-gold", text: t(state.lang, "settingsSignInGoogle"), onclick: signInWithGoogle })
+          el("button", { type: "button", class: "btn btn-danger btn-sm", text: t(state.lang, "settingsSignOut"), onclick: signOutGoogle })
+        ]) : el("div", { class: "stack-sm" }, [
+          el("button", { type: "button", class: "btn btn-gold", text: t(state.lang, "settingsSignInGoogle"), onclick: signInWithGoogle }),
+          el("div", { style: { fontSize: "0.78rem", color: "var(--text-muted)" }, text: t(state.lang, "diagAuthRedirectNote") })
+        ])
       ]) : null,
+
+      // Diagnostic Status Panel
+      el("div", { class: "diag-list" }, [
+        el("div", { style: { fontWeight: "800", color: "var(--gold-soft)", marginBottom: "2px" }, text: t(state.lang, "diagTitle") }),
+        el("div", { class: "diag-item" }, [el("span", { class: "k", text: t(state.lang, "diagFirebaseCfg") }), el("strong", { text: state.firebaseSource === "unconfigured" ? t(state.lang, "diagMissing") : `${t(state.lang, "diagReady")} (${state.firebaseSource})` })]),
+        el("div", { class: "diag-item" }, [el("span", { class: "k", text: t(state.lang, "diagAuthUser") }), el("strong", { text: state.user ? (state.user.email || state.user.uid) : t(state.lang, "diagNoSession") })]),
+        el("div", { class: "diag-item" }, [el("span", { class: "k", text: t(state.lang, "diagCoupleId") }), el("strong", { text: state.profile?.coupleId || t(state.lang, "diagMissing") })]),
+        el("div", { class: "diag-item" }, [el("span", { class: "k", text: t(state.lang, "diagLastError") }), el("strong", { style: state.syncError ? { color: "#ff99aa" } : {}, text: state.syncError ? `${state.syncError.code}: ${state.syncError.message}` : t(state.lang, "diagNone") })])
+      ]),
+
+      // Manual Couple ID linking input
+      (() => {
+        const coupleInput = el("input", {
+          type: "text",
+          class: "input",
+          value: state.profile?.coupleId || "",
+          placeholder: t(state.lang, "diagLinkPlaceholder")
+        });
+        return el("div", { class: "field" }, [
+          el("label", { text: t(state.lang, "diagLinkTitle") }),
+          el("div", { style: { fontSize: "0.78rem", color: "var(--text-muted)" }, text: t(state.lang, "diagLinkHelp") }),
+          el("div", { class: "row-gap" }, [
+            el("div", { style: { flex: "1 1 200px", minWidth: "0" } }, [coupleInput]),
+            el("button", { type: "button", class: "btn btn-gold btn-sm", text: t(state.lang, "diagLinkSaveBtn"), onclick: () => saveManualCoupleId(coupleInput.value) }),
+            el("button", { type: "button", class: "btn btn-ghost btn-sm", text: t(state.lang, "diagRetryBtn"), onclick: retrySync })
+          ])
+        ]);
+      })(),
+
+      el("div", { class: "divider" }),
 
       el("div", { class: "grid-2" }, [
         el("div", { class: "field" }, [el("label", { text: t(state.lang, "settingsApiKey") }), apiKeyInput]),
@@ -2127,6 +2628,7 @@ function renderSettingsView() {
             state.memories = fresh.memories;
             state.members = fresh.members;
             state.blindQuestions = fresh.blindQuestions;
+            state.messages = fresh.messages;
             state.treeDraft = null;
             showToast(t(state.lang, "toastSaved"));
             render();
@@ -2377,17 +2879,20 @@ function syncSnowState() {
 function render() {
   renderSidebar();
   renderTopbar();
+  renderSyncBanner();
   renderBottomNav();
 
   const root = document.getElementById("view-root");
   let view;
   if (state.tab === "tree") view = renderTreeView();
   else if (state.tab === "moments") view = renderMomentsView();
+  else if (state.tab === "chat") view = renderChatView();
   else if (state.tab === "settings") view = renderSettingsView();
   else view = renderHomeView();
 
   root.replaceChildren(view);
   syncSnowState();
+  if (state.tab === "chat") scrollChatToBottom();
 }
 
 // ---------------------------------------------------------------------------
