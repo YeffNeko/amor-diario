@@ -9,12 +9,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
@@ -739,6 +745,78 @@ private fun WearAmorWatchApp(
                         }
 
                         item {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.wear_quick_mood_title),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                WearQuickMoods.ALL.chunked(3).forEach { rowMoods ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        rowMoods.forEach { mood ->
+                                            val label = stringResource(mood.labelResId)
+                                            val isSelected = WearQuickMoods.isSelectedMood(snapshot.myMood, mood.emoji)
+                                            val btnModifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .semantics { contentDescription = label }
+                                            if (isSelected) {
+                                                Button(
+                                                    onClick = { onSendQuickAction("mood", mood.emoji, label) },
+                                                    contentPadding = PaddingValues(0.dp),
+                                                    modifier = btnModifier
+                                                ) {
+                                                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                                        Text(
+                                                            text = mood.emoji,
+                                                            fontSize = 18.sp,
+                                                            textAlign = TextAlign.Center
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                FilledTonalButton(
+                                                    onClick = { onSendQuickAction("mood", mood.emoji, label) },
+                                                    contentPadding = PaddingValues(0.dp),
+                                                    modifier = btnModifier
+                                                ) {
+                                                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                                        Text(
+                                                            text = mood.emoji,
+                                                            fontSize = 18.sp,
+                                                            textAlign = TextAlign.Center
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (!statusNote.isNullOrBlank()) {
+                                    Text(
+                                        text = statusNote,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+
+                        item {
                             Card(
                                 onClick = {},
                                 transformation = SurfaceTransformation(transformationSpec),
@@ -1300,42 +1378,30 @@ private fun WearAmorWatchApp(
                             }
                         }
 
-                        item {
-                            val happyLabel = stringResource(R.string.wear_mood_happy_label)
-                            FilledTonalButton(
-                                onClick = { onSendQuickAction("mood", "🥰", happyLabel) },
-                                transformation = SurfaceTransformation(transformationSpec),
-                                modifier = Modifier
+                        WearQuickMoods.ALL.forEach { mood ->
+                            item(key = "mood_${mood.id}") {
+                                val label = stringResource(mood.labelResId)
+                                val isSelected = WearQuickMoods.isSelectedMood(snapshot.myMood, mood.emoji)
+                                val modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec)
-                            ) {
-                                Text("🥰 $happyLabel", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-
-                        item {
-                            val missLabel = stringResource(R.string.wear_mood_miss_label)
-                            FilledTonalButton(
-                                onClick = { onSendQuickAction("mood", "🥺", missLabel) },
-                                transformation = SurfaceTransformation(transformationSpec),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .transformedHeight(this, transformationSpec)
-                            ) {
-                                Text("🥺 $missLabel", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-
-                        item {
-                            val thinkLabel = stringResource(R.string.wear_mood_thinking_label)
-                            FilledTonalButton(
-                                onClick = { onSendQuickAction("mood", "☕", thinkLabel) },
-                                transformation = SurfaceTransformation(transformationSpec),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .transformedHeight(this, transformationSpec)
-                            ) {
-                                Text("☕ $thinkLabel", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (isSelected) {
+                                    Button(
+                                        onClick = { onSendQuickAction("mood", mood.emoji, label) },
+                                        transformation = SurfaceTransformation(transformationSpec),
+                                        modifier = modifier
+                                    ) {
+                                        Text("${mood.emoji} $label", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                } else {
+                                    FilledTonalButton(
+                                        onClick = { onSendQuickAction("mood", mood.emoji, label) },
+                                        transformation = SurfaceTransformation(transformationSpec),
+                                        modifier = modifier
+                                    ) {
+                                        Text("${mood.emoji} $label", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
                             }
                         }
 

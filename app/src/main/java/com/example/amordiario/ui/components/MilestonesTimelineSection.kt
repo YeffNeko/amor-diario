@@ -77,7 +77,11 @@ fun MilestonesTimelineSection(
     val completedWishes = remember(wishlistItems) { wishlistItems.count { it.status == "completed" } }
     val homeDateCount = remember(memories) { memories.count { it.memoryType == "home_date" } }
     val whisperCount = remember(memories) { memories.count { it.memoryType == "whisper" } }
-    val capsuleCount = remember(memories) { memories.count { it.memoryType == "capsule" } }
+    val capsuleCount = remember(memories) {
+        memories.count {
+            it.memoryType == "capsule" && !com.example.amordiario.data.ChristmasLogic.isChristmasGiftMemory(it)
+        }
+    }
     val noteItCount = remember(memories) { memories.count { it.memoryType == "noteit" } }
 
     val achievements = remember(

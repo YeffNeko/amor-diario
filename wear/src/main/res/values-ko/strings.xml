@@ -124,4 +124,9 @@
     <string name="wear_question_wildcard_fmt">🎲 오늘 와일드카드 답변: %1$d</string>
     <string name="wear_weekly_goal_fmt">✨ 주간 목표: %1$d/%2$d · %3$d/7일</string>
     <string name="wear_wind_down_active">🌙 하루를 마무리할 시간</string>
+
+    <string name="wear_quick_mood_title">빠른 기분</string>
+    <string name="wear_mood_hug_short_label">포옹</string>
+    <string name="wear_mood_kiss_label">뽀뽀</string>
+    <string name="wear_mood_sleepy_label">졸림</string>
 </resources>

@@ -124,4 +124,9 @@
     <string name="wear_question_wildcard_fmt">🎲 Comodines respondidos hoy: %1$d</string>
     <string name="wear_weekly_goal_fmt">✨ Reto semanal: %1$d/%2$d · %3$d/7d</string>
     <string name="wear_wind_down_active">🌙 Hora de bajar el ritmo</string>
+
+    <string name="wear_quick_mood_title">Tu ánimo rápido</string>
+    <string name="wear_mood_hug_short_label">Abrazo</string>
+    <string name="wear_mood_kiss_label">Un besito</string>
+    <string name="wear_mood_sleepy_label">Con sueño</string>
 </resources>

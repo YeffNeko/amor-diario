@@ -70,6 +70,12 @@ class LovePreferences(private val context: Context) {
         val GAME3D_PARTNER_SCORE = intPreferencesKey("game3d_partner_score")
         val NIGHT_REMINDER_ENABLED = booleanPreferencesKey("night_reminder_enabled")
         val NIGHT_REMINDER_LAST_DAY = stringPreferencesKey("night_reminder_last_day")
+        val SNOW_ENABLED = booleanPreferencesKey("snow_enabled")
+        val CHRISTMAS_TREE_CONFIG_CACHE = stringPreferencesKey("christmas_tree_config_cache")
+        val CHRISTMAS_GIFTS_CACHE = stringPreferencesKey("christmas_gifts_cache")
+        val WEEKLY_GOAL_CACHE = stringPreferencesKey("weekly_goal_cache")
+        val CAPSULES_CACHE = stringPreferencesKey("capsules_cache")
+        val TREE_TAB_VISIBILITY = stringPreferencesKey("tree_tab_visibility")
     }
 
     val themePresetFlow: Flow<AmorThemePreset> = context.loveDataStore.data.map { prefs ->
@@ -178,6 +184,30 @@ class LovePreferences(private val context: Context) {
 
     val nightReminderEnabledFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
         prefs[Keys.NIGHT_REMINDER_ENABLED] ?: true
+    }
+
+    val snowEnabledFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.SNOW_ENABLED] ?: true
+    }
+
+    val treeTabVisibilityFlow: Flow<TreeTabVisibility> = context.loveDataStore.data.map { prefs ->
+        TreeTabVisibility.fromKey(prefs[Keys.TREE_TAB_VISIBILITY])
+    }
+
+    val cachedChristmasTreeConfigFlow: Flow<ChristmasTreeConfig> = context.loveDataStore.data.map { prefs ->
+        ChristmasTreeConfig.decode(prefs[Keys.CHRISTMAS_TREE_CONFIG_CACHE])
+    }
+
+    val cachedChristmasGiftsFlow: Flow<List<ChristmasGiftItem>> = context.loveDataStore.data.map { prefs ->
+        ChristmasLogic.decodeGiftCacheList(prefs[Keys.CHRISTMAS_GIFTS_CACHE])
+    }
+
+    val cachedWeeklyGoalFlow: Flow<WeeklyGoalSummary?> = context.loveDataStore.data.map { prefs ->
+        WeeklyGoalSummary.decodeCompact(prefs[Keys.WEEKLY_GOAL_CACHE])
+    }
+
+    val cachedCapsulesFlow: Flow<List<CoupleMemoryDoc>> = context.loveDataStore.data.map { prefs ->
+        WeeklyRhythmLogic.decodeCapsulesCache(prefs[Keys.CAPSULES_CACHE])
     }
 
     private fun mapAutoSleepState(prefs: Preferences): AutoSleepTrackerState {
@@ -448,5 +478,35 @@ class LovePreferences(private val context: Context) {
             }
         }
         return shouldSend
+    }
+
+    suspend fun setSnowEnabled(enabled: Boolean) {
+        context.loveDataStore.edit { it[Keys.SNOW_ENABLED] = enabled }
+    }
+
+    suspend fun setTreeTabVisibility(visibility: TreeTabVisibility) {
+        context.loveDataStore.edit { it[Keys.TREE_TAB_VISIBILITY] = visibility.key }
+    }
+
+    suspend fun cacheChristmasTreeConfig(config: ChristmasTreeConfig) {
+        context.loveDataStore.edit { it[Keys.CHRISTMAS_TREE_CONFIG_CACHE] = config.encode() }
+    }
+
+    suspend fun cacheChristmasGifts(gifts: List<ChristmasGiftItem>) {
+        context.loveDataStore.edit {
+            it[Keys.CHRISTMAS_GIFTS_CACHE] = ChristmasLogic.encodeGiftCacheList(gifts)
+        }
+    }
+
+    suspend fun cacheWeeklyGoal(summary: WeeklyGoalSummary) {
+        context.loveDataStore.edit {
+            it[Keys.WEEKLY_GOAL_CACHE] = summary.encodeCompact()
+        }
+    }
+
+    suspend fun cacheCapsules(capsules: List<CoupleMemoryDoc>) {
+        context.loveDataStore.edit {
+            it[Keys.CAPSULES_CACHE] = WeeklyRhythmLogic.encodeCapsulesCache(capsules)
+        }
     }
 }

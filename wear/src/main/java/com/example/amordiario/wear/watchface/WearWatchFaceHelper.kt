@@ -69,6 +69,8 @@ object WearWatchFaceHelper {
         return feedbackUntilMillis > 0L && nowMillis <= feedbackUntilMillis
     }
 
+    fun isChristmasSeason(monthValue: Int): Boolean = monthValue == 12
+
     fun formatWatchFaceHeader(snapshot: WearCoupleSnapshot): String {
         val days = snapshot.daysTogether.coerceAtLeast(1L)
         return if (snapshot.sharedStreak > 0L) {

@@ -104,7 +104,8 @@ fun BlindDailyQuestionCard(
         }
     }
 
-    val activeQuestion = if (useWildcardMode) wildcardQuestion else todayStandardQuestion
+    val rawActiveQuestion = if (useWildcardMode) wildcardQuestion else todayStandardQuestion
+    val activeQuestion = resolveLocalizedDailyQuestion(rawActiveQuestion)
 
     val todayAnswers = remember(blindAnswers, dayKey, activeQuestion.id) {
         blindAnswers.filter { it.dayKey == dayKey && it.questionId == activeQuestion.id }
@@ -670,3 +671,35 @@ fun BlindDailyQuestionCard(
         }
     }
 }
+
+@Composable
+private fun resolveLocalizedDailyQuestion(raw: CoupleQuestion): CoupleQuestion {
+    val localizedCategory = when (raw.id) {
+        "dec_1", "dec_2", "dec_3", "dec_4" -> stringResource(R.string.dec_cat_christmas)
+        "dec_5", "dec_6", "dec_7", "dec_8" -> stringResource(R.string.dec_cat_year_end)
+        "dec_9", "dec_10", "dec_11", "dec_12" -> stringResource(R.string.dec_cat_wishes)
+        else -> when (raw.category) {
+            "Navidad" -> stringResource(R.string.dec_cat_christmas)
+            "Fin de año" -> stringResource(R.string.dec_cat_year_end)
+            "Deseos" -> stringResource(R.string.dec_cat_wishes)
+            else -> raw.category
+        }
+    }
+    val localizedText = when (raw.id) {
+        "dec_1" -> stringResource(R.string.dec_q1)
+        "dec_2" -> stringResource(R.string.dec_q2)
+        "dec_3" -> stringResource(R.string.dec_q3)
+        "dec_4" -> stringResource(R.string.dec_q4)
+        "dec_5" -> stringResource(R.string.dec_q5)
+        "dec_6" -> stringResource(R.string.dec_q6)
+        "dec_7" -> stringResource(R.string.dec_q7)
+        "dec_8" -> stringResource(R.string.dec_q8)
+        "dec_9" -> stringResource(R.string.dec_q9)
+        "dec_10" -> stringResource(R.string.dec_q10)
+        "dec_11" -> stringResource(R.string.dec_q11)
+        "dec_12" -> stringResource(R.string.dec_q12)
+        else -> raw.question
+    }
+    return raw.copy(category = localizedCategory, question = localizedText)
+}
+

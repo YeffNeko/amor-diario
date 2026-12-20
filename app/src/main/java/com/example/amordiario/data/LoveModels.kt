@@ -1381,6 +1381,21 @@ object CoupleContentRepository {
         CoupleQuestion("wq12", "Deseo Rápido 🌠", "Pide un deseo sencillo para nosotros dos que podamos cumplir esta misma semana.")
     )
 
+    val decemberQuestionsPool = listOf(
+        CoupleQuestion("dec_1", "Navidad", "¿Cuál es tu recuerdo navideño favorito de la infancia que quisieras revivir conmigo?"),
+        CoupleQuestion("dec_2", "Navidad", "Si decoráramos juntos nuestra primera casa en diciembre, ¿qué adorno no podría faltar?"),
+        CoupleQuestion("dec_3", "Navidad", "¿Cuál es la cena, postre o bebida navideña que más te hace sentir en hogar?"),
+        CoupleQuestion("dec_4", "Navidad", "¿Qué canción o película de Navidad te gustaría que se vuelva tradición nuestra?"),
+        CoupleQuestion("dec_5", "Fin de año", "¿Cuál fue tu momento favorito de nosotros dos durante todo este año?"),
+        CoupleQuestion("dec_6", "Fin de año", "¿Qué pequeño reto superamos juntos este año que te llena de orgullo?"),
+        CoupleQuestion("dec_7", "Fin de año", "Si resumieras nuestro año juntos en una sola palabra o título de película, ¿cuál sería?"),
+        CoupleQuestion("dec_8", "Fin de año", "¿Cómo imaginas nuestra noche perfecta de 31 de diciembre para recibir el año nuevo?"),
+        CoupleQuestion("dec_9", "Deseos", "¿Qué viaje o escapada sueñas que hagamos juntos el próximo año?"),
+        CoupleQuestion("dec_10", "Deseos", "¿Qué nueva costumbre de pareja te gustaría estrenar en enero?"),
+        CoupleQuestion("dec_11", "Deseos", "¿Qué es eso que más le agradeces a este año por haber puesto en nuestro camino?"),
+        CoupleQuestion("dec_12", "Deseos", "Escribe un deseo sincero para nosotros dos que quieras leer el próximo diciembre.")
+    )
+
     val homeDateAmbiences = listOf(
         "🕯️ Velas cálidas y luces tenues",
         "🎶 Playlist acústica o lo-fi de fondo",
@@ -1415,8 +1430,9 @@ object CoupleContentRepository {
     }
 
     fun getDailyBlindQuestion(dayKey: String = currentDayKey()): CoupleQuestion {
-        val idx = (dayKey.hashCode() and 0x7FFFFFFF) % blindQuestionsPool.size
-        return blindQuestionsPool[idx]
+        val pool = if (ChristmasLogic.isDecemberDayKey(dayKey)) decemberQuestionsPool else blindQuestionsPool
+        val idx = (dayKey.hashCode() and 0x7FFFFFFF) % pool.size
+        return pool[idx]
     }
 
     fun getDailyWildcardQuestion(

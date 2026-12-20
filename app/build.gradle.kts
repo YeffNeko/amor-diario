@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.amordiario"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "7.4"
+        versionCode = 9
+        versionName = "8.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

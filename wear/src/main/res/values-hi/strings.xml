@@ -124,4 +124,9 @@
     <string name="wear_question_wildcard_fmt">🎲 आज वाइल्डकार्ड उत्तर: %1$d</string>
     <string name="wear_weekly_goal_fmt">✨ साप्ताहिक लक्ष्य: %1$d/%2$d · %3$d/7दि</string>
     <string name="wear_wind_down_active">🌙 आराम करने का समय</string>
+
+    <string name="wear_quick_mood_title">त्वरित मूड</string>
+    <string name="wear_mood_hug_short_label">गले लगना</string>
+    <string name="wear_mood_kiss_label">किस</string>
+    <string name="wear_mood_sleepy_label">नींद</string>
 </resources>

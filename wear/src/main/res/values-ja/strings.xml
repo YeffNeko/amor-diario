@@ -124,4 +124,9 @@
     <string name="wear_question_wildcard_fmt">🎲 今日のワイルドカード: %1$d</string>
     <string name="wear_weekly_goal_fmt">✨ 週間目標: %1$d/%2$d · %3$d/7日</string>
     <string name="wear_wind_down_active">🌙 ゆっくり休む時間</string>
+
+    <string name="wear_quick_mood_title">クイック気分</string>
+    <string name="wear_mood_hug_short_label">ハグ</string>
+    <string name="wear_mood_kiss_label">キス</string>
+    <string name="wear_mood_sleepy_label">眠い</string>
 </resources>

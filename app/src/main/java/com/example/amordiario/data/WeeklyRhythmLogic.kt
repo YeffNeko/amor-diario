@@ -19,6 +19,33 @@ data class WeeklyGoalSummary(
 
     val isCompleted: Boolean
         get() = totalProgress >= weeklyTarget
+
+    fun encodeCompact(): String = listOf(
+        weekKey,
+        questionsPoints.toString(),
+        gamesAndDynamicsPoints.toString(),
+        myContributions.toString(),
+        partnerContributions.toString(),
+        totalProgress.toString(),
+        weeklyTarget.toString()
+    ).joinToString("|")
+
+    companion object {
+        fun decodeCompact(raw: String?): WeeklyGoalSummary? {
+            val parts = raw?.trim()?.split("|") ?: return null
+            if (parts.size < 7) return null
+            val week = parts[0].trim().takeIf { it.isNotBlank() } ?: return null
+            return WeeklyGoalSummary(
+                weekKey = week,
+                questionsPoints = parts[1].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                gamesAndDynamicsPoints = parts[2].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                myContributions = parts[3].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                partnerContributions = parts[4].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                totalProgress = parts[5].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                weeklyTarget = (parts[6].toIntOrNull() ?: WeeklyRhythmLogic.DEFAULT_WEEKLY_TARGET).coerceAtLeast(1)
+            )
+        }
+    }
 }
 
 data class WeeklyMomentHighlight(
@@ -40,6 +67,7 @@ data class WeeklyMomentsRecap(
     val sleepNightsCount: Int,
     val unlockedCapsulesCount: Int,
     val pendingTimedCapsulesCount: Int,
+    val moodsSharedCount: Int = 0,
     val weeklyGoal: WeeklyGoalSummary,
     val highlights: List<WeeklyMomentHighlight>
 )
@@ -193,6 +221,8 @@ object WeeklyRhythmLogic {
         sharedStreakDays: Long,
         local3dMyScore: Int = 0,
         local3dPartnerScore: Int = 0,
+        cachedGoalFallback: WeeklyGoalSummary? = null,
+        memberMoodUpdatedAtMillis: List<Long> = emptyList(),
         nowMillis: Long = System.currentTimeMillis(),
         timeZone: TimeZone = TimeZone.getDefault()
     ): WeeklyMomentsRecap {
@@ -236,6 +266,7 @@ object WeeklyRhythmLogic {
 
         val weekMemories = memories.filter { mem ->
             if (mem.memoryType == ThinkingStatusLogic.MEMORY_TYPE_EPHEMERAL) return@filter false
+            if (ChristmasLogic.isTreeConfigMemory(mem)) return@filter false
             if (mem.category?.startsWith(WeeklyGameLogic.CATEGORY_PREFIX) == true) return@filter false
             val createdMs = mem.createdAt?.toDate()?.time ?: mem.eventTimestamp ?: 0L
             createdMs in weekStartMs until weekEndMs
@@ -275,7 +306,7 @@ object WeeklyRhythmLogic {
         val gamesAndDynamicsPoints = gameDynamicsMemoriesCount + game3dGoalPoints
         val totalProgress = questionsPoints + gamesAndDynamicsPoints
 
-        val goal = WeeklyGoalSummary(
+        val liveGoal = WeeklyGoalSummary(
             weekKey = weekKey,
             questionsPoints = questionsPoints,
             gamesAndDynamicsPoints = gamesAndDynamicsPoints,
@@ -284,8 +315,17 @@ object WeeklyRhythmLogic {
             totalProgress = totalProgress,
             weeklyTarget = DEFAULT_WEEKLY_TARGET
         )
+        val goal = resolveEffectiveGoal(liveGoal, cachedGoalFallback)
 
-        val allCapsules = memories.filter { it.memoryType == "capsule" }
+        val ephemeralMoodMemoriesCount = memories.count { mem ->
+            if (mem.memoryType != ThinkingStatusLogic.MEMORY_TYPE_EPHEMERAL) return@count false
+            val ts = mem.createdAt?.toDate()?.time ?: mem.eventTimestamp ?: 0L
+            ts in weekStartMs until weekEndMs
+        }
+        val memberMoodCount = memberMoodUpdatedAtMillis.count { it in weekStartMs until weekEndMs }
+        val moodsSharedCount = ephemeralMoodMemoriesCount + memberMoodCount
+
+        val allCapsules = memories.filter { it.memoryType == "capsule" && !ChristmasLogic.isChristmasGiftMemory(it) }
         val unlockedCapsulesCount = allCapsules.count { it.openedAtMillis != null }
         val pendingTimedCapsulesCount = allCapsules.count { isCapsuleTimeLocked(it, nowMillis) }
 
@@ -335,12 +375,99 @@ object WeeklyRhythmLogic {
             sleepNightsCount = weekSleeps.map { it.dayKey }.distinct().size,
             unlockedCapsulesCount = unlockedCapsulesCount,
             pendingTimedCapsulesCount = pendingTimedCapsulesCount,
+            moodsSharedCount = moodsSharedCount,
             weeklyGoal = goal,
             highlights = highlights
                 .sortedByDescending { it.timestampMillis }
                 .distinctBy { it.id }
                 .take(5)
         )
+    }
+
+    fun resolveEffectiveGoal(
+        liveGoal: WeeklyGoalSummary,
+        cachedGoal: WeeklyGoalSummary?
+    ): WeeklyGoalSummary {
+        if (cachedGoal == null) return liveGoal
+        if (cachedGoal.weekKey != liveGoal.weekKey) return liveGoal
+        return if (cachedGoal.totalProgress > liveGoal.totalProgress) cachedGoal else liveGoal
+    }
+
+    fun shouldSendNightReminder(
+        nightReminderEnabled: Boolean,
+        notificationsEnabled: Boolean,
+        quietModeEnabled: Boolean,
+        hasPermission: Boolean,
+        mode: NightReminderMode
+    ): Boolean {
+        return nightReminderEnabled &&
+            notificationsEnabled &&
+            !quietModeEnabled &&
+            hasPermission &&
+            mode == NightReminderMode.ACTIVE_WIND_DOWN
+    }
+
+    fun encodeCapsulesCache(capsules: List<CoupleMemoryDoc>): String {
+        return capsules
+            .filter { it.memoryType == "capsule" && !ChristmasLogic.isChristmasGiftMemory(it) && it.id.isNotBlank() }
+            .take(40)
+            .joinToString("\u001E") { mem ->
+                val cleanTitle = mem.title.replace("\u001F", " ").replace("\u001E", " ").take(160)
+                val cleanBody = mem.body.replace("\u001F", " ").replace("\u001E", " ").take(3000)
+                val cleanCat = mem.category.orEmpty().replace("\u001F", " ").replace("\u001E", " ").take(60)
+                val cleanEmoji = mem.emoji.orEmpty().replace("\u001F", "").replace("\u001E", "").take(12)
+                listOf(
+                    mem.id,
+                    mem.coupleId,
+                    mem.authorUid,
+                    cleanTitle,
+                    cleanBody,
+                    cleanCat,
+                    cleanEmoji,
+                    (mem.eventTimestamp ?: 0L).toString(),
+                    (mem.openedAtMillis ?: -1L).toString(),
+                    mem.openedByUid.orEmpty().replace("\u001F", "")
+                ).joinToString("\u001F")
+            }
+    }
+
+    fun decodeCapsulesCache(raw: String?): List<CoupleMemoryDoc> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split("\u001E").mapNotNull { entry ->
+            val p = entry.split("\u001F")
+            if (p.size < 10) return@mapNotNull null
+            val id = p[0].trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val eventMs = p[7].toLongOrNull()?.takeIf { it > 0L }
+            val openedMs = p[8].toLongOrNull()?.takeIf { it > 0L }
+            CoupleMemoryDoc(
+                id = id,
+                coupleId = p[1],
+                authorUid = p[2],
+                memoryType = "capsule",
+                title = p[3],
+                body = p[4],
+                category = p[5].takeIf { it.isNotBlank() },
+                emoji = p[6].takeIf { it.isNotBlank() },
+                eventTimestamp = eventMs,
+                openedAtMillis = openedMs,
+                openedByUid = p[9].takeIf { it.isNotBlank() }
+            )
+        }
+    }
+
+    fun mergeCapsulesWithCache(
+        liveMemories: List<CoupleMemoryDoc>,
+        cachedCapsules: List<CoupleMemoryDoc>
+    ): List<CoupleMemoryDoc> {
+        val liveCapsules = liveMemories.filter {
+            it.memoryType == "capsule" && !ChristmasLogic.isChristmasGiftMemory(it)
+        }
+        val liveIds = liveCapsules.map { it.id }.toSet()
+        val offlineOnly = cachedCapsules.filter { it.id !in liveIds }
+        val nonCapsules = liveMemories.filter {
+            it.memoryType != "capsule" || ChristmasLogic.isChristmasGiftMemory(it)
+        }
+        return nonCapsules + liveCapsules + offlineOnly
     }
 
     fun evaluateNightWindDown(

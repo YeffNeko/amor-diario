@@ -124,4 +124,9 @@
     <string name="wear_question_wildcard_fmt">🎲 Wildcards answered today: %1$d</string>
     <string name="wear_weekly_goal_fmt">✨ Weekly goal: %1$d/%2$d · %3$d/7d</string>
     <string name="wear_wind_down_active">🌙 Time to wind down</string>
+
+    <string name="wear_quick_mood_title">Quick mood</string>
+    <string name="wear_mood_hug_short_label">Hug</string>
+    <string name="wear_mood_kiss_label">Kiss</string>
+    <string name="wear_mood_sleepy_label">Sleepy</string>
 </resources>

@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Videocam
@@ -119,7 +120,9 @@ import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.data.AppFontPreset
 import com.example.amordiario.data.AppLanguage
 import com.example.amordiario.data.BondMode
+import com.example.amordiario.data.ChristmasLogic
 import com.example.amordiario.data.ColorAccentPreset
+import com.example.amordiario.data.TreeTabVisibility
 import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
@@ -150,6 +153,7 @@ import com.example.amordiario.ui.components.amorSubcardShape
 import com.example.amordiario.ui.components.isPipBoyTerminalTheme
 import com.example.amordiario.ui.components.liquidGlassChrome
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
+import com.example.amordiario.ui.screens.ChristmasTreeScreen
 import com.example.amordiario.ui.screens.CoupleChatScreen
 import com.example.amordiario.ui.screens.CoupleGamesScreen
 import com.example.amordiario.ui.screens.FriendsSpaceScreen
@@ -197,6 +201,7 @@ private enum class NavDestination(val icon: ImageVector) {
     HOME(Icons.Default.Home),
     DISTANCE(Icons.Default.Explore),
     CHAT(Icons.Default.ChatBubble),
+    TREE(Icons.Default.Park),
     GAMES(Icons.Default.SportsEsports),
     OUR_LOVE(Icons.Default.Favorite),
     SETTINGS(Icons.Default.Settings);
@@ -206,6 +211,7 @@ private enum class NavDestination(val icon: ImageVector) {
         HOME -> stringResource(R.string.nav_home)
         DISTANCE -> stringResource(R.string.nav_map)
         CHAT -> stringResource(R.string.nav_chat)
+        TREE -> stringResource(R.string.nav_christmas_tree)
         GAMES -> stringResource(R.string.nav_games)
         OUR_LOVE -> stringResource(
             if (bondMode == BondMode.FRIENDS) R.string.nav_friends else R.string.nav_couple
@@ -576,6 +582,16 @@ private fun AuthenticatedAmorApp(
     val healthConnectGranted by viewModel.healthConnectGranted.collectAsStateWithLifecycle()
     val healthConnectSyncing by viewModel.healthConnectSyncing.collectAsStateWithLifecycle()
     val nightReminderEnabled by viewModel.nightReminderEnabled.collectAsStateWithLifecycle()
+    val snowEnabled by viewModel.snowEnabled.collectAsStateWithLifecycle()
+    val treeTabVisibility by viewModel.treeTabVisibility.collectAsStateWithLifecycle()
+    val visibleNavDestinations = remember(treeTabVisibility) {
+        val showTree = ChristmasLogic.shouldShowTreeInNav(treeTabVisibility)
+        NavDestination.entries.filter { it != NavDestination.TREE || showTree }
+    }
+    val cachedChristmasTreeConfig by viewModel.cachedChristmasTreeConfig.collectAsStateWithLifecycle()
+    val cachedChristmasGifts by viewModel.cachedChristmasGifts.collectAsStateWithLifecycle()
+    val cachedWeeklyGoal by viewModel.cachedWeeklyGoal.collectAsStateWithLifecycle()
+    val cachedCapsules by viewModel.cachedCapsules.collectAsStateWithLifecycle()
     val activeWeekKey = remember { WeeklyGameLogic.currentWeekKey() }
     val localWeekly3dScores by viewModel.localWeekly3dScoresFlow(activeWeekKey).collectAsStateWithLifecycle(initialValue = 0 to 0)
     val friendConnections by viewModel.friendConnections.collectAsStateWithLifecycle()
@@ -1099,11 +1115,11 @@ private fun AuthenticatedAmorApp(
                 "mood" -> viewModel.updateMyMood(
                     emoji = action.emojiOrValue,
                     label = action.label,
-                    note = "Enviado desde mi reloj ⌚"
+                    note = context.getString(R.string.wear_sent_from_watch_note)
                 )
                 "hug", "heartbeat" -> viewModel.sendVirtualHug()
                 "note" -> viewModel.sendChatMessage(
-                    text = "⌚ Notita desde el reloj: ${action.label}",
+                    text = context.getString(R.string.wear_note_from_watch_fmt, action.label),
                     stickerEmoji = action.emojiOrValue,
                     msgType = "text"
                 )
@@ -1198,6 +1214,7 @@ private fun AuthenticatedAmorApp(
                 bottomBar = {
                     if (!useRail && !hideNavForLandscapeChat) {
                         CoreLinkBottomDock(
+                            destinations = visibleNavDestinations,
                             currentTab = currentTab,
                             bondMode = bondMode,
                             isGlassTheme = isGlassTheme,
@@ -1239,7 +1256,7 @@ private fun AuthenticatedAmorApp(
                                 else -> Modifier
                             }
                         ) {
-                            NavDestination.entries.forEach { dest ->
+                            visibleNavDestinations.forEach { dest ->
                                 val itemLabel = dest.displayLabel(bondMode)
                                 NavigationRailItem(
                                     selected = !showFriendsSpace && currentTab == dest,
@@ -1482,7 +1499,15 @@ private fun AuthenticatedAmorApp(
                                     chatMessages = chatMessages,
                                     localWeekly3dScores = localWeekly3dScores,
                                     nightReminderEnabled = nightReminderEnabled,
-                                    healthConnectGranted = healthConnectGranted
+                                    healthConnectGranted = healthConnectGranted,
+                                    snowEnabled = snowEnabled,
+                                    quietModeEnabled = quietModeEnabled,
+                                    cachedWeeklyGoalFallback = cachedWeeklyGoal,
+                                    onWeeklyGoalComputed = { goal -> viewModel.cacheWeeklyGoalIfHigher(goal) },
+                                    onOpenChristmasTree = {
+                                        soundManager.play(AppSoundEffect.NAV_TAB)
+                                        currentTab = NavDestination.TREE
+                                    }
                                 )
 
                                 NavDestination.DISTANCE -> LongDistanceScreen(
@@ -1579,6 +1604,25 @@ private fun AuthenticatedAmorApp(
                                     isLandscape = isLandscape
                                 )
 
+                                NavDestination.TREE -> ChristmasTreeScreen(
+                                    currentUserId = user.uid,
+                                    myName = myName,
+                                    partnerName = partnerNick,
+                                    memories = memories,
+                                    cachedTreeConfig = cachedChristmasTreeConfig,
+                                    cachedGifts = cachedChristmasGifts,
+                                    snowEnabled = snowEnabled,
+                                    quietModeEnabled = quietModeEnabled,
+                                    isOnline = checkNetworkOnline(context),
+                                    isWideLayout = isWideLayout,
+                                    onSaveTreeConfig = { cfg -> viewModel.saveChristmasTreeConfig(cfg) },
+                                    onSendGift = { hint, body, wrap, ribbon ->
+                                        viewModel.sendChristmasGift(hint, body, wrap, ribbon)
+                                    },
+                                    onOpenGift = { gift -> viewModel.openChristmasGift(gift) },
+                                    onDeleteGift = { giftId -> viewModel.deleteMemory(giftId) }
+                                )
+
                                 NavDestination.GAMES -> CoupleGamesScreen(
                                     profile = profile,
                                     memories = memories,
@@ -1666,7 +1710,12 @@ private fun AuthenticatedAmorApp(
                                     currentUserId = user.uid,
                                     profile = profile,
                                     coupleRoom = coupleRoom,
-                                    memories = memories,
+                                    memories = remember(memories, cachedCapsules) {
+                                        com.example.amordiario.data.WeeklyRhythmLogic.mergeCapsulesWithCache(
+                                            liveMemories = memories,
+                                            cachedCapsules = cachedCapsules
+                                        )
+                                    },
                                     recipes = recipes,
                                     wishlistItems = wishlistItems,
                                     blindAnswers = blindAnswers,
@@ -1814,6 +1863,8 @@ private fun AuthenticatedAmorApp(
                                     vibrationEnabled = vibrationEnabled,
                                     notificationSoundsEnabled = notificationSoundsEnabled,
                                     bgAnimationsEnabled = bgAnimationsEnabled,
+                                    snowEnabled = snowEnabled,
+                                    treeTabVisibility = treeTabVisibility,
                                     readReceiptsEnabled = readReceiptsEnabled,
                                     notificationsEnabled = notificationsEnabled,
                                     notifHour = notifHour,
@@ -1854,6 +1905,8 @@ private fun AuthenticatedAmorApp(
                                     onToggleVibrationEnabled = { viewModel.setVibrationEnabled(it) },
                                     onToggleNotificationSounds = { viewModel.setNotificationSoundsEnabled(it) },
                                     onToggleBgAnimations = { viewModel.setBgAnimationsEnabled(it) },
+                                    onToggleSnow = { viewModel.setSnowEnabled(it) },
+                                    onSelectTreeTabVisibility = { viewModel.setTreeTabVisibility(it) },
                                     onToggleReadReceipts = { viewModel.setReadReceiptsEnabled(it) },
                                     onUpdateAvatar = { b64, url -> viewModel.updateMyAvatar(b64, url) },
                                     onRetryAccountSetup = {
@@ -2217,6 +2270,7 @@ private fun checkNetworkOnline(context: android.content.Context): Boolean {
 
 @Composable
 private fun CoreLinkBottomDock(
+    destinations: List<NavDestination>,
     currentTab: NavDestination,
     bondMode: BondMode,
     isGlassTheme: Boolean,
@@ -2293,13 +2347,15 @@ private fun CoreLinkBottomDock(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    NavDestination.entries.forEach { dest ->
+                    val isCompactBar = destinations.size <= 6
+                    destinations.forEach { dest ->
                         val selected = currentTab == dest
                         val itemLabel = if (isPipBoyTheme) {
                             when (dest) {
                                 NavDestination.HOME -> "INI"
                                 NavDestination.DISTANCE -> "MAP"
                                 NavDestination.CHAT -> "MSG"
+                                NavDestination.TREE -> "ARB"
                                 NavDestination.GAMES -> "JUE"
                                 NavDestination.OUR_LOVE -> if (bondMode == BondMode.FRIENDS) "AMI" else "VNC"
                                 NavDestination.SETTINGS -> "CFG"
@@ -2376,7 +2432,12 @@ private fun CoreLinkBottomDock(
                                 text = itemLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = AmorMetaSnasmFont,
-                                    fontSize = if (isPipBoyTheme) 9.5.sp else 10.sp
+                                    fontSize = when {
+                                        isPipBoyTheme && isCompactBar -> 9.5.sp
+                                        isPipBoyTheme -> 8.5.sp
+                                        isCompactBar -> 10.sp
+                                        else -> 9.sp
+                                    }
                                 ),
                                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
                                 color = tintColor,

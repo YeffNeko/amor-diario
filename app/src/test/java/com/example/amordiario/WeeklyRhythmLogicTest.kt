@@ -270,4 +270,152 @@ class WeeklyRhythmLogicTest {
         )
         assertEquals(NightReminderMode.DISABLED, disabledState.mode)
     }
+
+    @Test
+    fun weeklyGoalCompactCacheRoundTripAndOfflineFallback() {
+        val cached = com.example.amordiario.data.WeeklyGoalSummary(
+            weekKey = "2026-W51",
+            questionsPoints = 5,
+            gamesAndDynamicsPoints = 4,
+            myContributions = 5,
+            partnerContributions = 4,
+            totalProgress = 9,
+            weeklyTarget = 14
+        )
+        val decoded = com.example.amordiario.data.WeeklyGoalSummary.decodeCompact(cached.encodeCompact())
+        assertEquals(cached, decoded)
+
+        // When offline, live is 0 -> keep cached same-week goal
+        val offlineLive = cached.copy(questionsPoints = 0, gamesAndDynamicsPoints = 0, totalProgress = 0)
+        assertEquals(cached, WeeklyRhythmLogic.resolveEffectiveGoal(offlineLive, cached))
+
+        // When live catches up / surpasses cached -> prefer live
+        val higherLive = cached.copy(questionsPoints = 7, totalProgress = 11)
+        assertEquals(higherLive, WeeklyRhythmLogic.resolveEffectiveGoal(higherLive, cached))
+
+        // Different week -> always reset to live
+        val nextWeekLive = offlineLive.copy(weekKey = "2026-W52")
+        assertEquals(nextWeekLive, WeeklyRhythmLogic.resolveEffectiveGoal(nextWeekLive, cached))
+    }
+
+    @Test
+    fun capsulesOfflineCacheRoundTripAndMergeExcludesChristmasGifts() {
+        val unlockAt = 1_766_800_000_000L
+        val timed = CoupleMemoryDoc(
+            id = "cap_t1",
+            coupleId = "c1",
+            authorUid = "u1",
+            memoryType = "capsule",
+            title = "Para enero",
+            body = "Feliz año nuevo",
+            category = WeeklyRhythmLogic.packCapsuleCategory("Año Nuevo", "Yo", isTimed = true),
+            emoji = "⏳",
+            eventTimestamp = unlockAt
+        )
+        val xmasGift = CoupleMemoryDoc(
+            id = "xmas_g1",
+            coupleId = "c1",
+            authorUid = "u1",
+            memoryType = "capsule",
+            category = "xmas_gift|crimson|gold",
+            title = "Regalo navidad",
+            body = "Sorpresa"
+        )
+        val encoded = WeeklyRhythmLogic.encodeCapsulesCache(listOf(timed, xmasGift))
+        val decoded = WeeklyRhythmLogic.decodeCapsulesCache(encoded)
+        assertEquals(1, decoded.size)
+        assertEquals("cap_t1", decoded[0].id)
+        assertEquals(unlockAt, decoded[0].eventTimestamp)
+        assertTrue(WeeklyRhythmLogic.isCapsuleTimeLocked(decoded[0], unlockAt - 60_000L))
+        assertFalse(WeeklyRhythmLogic.isCapsuleTimeLocked(decoded[0], unlockAt))
+
+        val merged = WeeklyRhythmLogic.mergeCapsulesWithCache(
+            liveMemories = listOf(xmasGift),
+            cachedCapsules = decoded
+        )
+        assertEquals(2, merged.size)
+        assertTrue(merged.any { it.id == "cap_t1" })
+        assertTrue(merged.any { it.id == "xmas_g1" })
+    }
+
+    @Test
+    fun shouldSendNightReminderRespectsQuietModeToggleAndPermission() {
+        assertTrue(
+            WeeklyRhythmLogic.shouldSendNightReminder(
+                nightReminderEnabled = true,
+                notificationsEnabled = true,
+                quietModeEnabled = false,
+                hasPermission = true,
+                mode = NightReminderMode.ACTIVE_WIND_DOWN
+            )
+        )
+        assertFalse(
+            WeeklyRhythmLogic.shouldSendNightReminder(
+                nightReminderEnabled = true,
+                notificationsEnabled = true,
+                quietModeEnabled = true,
+                hasPermission = true,
+                mode = NightReminderMode.ACTIVE_WIND_DOWN
+            )
+        )
+        assertFalse(
+            WeeklyRhythmLogic.shouldSendNightReminder(
+                nightReminderEnabled = false,
+                notificationsEnabled = true,
+                quietModeEnabled = false,
+                hasPermission = true,
+                mode = NightReminderMode.ACTIVE_WIND_DOWN
+            )
+        )
+        assertFalse(
+            WeeklyRhythmLogic.shouldSendNightReminder(
+                nightReminderEnabled = true,
+                notificationsEnabled = true,
+                quietModeEnabled = false,
+                hasPermission = false,
+                mode = NightReminderMode.ACTIVE_WIND_DOWN
+            )
+        )
+        assertFalse(
+            WeeklyRhythmLogic.shouldSendNightReminder(
+                nightReminderEnabled = true,
+                notificationsEnabled = true,
+                quietModeEnabled = false,
+                hasPermission = true,
+                mode = NightReminderMode.DAYTIME_STANDBY
+            )
+        )
+    }
+
+    @Test
+    fun weeklyRecapCountsSharedMoodsFromMembersAndEphemeralNotes() {
+        val tz = TimeZone.getTimeZone("UTC")
+        val nowMs = Calendar.getInstance(tz).apply {
+            set(2026, Calendar.DECEMBER, 10, 15, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val ephemeral = CoupleMemoryDoc(
+            id = "ep_1",
+            authorUid = "u1",
+            memoryType = ThinkingStatusLogic.MEMORY_TYPE_EPHEMERAL,
+            category = ThinkingStatusLogic.CATEGORY_THINKING_NOW,
+            title = "Pensando en ti",
+            createdAt = Timestamp(nowMs / 1000L, 0)
+        )
+        val recap = WeeklyRhythmLogic.computeWeeklyRhythmRecap(
+            myUid = "u1",
+            partnerUid = "u2",
+            myName = "Tú",
+            partnerName = "Amor",
+            blindAnswers = emptyList(),
+            memories = listOf(ephemeral),
+            messages = emptyList(),
+            sleepLogs = emptyList(),
+            sharedStreakDays = 3L,
+            memberMoodUpdatedAtMillis = listOf(nowMs, nowMs - 86_400_000L, nowMs - 14L * 86_400_000L),
+            nowMillis = nowMs,
+            timeZone = tz
+        )
+        assertEquals(3, recap.moodsSharedCount)
+    }
 }

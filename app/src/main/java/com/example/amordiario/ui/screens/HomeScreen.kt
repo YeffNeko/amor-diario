@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Place
@@ -103,6 +104,7 @@ import com.example.amordiario.ui.components.AmorGlassCard
 import com.example.amordiario.ui.components.BlindDailyQuestionCard
 import com.example.amordiario.ui.components.NightWindDownBannerCard
 import com.example.amordiario.ui.components.SleepSummaryBannerCard
+import com.example.amordiario.ui.components.SnowfallOverlay
 import com.example.amordiario.ui.components.WeeklyGoalBannerCard
 import com.example.amordiario.ui.components.WeeklyMomentsRecapDialog
 import com.example.amordiario.ui.components.amorCardBorder
@@ -176,6 +178,11 @@ fun HomeScreen(
     localWeekly3dScores: Pair<Int, Int> = 0 to 0,
     nightReminderEnabled: Boolean = true,
     healthConnectGranted: Boolean = false,
+    snowEnabled: Boolean = true,
+    quietModeEnabled: Boolean = false,
+    cachedWeeklyGoalFallback: com.example.amordiario.data.WeeklyGoalSummary? = null,
+    onWeeklyGoalComputed: (com.example.amordiario.data.WeeklyGoalSummary) -> Unit = {},
+    onOpenChristmasTree: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val soundManager = LocalSoundManager.current
@@ -250,6 +257,8 @@ fun HomeScreen(
         sleepLogs,
         sharedStreak,
         localWeekly3dScores,
+        cachedWeeklyGoalFallback,
+        coupleMembers,
         nowMillis
     ) {
         WeeklyRhythmLogic.computeWeeklyRhythmRecap(
@@ -264,8 +273,16 @@ fun HomeScreen(
             sharedStreakDays = sharedStreak?.sharedDaysStreak ?: 0L,
             local3dMyScore = localWeekly3dScores.first,
             local3dPartnerScore = localWeekly3dScores.second,
+            cachedGoalFallback = cachedWeeklyGoalFallback,
+            memberMoodUpdatedAtMillis = coupleMembers.mapNotNull { it.updatedAt?.toDate()?.time },
             nowMillis = nowMillis
         )
+    }
+
+    LaunchedEffect(weeklyRecap.weeklyGoal) {
+        if (weeklyRecap.weeklyGoal.totalProgress > 0) {
+            onWeeklyGoalComputed(weeklyRecap.weeklyGoal)
+        }
     }
 
     val windDownState = remember(
@@ -1321,11 +1338,31 @@ fun HomeScreen(
                         Text(if (isPipBoy) "WIDGETS" else stringResource(R.string.home_shortcut_widgets), maxLines = 1)
                     }
                 }
+
+                HomeHubShortcutTile(
+                    icon = { Icon(Icons.Default.Park, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFF1F7A5C)) },
+                    title = if (isPipBoy) "XMAS_TREE" else stringResource(R.string.home_shortcut_tree_title),
+                    subtitle = stringResource(R.string.home_shortcut_tree_sub),
+                    onClick = {
+                        soundManager?.play(AppSoundEffect.CARD_OPEN)
+                        onOpenChristmasTree()
+                    },
+                    isGlass = isGlass,
+                    isPipBoy = isPipBoy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_open_christmas_tree_card")
+                )
             }
         }
     }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        SnowfallOverlay(
+            enabled = snowEnabled && !quietModeEnabled,
+            flakeCount = 24,
+            tintColor = if (themePreset.isDark) Color.White else Color(0xFFD5E6FA)
+        )
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()

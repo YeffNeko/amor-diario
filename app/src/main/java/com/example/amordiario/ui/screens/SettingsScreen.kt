@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Pets
@@ -172,6 +174,8 @@ fun SettingsScreen(
     vibrationEnabled: Boolean = true,
     notificationSoundsEnabled: Boolean = true,
     bgAnimationsEnabled: Boolean = true,
+    snowEnabled: Boolean = true,
+    treeTabVisibility: com.example.amordiario.data.TreeTabVisibility = com.example.amordiario.data.TreeTabVisibility.AUTO_DECEMBER,
     readReceiptsEnabled: Boolean = true,
     notificationsEnabled: Boolean,
     notifHour: Int,
@@ -197,6 +201,8 @@ fun SettingsScreen(
     onToggleVibrationEnabled: (Boolean) -> Unit = {},
     onToggleNotificationSounds: (Boolean) -> Unit = {},
     onToggleBgAnimations: (Boolean) -> Unit = {},
+    onToggleSnow: (Boolean) -> Unit = {},
+    onSelectTreeTabVisibility: (com.example.amordiario.data.TreeTabVisibility) -> Unit = {},
     onToggleReadReceipts: (Boolean) -> Unit = {},
     onUpdateAvatar: (avatarBase64: String?, photoUrl: String?) -> Unit = { _, _ -> },
     onRetryAccountSetup: () -> Unit = {},
@@ -1031,6 +1037,113 @@ fun SettingsScreen(
                                     onCheckedChange = onToggleBgAnimations,
                                     modifier = Modifier.testTag("settings_bg_animations_switch")
                                 )
+                            }
+                        }
+
+                        Card(
+                            shape = amorSubcardShape(),
+                            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                            border = amorCardBorder()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(
+                                        imageVector = Icons.Default.AcUnit,
+                                        contentDescription = stringResource(R.string.settings_snow_title),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(stringResource(R.string.settings_snow_title), fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = stringResource(if (snowEnabled) R.string.settings_snow_on else R.string.settings_snow_off),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = snowEnabled,
+                                    onCheckedChange = onToggleSnow,
+                                    modifier = Modifier.testTag("settings_snow_switch")
+                                )
+                            }
+                        }
+
+                        Card(
+                            shape = amorSubcardShape(),
+                            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                            border = amorCardBorder(),
+                            modifier = Modifier.testTag("settings_tree_nav_selector")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Park,
+                                        contentDescription = stringResource(R.string.settings_tree_nav_title),
+                                        tint = Color(0xFF1F7A5C)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(stringResource(R.string.settings_tree_nav_title), fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = stringResource(R.string.settings_tree_nav_sub),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val options = listOf(
+                                        com.example.amordiario.data.TreeTabVisibility.AUTO_DECEMBER to R.string.settings_tree_nav_auto,
+                                        com.example.amordiario.data.TreeTabVisibility.ALWAYS_SHOW to R.string.settings_tree_nav_always,
+                                        com.example.amordiario.data.TreeTabVisibility.HOME_ONLY to R.string.settings_tree_nav_home
+                                    )
+                                    options.forEach { (mode, labelRes) ->
+                                        val selected = treeTabVisibility == mode
+                                        Surface(
+                                            onClick = { onSelectTreeTabVisibility(mode) },
+                                            shape = amorControlShape(),
+                                            color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                            else MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(
+                                                width = if (selected) 1.5.dp else 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("settings_tree_nav_${mode.key}")
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                                                Text(
+                                                    text = stringResource(labelRes),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                                    else MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
 

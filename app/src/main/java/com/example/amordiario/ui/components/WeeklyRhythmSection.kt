@@ -484,17 +484,30 @@ fun WeeklyMomentsRecapDialog(
                     border = amorCardBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = stringResource(
-                            R.string.weekly_recap_stat_capsules_fmt,
-                            recap.unlockedCapsulesCount,
-                            recap.pendingTimedCapsulesCount
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = AmorMetaSnasmFont,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.weekly_recap_stat_capsules_fmt,
+                                recap.unlockedCapsulesCount,
+                                recap.pendingTimedCapsulesCount
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = AmorMetaSnasmFont,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.weekly_recap_stat_moods_fmt,
+                                recap.moodsSharedCount
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = AmorMetaSnasmFont,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
                 }
 
                 Text(

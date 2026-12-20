@@ -24,6 +24,7 @@ import com.example.amordiario.data.LoveRepository
 import com.example.amordiario.data.NightReminderMode
 import com.example.amordiario.data.SleepDetectionLogic
 import com.example.amordiario.data.SleepHelper
+import com.example.amordiario.data.SleepRecordDoc
 import com.example.amordiario.data.WeeklyRhythmLogic
 import com.example.amordiario.notifications.LoveNotificationManager
 import kotlinx.coroutines.CoroutineScope
@@ -75,8 +76,10 @@ object AutoSleepMonitor {
         registerScreenReceiver(appCtx)
         scope.launch {
             runCatching {
-                val enabled = LovePreferences(appCtx).readAutoSleepState().enabled
-                syncSchedule(appCtx, enabled)
+                val prefs = LovePreferences(appCtx)
+                val autoSleepEnabled = prefs.readAutoSleepState().enabled
+                val nightEnabled = prefs.isNightReminderEnabled()
+                syncSchedule(appCtx, autoSleepEnabled || nightEnabled)
             }.onFailure { err ->
                 Log.w(TAG, "Auto-sleep schedule init skipped: ${err.message}")
             }
@@ -289,6 +292,13 @@ class AutoSleepPeriodicWorker(
     override suspend fun doWork(): Result {
         val prefs = LovePreferences(applicationContext)
         val currentState = prefs.readAutoSleepState()
+        val nowMs = System.currentTimeMillis()
+        val hcSession = runCatching {
+            HealthConnectSleepReader.readLatestSleepSession(applicationContext)
+        }.getOrNull()
+        runCatching {
+            maybeNotifyNightWindDown(prefs, currentState.windowStartMinutes, hcSession, nowMs)
+        }
         if (!currentState.enabled) {
             return Result.success()
         }
@@ -298,7 +308,6 @@ class AutoSleepPeriodicWorker(
         }
         val pm = applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val isInteractive = pm?.isInteractive ?: true
-        val nowMs = System.currentTimeMillis()
         val transition = AutoSleepMonitor.stateMutex.withLock {
             val current = prefs.readAutoSleepState()
             if (!current.enabled) {
@@ -315,44 +324,72 @@ class AutoSleepPeriodicWorker(
         if (transition.nextState.hasPendingSync) {
             AutoSleepMonitor.triggerSyncNow(applicationContext, transition.delayMinutes)
         }
-        runCatching {
-            maybeNotifyNightWindDown(prefs, currentState.windowStartMinutes, nowMs)
-        }
         return Result.success()
     }
 
     private suspend fun maybeNotifyNightWindDown(
         prefs: LovePreferences,
         windowStartMinutes: Int,
+        hcSession: HealthConnectSleepResult?,
         nowMs: Long
     ) {
         val nightEnabled = prefs.isNightReminderEnabled()
         if (!nightEnabled) return
         val audioSnapshot = prefs.readAudioSnapshot()
-        if (!audioSnapshot.notificationsEnabled) return
+        if (!audioSnapshot.notificationsEnabled || audioSnapshot.quietModeEnabled) return
         val notifManager = LoveNotificationManager(applicationContext)
         notifManager.syncAudioPreferences(
             soundsEnabled = audioSnapshot.notificationSoundsEnabled,
             vibEnabled = audioSnapshot.vibrationEnabled,
             quietMode = audioSnapshot.quietModeEnabled
         )
-        if (!notifManager.hasNotificationPermission()) return
+        val hasPermission = notifManager.hasNotificationPermission()
+        if (!hasPermission) return
+
+        val hcLogs = hcSession?.let { session ->
+            listOf(
+                SleepRecordDoc(
+                    id = "hc_local_${session.dayKey}",
+                    userId = "self",
+                    dayKey = session.dayKey,
+                    bedTimeMinutes = session.bedTimeMinutes,
+                    wakeTimeMinutes = session.wakeTimeMinutes,
+                    durationMinutes = session.durationMinutes,
+                    qualityKey = session.quality.key,
+                    note = if (session.fromWatch) SleepHelper.AUTO_NOTE_HEALTH_CONNECT_WATCH else SleepHelper.AUTO_NOTE_HEALTH_CONNECT,
+                    loggedAtMillis = session.wakeMillis
+                )
+            )
+        }.orEmpty()
+        val effectiveWindowStart = hcSession?.bedTimeMinutes ?: windowStartMinutes
+
         val state = WeeklyRhythmLogic.evaluateNightWindDown(
             nowMillis = nowMs,
-            windowStartMinutes = windowStartMinutes,
+            windowStartMinutes = effectiveWindowStart,
             nightReminderEnabled = true,
-            sleepLogs = emptyList(),
-            currentUserId = "",
+            sleepLogs = hcLogs,
+            currentUserId = "self",
             healthConnectGranted = HealthConnectSleepReader.hasSleepPermission(applicationContext)
         )
-        if (state.mode == NightReminderMode.ACTIVE_WIND_DOWN) {
-            val todayKey = CoupleContentRepository.currentDayKey(nowMs)
-            if (prefs.tryMarkNightReminderSent(todayKey)) {
-                notifManager.showNightWindDownNotification(
-                    title = applicationContext.getString(R.string.sleep_night_notif_title),
-                    body = applicationContext.getString(R.string.sleep_night_notif_body_fmt, state.bedtimeLabel)
-                )
-            }
+        if (!WeeklyRhythmLogic.shouldSendNightReminder(
+                nightReminderEnabled = nightEnabled,
+                notificationsEnabled = audioSnapshot.notificationsEnabled,
+                quietModeEnabled = audioSnapshot.quietModeEnabled,
+                hasPermission = hasPermission,
+                mode = state.mode
+            )
+        ) {
+            return
+        }
+        val todayKey = CoupleContentRepository.currentDayKey(nowMs)
+        val acquired = AutoSleepMonitor.stateMutex.withLock {
+            prefs.tryMarkNightReminderSent(todayKey)
+        }
+        if (acquired) {
+            notifManager.showNightWindDownNotification(
+                title = applicationContext.getString(R.string.sleep_night_notif_title),
+                body = applicationContext.getString(R.string.sleep_night_notif_body_fmt, state.bedtimeLabel)
+            )
         }
     }
 }

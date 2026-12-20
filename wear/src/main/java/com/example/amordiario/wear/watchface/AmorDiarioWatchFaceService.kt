@@ -425,6 +425,14 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
                 alpha = 180
             )
 
+            // Discreet Christmas star dot pair in AOD (minimal pixel budget)
+            if (WearWatchFaceHelper.isChristmasSeason(zonedDateTime.monthValue)) {
+                heartPaint.color = palette.ambientText
+                heartPaint.alpha = 135
+                canvas.drawCircle(cx - w * 0.14f, h * 0.22f, (h * 0.009f).coerceAtLeast(2f), heartPaint)
+                canvas.drawCircle(cx + w * 0.14f, h * 0.22f, (h * 0.009f).coerceAtLeast(2f), heartPaint)
+            }
+
             // Compact single-line couple indicator with shared streak in AOD
             val coupleBodyNow = zonedDateTime.toInstant().toEpochMilli()
             coupleBodyPaint.color = palette.ambientText
@@ -498,6 +506,20 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
                 color = palette.accentPrimary,
                 alpha = 255
             )
+
+            // Discreet festive holly/snow dots flanking heart during December
+            if (WearWatchFaceHelper.isChristmasSeason(zonedDateTime.monthValue)) {
+                val dotR = (h * 0.011f).coerceAtLeast(2.5f)
+                heartPaint.color = 0xFF2ECC71.toInt() // soft pine green
+                heartPaint.alpha = 220
+                canvas.drawCircle(cx - w * 0.105f, h * 0.145f, dotR, heartPaint)
+                canvas.drawCircle(cx + w * 0.105f, h * 0.145f, dotR, heartPaint)
+
+                heartPaint.color = 0xFFFFD166.toInt() // warm gold sparkle
+                heartPaint.alpha = 215
+                canvas.drawCircle(cx - w * 0.16f, h * 0.165f, dotR * 0.72f, heartPaint)
+                canvas.drawCircle(cx + w * 0.16f, h * 0.165f, dotR * 0.72f, heartPaint)
+            }
 
             // Subtle quick affection cue + brand / days / shared streak header
             val feedbackActive = WearWatchFaceHelper.isAffectionFeedbackActive(

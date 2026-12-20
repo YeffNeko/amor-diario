@@ -142,4 +142,22 @@ class WearWatchFaceHelperTest {
         assertFalse(ambientExpired.contains("💭"))
         assertTrue(ambientExpired.contains("🥰 Feliz"))
     }
+
+    @Test
+    fun christmasSeasonDetectsOnlyDecember() {
+        assertTrue(WearWatchFaceHelper.isChristmasSeason(12))
+        assertFalse(WearWatchFaceHelper.isChristmasSeason(1))
+        assertFalse(WearWatchFaceHelper.isChristmasSeason(6))
+        assertFalse(WearWatchFaceHelper.isChristmasSeason(11))
+    }
+
+    @Test
+    fun quickMoodsDefinesSixDistinctPhoneMatchingMoods() {
+        assertEquals(6, WearQuickMoods.ALL.size)
+        assertEquals(6, WearQuickMoods.ALL.map { it.id }.toSet().size)
+        assertEquals(6, WearQuickMoods.ALL.map { it.emoji }.toSet().size)
+        assertTrue(WearQuickMoods.isSelectedMood("🥰 Feliz contigo", "🥰"))
+        assertFalse(WearQuickMoods.isSelectedMood("🥰 Feliz contigo", "😴"))
+        assertFalse(WearQuickMoods.isSelectedMood("", "🥺"))
+    }
 }

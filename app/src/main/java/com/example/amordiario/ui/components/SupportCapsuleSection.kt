@@ -98,7 +98,9 @@ fun SupportCapsuleSection(
     }
 
     val capsules = remember(savedMemories) {
-        savedMemories.filter { it.memoryType == "capsule" }
+        savedMemories.filter {
+            it.memoryType == "capsule" && !com.example.amordiario.data.ChristmasLogic.isChristmasGiftMemory(it)
+        }
     }
     val config = LocalConfiguration.current
     val activeLocale = config.locales[0] ?: Locale.getDefault()

@@ -2003,6 +2003,100 @@ class LoveRepository(
         }
     }
 
+    suspend fun saveChristmasTreeConfig(
+        coupleId: String,
+        memberUids: List<String>,
+        config: ChristmasTreeConfig
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val docId = ChristmasLogic.TREE_CONFIG_DOC_ID
+        val path = "couples/$coupleId/memories/$docId"
+        return@withContext try {
+            val uid = requireUserId()
+            val cleanMembers = memberUids.ifEmpty { listOf(uid) }.let { list ->
+                if (uid in list) list else listOf(uid) + list
+            }.distinct().take(2)
+            val docRef = db.collection("couples").document(coupleId)
+                .collection("memories").document(docId)
+            val existing = runCatching { docRef.get().await() }.getOrNull()
+            val nowMs = System.currentTimeMillis()
+            val encoded = config.copy(updatedAtMillis = nowMs).encode()
+            if (existing?.exists() == true) {
+                docRef.update(
+                    mapOf(
+                        "title" to "Árbol de Navidad",
+                        "body" to encoded,
+                        "category" to ChristmasLogic.TREE_CONFIG_CATEGORY,
+                        "emoji" to "🎄",
+                        "eventTimestamp" to nowMs,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val payload = mapOf(
+                    "coupleId" to coupleId,
+                    "authorUid" to uid,
+                    "memberUids" to cleanMembers,
+                    "memoryType" to ChristmasLogic.TREE_CONFIG_MEMORY_TYPE,
+                    "title" to "Árbol de Navidad",
+                    "body" to encoded,
+                    "category" to ChristmasLogic.TREE_CONFIG_CATEGORY,
+                    "emoji" to "🎄",
+                    "eventTimestamp" to nowMs,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(payload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(FirestoreOperationException(OperationType.WRITE, path, e))
+        }
+    }
+
+    suspend fun saveChristmasGift(
+        coupleId: String,
+        memberUids: List<String>,
+        titleHint: String,
+        letterBody: String,
+        wrapColor: GiftWrapColor,
+        ribbonColor: GiftRibbonColor,
+        unlockAtMillis: Long
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val memoryId = "xmas_${UUID.randomUUID().toString().replace("-", "").take(18)}"
+        val path = "couples/$coupleId/memories/$memoryId"
+        return@withContext try {
+            val uid = requireUserId()
+            val cleanMembers = memberUids.ifEmpty { listOf(uid) }.let { list ->
+                if (uid in list) list else listOf(uid) + list
+            }.distinct().take(2)
+            val payload = mapOf(
+                "coupleId" to coupleId,
+                "authorUid" to uid,
+                "memberUids" to cleanMembers,
+                "memoryType" to ChristmasLogic.GIFT_MEMORY_TYPE,
+                "title" to titleHint.trim().take(160).ifBlank { "Regalo especial" },
+                "body" to letterBody.trim().take(4000),
+                "category" to ChristmasLogic.packGiftCategory(wrapColor, ribbonColor),
+                "emoji" to "🎁",
+                "eventTimestamp" to unlockAtMillis,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("couples").document(coupleId)
+                .collection("memories").document(memoryId)
+                .set(payload).await()
+            Result.success(memoryId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(FirestoreOperationException(OperationType.CREATE, path, e))
+        }
+    }
+
     suspend fun submitBlindQuestionAnswer(
         coupleId: String,
         memberUids: List<String>,
