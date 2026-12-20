@@ -1,8 +1,239 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="76dp"
-        android:height="76dp"
-        android:drawable="@drawable/ic_launcher_logo"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Warm radial glow behind heart topper -->
+    <path android:pathData="M54,28m-13,0a13,13 0,1 1,26 0a13,13 0,1 1,-26 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="28"
+                android:gradientRadius="13"
+                android:type="radial">
+                <item
+                    android:color="#88FF6B8A"
+                    android:offset="0.0" />
+                <item
+                    android:color="#33FFD166"
+                    android:offset="0.55" />
+                <item
+                    android:color="#00FF6B8A"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft halo behind crescent moon -->
+    <path android:pathData="M71,35m-10,0a10,10 0,1 1,20 0a10,10 0,1 1,-20 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="71"
+                android:centerY="35"
+                android:gradientRadius="10"
+                android:type="radial">
+                <item
+                    android:color="#66FFE082"
+                    android:offset="0.0" />
+                <item
+                    android:color="#00FFE082"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Luminous golden crescent moon (upper right) -->
+    <path android:pathData="M72.4,28.8c-4.2,0.5 -7.2,4.2 -6.8,8.3c0.4,4.0 3.8,7.0 7.8,7.0c2.2,0 4.3,-0.9 5.7,-2.4c-1.1,0.3 -2.2,0.4 -3.4,0.2c-3.7,-0.7 -6.2,-4.2 -5.5,-7.9c0.4,-2.1 1.7,-3.9 3.6,-4.9c-0.4,-0.2 -0.9,-0.3 -1.4,-0.3z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="79"
+                android:endY="44"
+                android:startX="65"
+                android:startY="28"
+                android:type="linear">
+                <item
+                    android:color="#FFFFF5BE"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FFFFC857"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Tiny sparkle stars inside safe zone -->
+    <path android:fillColor="#E6FFE9A6" android:pathData="M36,36l0.6,1.6l1.6,0.6l-1.6,0.6l-0.6,1.6l-0.6,-1.6l-1.6,-0.6l1.6,-0.6z" />
+    <path android:fillColor="#CCFFE9A6" android:pathData="M76,50l0.5,1.3l1.3,0.5l-1.3,0.5l-0.5,1.3l-0.5,-1.3l-1.3,-0.5l1.3,-0.5z" />
+    <path android:fillColor="#CCFFFFFF" android:pathData="M32,53a1.0,1.0 0,1 1,2.0 0a1.0,1.0 0,1 1,-2.0 0" />
+
+    <!-- Soft snow base mound -->
+    <path
+        android:fillColor="#FFE9F2FF"
+        android:pathData="M28.5,79.5c0,-2.8 11.4,-5.0 25.5,-5.0s25.5,2.2 25.5,5.0c0,2.2 -11.4,3.8 -25.5,3.8s-25.5,-1.6 -25.5,-3.8z" />
+    <path
+        android:fillColor="#FFC7DCF7"
+        android:pathData="M32,80.4c4.5,1.4 12.7,2.4 22,2.4s17.5,-1.0 22,-2.4c-5.5,0.6 -13.3,1.0 -22,1.0s-16.5,-0.4 -22,-1.0z" />
+
+    <!-- Tree trunk -->
+    <path
+        android:fillColor="#FF6B4226"
+        android:pathData="M50.5,67h7v9.5h-7z" />
+    <path
+        android:fillColor="#FF4F2F1A"
+        android:pathData="M54,67h3.5v9.5h-3.5z" />
+
+    <!-- Bottom evergreen tree tier -->
+    <path android:pathData="M54,48L31.5,70.2c-0.7,0.7 -0.2,1.9 0.8,1.9h43.4c1.0,0 1.5,-1.2 0.8,-1.9z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="72"
+                android:startX="54"
+                android:startY="48"
+                android:type="linear">
+                <item
+                    android:color="#FF208A5A"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF0E4F33"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Middle evergreen tree tier -->
+    <path android:pathData="M54,39L36.0,57.4c-0.7,0.7 -0.2,1.9 0.8,1.9h34.4c1.0,0 1.5,-1.2 0.8,-1.9z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="59.5"
+                android:startX="54"
+                android:startY="39"
+                android:type="linear">
+                <item
+                    android:color="#FF2AA46B"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF125E3C"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Top evergreen tree tier -->
+    <path android:pathData="M54,31.2L41.8,45.8c-0.6,0.7 -0.1,1.8 0.9,1.8h22.6c1.0,0 1.5,-1.1 0.9,-1.8z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="48"
+                android:startX="54"
+                android:startY="31"
+                android:type="linear">
+                <item
+                    android:color="#FF36BD7C"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF187248"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Warm golden fairy-light garlands -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M45.5,41.5Q54,46.0 62.5,41.2"
+        android:strokeWidth="1.0"
+        android:strokeColor="#CCFFE082"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39.5,51.5Q54,58.5 68.5,51.8"
+        android:strokeWidth="1.1"
+        android:strokeColor="#CCFFE082"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M35.5,63.2Q54,70.5 72.5,63.2"
+        android:strokeWidth="1.15"
+        android:strokeColor="#CCFFE082"
+        android:strokeLineCap="round" />
+
+    <!-- Illuminated fairy-light bulbs (soft glow + bright core) -->
+    <path android:fillColor="#66FFD54F" android:pathData="M49,43.2a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0" />
+    <path android:fillColor="#FFFFF4B8" android:pathData="M50.1,43.2a1.1,1.1 0,1 1,2.2 0a1.1,1.1 0,1 1,-2.2 0" />
+    <path android:fillColor="#66FFD54F" android:pathData="M56.5,42.5a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0" />
+    <path android:fillColor="#FFFFF4B8" android:pathData="M57.6,42.5a1.1,1.1 0,1 1,2.2 0a1.1,1.1 0,1 1,-2.2 0" />
+
+    <path android:fillColor="#66FFD54F" android:pathData="M42.2,53.4a2.3,2.3 0,1 1,4.6 0a2.3,2.3 0,1 1,-4.6 0" />
+    <path android:fillColor="#FFFFF4B8" android:pathData="M43.4,53.4a1.1,1.1 0,1 1,2.2 0a1.1,1.1 0,1 1,-2.2 0" />
+    <path android:fillColor="#66FFD54F" android:pathData="M51.7,55.2a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0" />
+    <path android:fillColor="#FFFFF4B8" android:pathData="M52.9,55.2a1.2,1.2 0,1 1,2.4 0a1.2,1.2 0,1 1,-2.4 0" />
+    <path android:fillColor="#66FFD54F" android:pathData="M61.2,53.6a2.3,2.3 0,1 1,4.6 0a2.3,2.3 0,1 1,-4.6 0" />
+    <path android:fillColor="#FFFFF4B8" android:pathData="M62.4,53.6a1.1,1.1 0,1 1,2.2 0a1.1,1.1 0,1 1,-2.2 0" />
+
+    <path android:fillColor="#66FFD54F" android:pathData="M38.2,65.2a2.3,2.3 0,1 1,4.6 0a2.3,2.3 0,1 1,-4.6 0" />
+    <path android:fillColor="#FFFFF4B8" android:pathData="M39.4,65.2a1.1,1.1 0,1 1,2.2 0a1.1,1.1 0,1 1,-2.2 0" />
+    <path android:fillColor="#66FFD54F" android:pathData="M47.8,67.0a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0" />
+    <path android:fillColor="#FFFFF4B8" android:pathData="M49.0,67.0a1.2,1.2 0,1 1,2.4 0a1.2,1.2 0,1 1,-2.4 0" />
+    <path android:fillColor="#66FFD54F" android:pathData="M57.6,66.8a2.3,2.3 0,1 1,4.6 0a2.3,2.3 0,1 1,-4.6 0" />
+    <path android:fillColor="#FFFFF4B8" android:pathData="M58.8,66.8a1.1,1.1 0,1 1,2.2 0a1.1,1.1 0,1 1,-2.2 0" />
+    <path android:fillColor="#66FFD54F" android:pathData="M65.8,65.0a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0" />
+    <path android:fillColor="#FFFFF4B8" android:pathData="M66.9,65.0a1.1,1.1 0,1 1,2.2 0a1.1,1.1 0,1 1,-2.2 0" />
+
+    <!-- Crimson & gold spherical ornaments -->
+    <path android:fillColor="#FFE03146" android:pathData="M45.5,48.6a2.1,2.1 0,1 1,4.2 0a2.1,2.1 0,1 1,-4.2 0" />
+    <path android:fillColor="#66FFFFFF" android:pathData="M46.6,47.8a0.7,0.7 0,1 1,1.4 0a0.7,0.7 0,1 1,-1.4 0" />
+    <path android:fillColor="#FFFFC857" android:pathData="M58.2,49.4a2.0,2.0 0,1 1,4.0 0a2.0,2.0 0,1 1,-4.0 0" />
+    <path android:fillColor="#FFE03146" android:pathData="M52.0,60.6a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0" />
+    <path android:fillColor="#66FFFFFF" android:pathData="M53.1,59.7a0.7,0.7 0,1 1,1.4 0a0.7,0.7 0,1 1,-1.4 0" />
+    <path android:fillColor="#FFFFC857" android:pathData="M42.8,60.2a1.9,1.9 0,1 1,3.8 0a1.9,1.9 0,1 1,-3.8 0" />
+    <path android:fillColor="#FFFF6B9E" android:pathData="M61.6,60.4a2.0,2.0 0,1 1,4.0 0a2.0,2.0 0,1 1,-4.0 0" />
+
+    <!-- Radiant glowing heart crowning the tree -->
+    <path android:pathData="M54,33.4c-0.3,0 -0.7,-0.1 -0.9,-0.4c-2.6,-2.3 -6.6,-5.1 -6.6,-8.3c0,-2.3 1.8,-4.1 4.1,-4.1c1.4,0 2.7,0.7 3.4,1.8c0.7,-1.1 2.0,-1.8 3.4,-1.8c2.3,0 4.1,1.8 4.1,4.1c0,3.2 -4.0,6.0 -6.6,8.3c-0.2,0.3 -0.6,0.4 -0.9,0.4z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="33.5"
+                android:startX="54"
+                android:startY="20.5"
+                android:type="linear">
+                <item
+                    android:color="#FFFF8FA6"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FFFF3B62"
+                    android:offset="0.55" />
+                <item
+                    android:color="#FFD62839"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Soft specular highlight on heart -->
+    <path
+        android:fillColor="#88FFFFFF"
+        android:pathData="M50.3,22.9c-0.9,0.1 -1.6,0.9 -1.5,1.8c0.1,0.3 0.4,0.5 0.7,0.4c0.3,-0.1 0.5,-0.3 0.5,-0.6c0.1,-0.4 0.3,-0.6 0.7,-0.7c0.3,-0.1 0.5,-0.3 0.4,-0.6c-0.1,-0.2 -0.4,-0.4 -0.8,-0.3z" />
+
+    <!-- Left gift box: Crimson with gold ribbon -->
+    <path android:fillColor="#FFC92334" android:pathData="M35.2,71.2h10.4v8.2h-10.4z" />
+    <path android:fillColor="#FFE2384A" android:pathData="M34.4,69.2h12.0v2.6h-12.0z" />
+    <path android:fillColor="#FFFFD166" android:pathData="M39.3,69.2h2.2v10.2h-2.2z" />
+    <path android:fillColor="#FFFFD166" android:pathData="M37.4,69.2c-0.9,-1.8 0.9,-2.8 3.0,-0.4c2.1,-2.4 3.9,-1.4 3.0,0.4z" />
+
+    <!-- Right gift box: Ivory with crimson ribbon -->
+    <path android:fillColor="#FFF2E8D5" android:pathData="M62.4,71.4h10.4v8.0h-10.4z" />
+    <path android:fillColor="#FFFBF5E8" android:pathData="M61.6,69.4h12.0v2.6h-12.0z" />
+    <path android:fillColor="#FFD62839" android:pathData="M66.5,69.4h2.2v10.0h-2.2z" />
+    <path android:fillColor="#FFD62839" android:pathData="M64.6,69.4c-0.9,-1.8 0.9,-2.8 3.0,-0.4c2.1,-2.4 3.9,-1.4 3.0,0.4z" />
+
+    <!-- Center gift box (slightly foreground): Emerald with silver ribbon -->
+    <path android:fillColor="#FF1B6E52" android:pathData="M48.2,71.8h11.6v9.0h-11.6z" />
+    <path android:fillColor="#FF258967" android:pathData="M47.2,69.4h13.6v2.8h-13.6z" />
+    <path android:fillColor="#FFE5ECF5" android:pathData="M52.8,69.4h2.4v11.4h-2.4z" />
+    <path android:fillColor="#FFE5ECF5" android:pathData="M50.6,69.4c-1.0,-2.0 1.0,-3.1 3.4,-0.5c2.4,-2.6 4.4,-1.5 3.4,0.5z" />
+</vector>

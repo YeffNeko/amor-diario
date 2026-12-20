@@ -57,16 +57,20 @@ object NetworkStatusMonitor {
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .build()
 
+        var registered = false
         try {
             cm.registerNetworkCallback(request, callback)
+            registered = true
         } catch (_: Throwable) {
             trySend(true)
         }
 
         awaitClose {
-            try {
-                cm.unregisterNetworkCallback(callback)
-            } catch (_: Throwable) {
+            if (registered) {
+                try {
+                    cm.unregisterNetworkCallback(callback)
+                } catch (_: Throwable) {
+                }
             }
         }
     }.distinctUntilChanged()

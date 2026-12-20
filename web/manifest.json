@@ -1,0 +1,33 @@
+{
+  "name": "Amor Diario — Navidad 8.0",
+  "short_name": "Amor Diario",
+  "description": "Versión web progresiva (PWA) de Amor Diario Edición Navideña 8.0 para parejas: Árbol compartido, regalos con bloqueo por fecha, preguntas de diciembre, cápsulas y marcador semanal.",
+  "lang": "es",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0A1833",
+  "background_color": "#071124",
+  "categories": ["lifestyle", "social"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

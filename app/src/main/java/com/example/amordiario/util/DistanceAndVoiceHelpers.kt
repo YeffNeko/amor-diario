@@ -156,21 +156,28 @@ class VoiceNoteRecorder(private val context: Context) {
 
 class VoiceNotePlayer(private val context: Context) {
     private var player: MediaPlayer? = null
+    private var activeTempFile: File? = null
     var currentlyPlayingId: String? = null
         private set
 
     fun playBase64(messageId: String, base64Audio: String, onCompleted: () -> Unit) {
         stop()
+        var tempFile: File? = null
+        var mediaPlayer: MediaPlayer? = null
         try {
             val bytes = Base64.decode(base64Audio, Base64.NO_WRAP)
-            val tempFile = File(context.cacheDir, "play_$messageId.m4a")
-            tempFile.writeBytes(bytes)
-            val mediaPlayer = MediaPlayer().apply {
+            tempFile = File(context.cacheDir, "play_$messageId.m4a").also { it.writeBytes(bytes) }
+            activeTempFile = tempFile
+            mediaPlayer = MediaPlayer().apply {
                 setDataSource(tempFile.absolutePath)
                 setOnCompletionListener {
-                    currentlyPlayingId = null
-                    tempFile.delete()
+                    stop()
                     onCompleted()
+                }
+                setOnErrorListener { _, _, _ ->
+                    stop()
+                    onCompleted()
+                    true
                 }
                 prepare()
                 start()
@@ -179,18 +186,27 @@ class VoiceNotePlayer(private val context: Context) {
             currentlyPlayingId = messageId
         } catch (e: Exception) {
             Log.e("VoiceNotePlayer", "Playback failed", e)
+            runCatching { mediaPlayer?.release() }
+            runCatching { tempFile?.delete() }
+            activeTempFile = null
+            player = null
             currentlyPlayingId = null
             onCompleted()
         }
     }
 
     fun stop() {
-        try {
-            player?.stop()
-            player?.release()
-        } catch (_: Exception) {
-        }
+        val current = player
         player = null
         currentlyPlayingId = null
+        if (current != null) {
+            runCatching { current.stop() }
+            runCatching { current.reset() }
+            runCatching { current.release() }
+        }
+        activeTempFile?.let { file ->
+            runCatching { file.delete() }
+        }
+        activeTempFile = null
     }
 }

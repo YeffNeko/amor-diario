@@ -1,5 +1,64 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <solid android:color="#0A1833" />
-</shape>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Deep winter night sky gradient -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="108"
+                android:endY="108"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item
+                    android:color="#FF071124"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF0D1D3D"
+                    android:offset="0.55" />
+                <item
+                    android:color="#FF1A2C56"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft ambient winter glow behind the tree -->
+    <path android:pathData="M54,54m-42,0a42,42 0,1 1,84 0a42,42 0,1 1,-84 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="48"
+                android:gradientRadius="42"
+                android:type="radial">
+                <item
+                    android:color="#33FFD580"
+                    android:offset="0.0" />
+                <item
+                    android:color="#1A6AA9FF"
+                    android:offset="0.5" />
+                <item
+                    android:color="#000D1D3D"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Delicate background stars & snow dots -->
+    <path android:fillColor="#B3FFF7DC" android:pathData="M24,26a1.1,1.1 0,1 1,2.2 0a1.1,1.1 0,1 1,-2.2 0" />
+    <path android:fillColor="#8CFFFFFF" android:pathData="M18,46a0.9,0.9 0,1 1,1.8 0a0.9,0.9 0,1 1,-1.8 0" />
+    <path android:fillColor="#99FFF0BA" android:pathData="M82,22a1.0,1.0 0,1 1,2.0 0a1.0,1.0 0,1 1,-2.0 0" />
+    <path android:fillColor="#80DCEBFF" android:pathData="M88,48a1.1,1.1 0,1 1,2.2 0a1.1,1.1 0,1 1,-2.2 0" />
+    <path android:fillColor="#73FFFFFF" android:pathData="M27,62a0.8,0.8 0,1 1,1.6 0a0.8,0.8 0,1 1,-1.6 0" />
+    <path android:fillColor="#80FFF4CE" android:pathData="M84,66a0.9,0.9 0,1 1,1.8 0a0.9,0.9 0,1 1,-1.8 0" />
+    <path android:fillColor="#66FFFFFF" android:pathData="M34,18a0.7,0.7 0,1 1,1.4 0a0.7,0.7 0,1 1,-1.4 0" />
+    <path android:fillColor="#70FFFFFF" android:pathData="M16,74a0.8,0.8 0,1 1,1.6 0a0.8,0.8 0,1 1,-1.6 0" />
+    <path android:fillColor="#66FFFFFF" android:pathData="M91,78a0.8,0.8 0,1 1,1.6 0a0.8,0.8 0,1 1,-1.6 0" />
+    <path android:fillColor="#A6FFE9A6" android:pathData="M26,38l0.6,1.8l1.8,0.6l-1.8,0.6l-0.6,1.8l-0.6,-1.8l-1.8,-0.6l1.8,-0.6z" />
+    <path android:fillColor="#99FFE9A6" android:pathData="M80,52l0.5,1.5l1.5,0.5l-1.5,0.5l-0.5,1.5l-0.5,-1.5l-1.5,-0.5l1.5,-0.5z" />
+</vector>
