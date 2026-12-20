@@ -1358,11 +1358,6 @@ fun HomeScreen(
     }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        SnowfallOverlay(
-            enabled = snowEnabled && !quietModeEnabled,
-            flakeCount = 24,
-            tintColor = if (themePreset.isDark) Color.White else Color(0xFFD5E6FA)
-        )
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -1804,6 +1799,11 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.height(12.dp))
             }
         }
+        SnowfallOverlay(
+            enabled = snowEnabled && !quietModeEnabled,
+            flakeCount = 24,
+            tintColor = if (themePreset.isDark) Color.White.copy(alpha = 0.72f) else Color(0xFF9BC2F0).copy(alpha = 0.78f)
+        )
     }
 
     if (openLetterModal) {

@@ -197,12 +197,6 @@ fun ChristmasTreeScreen(
     var openedGiftReveal by remember { mutableStateOf<ChristmasGiftItem?>(null) }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Gentle winter snowfall layered subtly over the screen
-        SnowfallOverlay(
-            enabled = snowEnabled && !quietModeEnabled,
-            flakeCount = 30
-        )
-
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -675,6 +669,12 @@ fun ChristmasTreeScreen(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+        // Gentle winter snowfall layered non-interactively over the tree stage and cards
+        SnowfallOverlay(
+            enabled = snowEnabled && !quietModeEnabled,
+            flakeCount = 32,
+            tintColor = Color.White.copy(alpha = 0.75f)
+        )
     }
 
     if (showCustomizeDialog) {

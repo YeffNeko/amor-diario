@@ -386,7 +386,7 @@ class LoveViewModel(
             if (!ready) flowOf<UserProfileDoc?>(null)
             else repository.observeUserProfile(currentUserId)
                 .catch { error ->
-                    unwrapFirestoreError("No pudimos cargar tu perfil", error, "perfil (users/$currentUserId)")
+                    unwrapFirestoreError(tr(R.string.vm_err_load_profile), error, "perfil (users/$currentUserId)")
                     emit(null)
                 }
         },
@@ -439,7 +439,7 @@ class LoveViewModel(
             if (coupleId.isBlank()) flowOf(null)
             else repository.observeCoupleRoom(coupleId, currentUserId)
                 .catch { error ->
-                    unwrapFirestoreError("No pudimos abrir tu sala", error, "sala (couples/$coupleId)", attemptAutoRepair = true)
+                    unwrapFirestoreError(tr(R.string.vm_err_open_room), error, "sala (couples/$coupleId)", attemptAutoRepair = true)
                     emit(null)
                 }
         }
@@ -457,7 +457,7 @@ class LoveViewModel(
             if (coupleId.isBlank()) flowOf(emptyList())
             else repository.observeCoupleMembers(coupleId, currentUserId)
                 .catch { error ->
-                    unwrapFirestoreError("No pudimos cargar los estados de pareja", error, "estados (couples/$coupleId/members)", attemptAutoRepair = true)
+                    unwrapFirestoreError(tr(R.string.vm_err_load_members), error, "estados (couples/$coupleId/members)", attemptAutoRepair = true)
                     emit(emptyList())
                 }
         }
@@ -468,7 +468,7 @@ class LoveViewModel(
             if (coupleId.isBlank()) flowOf(emptyList())
             else repository.observeChatMessages(coupleId, currentUserId)
                 .catch { error ->
-                    unwrapFirestoreError("No pudimos cargar los mensajes", error, "mensajes (couples/$coupleId/messages)", attemptAutoRepair = true)
+                    unwrapFirestoreError(tr(R.string.vm_err_load_messages), error, "mensajes (couples/$coupleId/messages)", attemptAutoRepair = true)
                     emit(emptyList())
                 }
         }
@@ -479,7 +479,7 @@ class LoveViewModel(
             if (coupleId.isBlank()) flowOf(emptyList())
             else repository.observeMemories(coupleId, currentUserId)
                 .catch { error ->
-                    unwrapFirestoreError("No pudimos cargar tus recuerdos", error, "recuerdos (couples/$coupleId/memories)", attemptAutoRepair = true)
+                    unwrapFirestoreError(tr(R.string.vm_err_load_memories), error, "recuerdos (couples/$coupleId/memories)", attemptAutoRepair = true)
                     emit(emptyList())
                 }
         }
@@ -490,7 +490,7 @@ class LoveViewModel(
             if (coupleId.isBlank()) flowOf(emptyList())
             else repository.observeRecipes(coupleId, currentUserId)
                 .catch { error ->
-                    unwrapFirestoreError("No pudimos cargar las recetas", error, "recetas (couples/$coupleId/recipes)", attemptAutoRepair = true)
+                    unwrapFirestoreError(tr(R.string.vm_err_load_recipes), error, "recetas (couples/$coupleId/recipes)", attemptAutoRepair = true)
                     emit(emptyList())
                 }
         }
@@ -501,7 +501,7 @@ class LoveViewModel(
             if (coupleId.isBlank()) flowOf(emptyList())
             else repository.observeWishlist(coupleId, currentUserId)
                 .catch { error ->
-                    unwrapFirestoreError("No pudimos cargar la lista de deseos", error, "deseos (couples/$coupleId/wishlist)", attemptAutoRepair = true)
+                    unwrapFirestoreError(tr(R.string.vm_err_load_wishlist), error, "deseos (couples/$coupleId/wishlist)", attemptAutoRepair = true)
                     emit(emptyList())
                 }
         }
@@ -1057,7 +1057,7 @@ class LoveViewModel(
                 initializeSessionAndRoom(forceRefreshToken = true)
             } else {
                 _isInitializingAccount.value = false
-                _roomErrorMessage.value = "Falta iniciar sesión con Google para abrir tu sala de pareja."
+                _roomErrorMessage.value = tr(R.string.vm_err_need_google_room)
             }
         }
     }
@@ -1080,7 +1080,7 @@ class LoveViewModel(
                     _isAccountInitialized.value = false
                     val err = initResult.exceptionOrNull()
                     val friendly = if (err != null) {
-                        formatFirestoreErrorForUser(err, "No se pudo preparar tu sala de pareja en la nube.")
+                        fmtErr(err, R.string.vm_err_prepare_room)
                     } else {
                         "No se pudo inicializar tu cuenta en la nube."
                     }
@@ -1180,7 +1180,8 @@ class LoveViewModel(
             }
             return
         }
-        val friendly = formatFirestoreErrorForUser(root, "$prefix. Intenta de nuevo.", sourceLabel)
+        val ctx = localizedCtx()
+        val friendly = formatFirestoreErrorForUser(root, ctx.getString(R.string.vm_err_retry_suffix_fmt, prefix), sourceLabel, ctx)
         _roomErrorMessage.value = friendly
         _statusBanner.value = friendly
     }
@@ -1189,18 +1190,31 @@ class LoveViewModel(
         _statusBanner.value = null
     }
 
-    private fun tr(@StringRes resId: Int, vararg args: Any): String {
+    private fun localizedCtx(): Context {
         val locale = Locale.forLanguageTag(appLanguage.value.code)
         val config = Configuration(appContext.resources.configuration).apply {
             setLocale(locale)
             setLocales(android.os.LocaleList(locale))
         }
-        val localized = appContext.createConfigurationContext(config)
+        return appContext.createConfigurationContext(config)
+    }
+
+    private fun tr(@StringRes resId: Int, vararg args: Any): String {
+        val localized = localizedCtx()
         return if (args.isEmpty()) {
             localized.getString(resId)
         } else {
             localized.getString(resId, *args)
         }
+    }
+
+    private fun fmtErr(
+        error: Throwable,
+        @StringRes fallbackRes: Int,
+        sourceLabel: String? = null
+    ): String {
+        val ctx = localizedCtx()
+        return formatFirestoreErrorForUser(error, ctx.getString(fallbackRes), sourceLabel, ctx)
     }
 
     fun triggerHearts() {
@@ -1381,7 +1395,7 @@ class LoveViewModel(
             val result = repository.checkUsernameAvailability(normalized)
             _usernameAvailability.value = result.getOrElse { err ->
                 UsernameAvailabilityState.Error(
-                    formatFirestoreErrorForUser(err, "Sin conexión para validar disponibilidad.")
+                    fmtErr(err, R.string.vm_err_check_username_offline)
                 )
             }
         }
@@ -1429,7 +1443,7 @@ class LoveViewModel(
                 val msg = when {
                     err is IllegalStateException || err is IllegalArgumentException ->
                         err.message ?: "No se pudo cambiar tu @usuario."
-                    err != null -> formatFirestoreErrorForUser(err, "No se pudo actualizar tu @usuario.")
+                    err != null -> fmtErr(err, R.string.vm_err_update_username)
                     else -> "No se pudo actualizar tu @usuario."
                 }
                 emitSound(AppSoundEffect.ERROR)
@@ -1491,7 +1505,7 @@ class LoveViewModel(
                 val err = result.exceptionOrNull()
                 emitSound(AppSoundEffect.ERROR)
                 _searchHandleError.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "No pudimos buscar ese @usuario.")
+                    fmtErr(err, R.string.vm_err_search_username)
                 } else {
                     "No pudimos buscar ese @usuario."
                 }
@@ -1525,7 +1539,7 @@ class LoveViewModel(
                 val err = res.exceptionOrNull()
                 emitSound(AppSoundEffect.ERROR)
                 _searchHandleError.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "No se pudo enviar la solicitud.")
+                    fmtErr(err, R.string.vm_err_send_request)
                 } else {
                     "No se pudo enviar la solicitud."
                 }
@@ -1555,7 +1569,7 @@ class LoveViewModel(
                 val err = res.exceptionOrNull()
                 emitSound(AppSoundEffect.ERROR)
                 _statusBanner.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "No se pudo procesar la solicitud.")
+                    fmtErr(err, R.string.vm_err_process_request)
                 } else {
                     "No se pudo procesar la solicitud."
                 }
@@ -1573,7 +1587,7 @@ class LoveViewModel(
                 val err = res.exceptionOrNull()
                 emitSound(AppSoundEffect.ERROR)
                 _statusBanner.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "No se pudo cancelar la solicitud.")
+                    fmtErr(err, R.string.vm_err_cancel_request)
                 } else {
                     "No se pudo cancelar la solicitud."
                 }
@@ -1595,7 +1609,7 @@ class LoveViewModel(
                 val err = res.exceptionOrNull()
                 emitSound(AppSoundEffect.ERROR)
                 _statusBanner.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, tr(R.string.vm_banner_rel_mode_failed))
+                    fmtErr(err, R.string.vm_banner_rel_mode_failed)
                 } else {
                     tr(R.string.vm_banner_rel_mode_failed)
                 }
@@ -1652,7 +1666,7 @@ class LoveViewModel(
             } else {
                 emitSound(AppSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
-                if (err != null) formatFirestoreErrorForUser(err, "Error al guardar perfil")
+                if (err != null) fmtErr(err, R.string.vm_err_save_profile)
                 else "Error al guardar perfil"
             }
         }
@@ -1760,7 +1774,7 @@ class LoveViewModel(
                 emitSound(AppSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "No se pudo actualizar la mascota")
+                    fmtErr(err, R.string.vm_err_update_pet)
                 } else {
                     "No se pudo actualizar la mascota"
                 }
@@ -1791,7 +1805,7 @@ class LoveViewModel(
                 emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "No se pudo equipar el accesorio")
+                    fmtErr(err, R.string.vm_err_equip_accessory)
                 } else {
                     "No se pudo equipar el accesorio"
                 }
@@ -1827,7 +1841,7 @@ class LoveViewModel(
             } else {
                 emitSound(AppSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
-                if (err != null) formatFirestoreErrorForUser(err, "Error al guardar gustos")
+                if (err != null) fmtErr(err, R.string.vm_err_save_tastes)
                 else "Error al guardar gustos"
             }
         }
@@ -1846,7 +1860,7 @@ class LoveViewModel(
             } else {
                 emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar la receta") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_save_recipe) else null
             }
         }
     }
@@ -1866,7 +1880,7 @@ class LoveViewModel(
             } else if (res.isFailure) {
                 emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo actualizar la receta") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_update_recipe) else null
             }
         }
     }
@@ -1881,7 +1895,7 @@ class LoveViewModel(
             } else if (res.isFailure) {
                 emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo eliminar la receta") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_delete_recipe) else null
             }
         }
     }
@@ -1899,7 +1913,7 @@ class LoveViewModel(
             } else {
                 emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar el deseo") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_save_wish) else null
             }
         }
     }
@@ -1919,7 +1933,7 @@ class LoveViewModel(
             } else if (res.isFailure) {
                 emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo actualizar el deseo") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_update_wish) else null
             }
         }
     }
@@ -1934,7 +1948,7 @@ class LoveViewModel(
             } else if (res.isFailure) {
                 emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo eliminar el deseo") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_delete_wish) else null
             }
         }
     }
@@ -1995,7 +2009,7 @@ class LoveViewModel(
             } else {
                 emitSound(AppSoundEffect.ERROR)
                 val err = wishRes.exceptionOrNull() ?: memRes.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar el plan") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_save_plan) else null
             }
         }
     }
@@ -2040,7 +2054,7 @@ class LoveViewModel(
                 emitSound(AppSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "No se pudo actualizar estado")
+                    fmtErr(err, R.string.vm_err_update_status)
                 } else {
                     "No se pudo actualizar estado"
                 }
@@ -2076,7 +2090,7 @@ class LoveViewModel(
             } else {
                 val err = result.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "Error al guardar GPS")
+                    fmtErr(err, R.string.vm_err_save_gps)
                 } else {
                     "Error al guardar GPS"
                 }
@@ -2264,7 +2278,7 @@ class LoveViewModel(
             } else {
                 val err = result.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "No se pudo enviar el mensaje")
+                    fmtErr(err, R.string.vm_err_send_message)
                 } else {
                     "No se pudo enviar el mensaje"
                 }
@@ -2297,7 +2311,7 @@ class LoveViewModel(
             } else {
                 emitSound(GameSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo reaccionar al mensaje") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_react_message) else null
             }
         }
     }
@@ -2324,7 +2338,7 @@ class LoveViewModel(
             } else {
                 emitSound(GameSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo actualizar tu foto") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_update_photo) else null
             }
         }
     }
@@ -2370,7 +2384,7 @@ class LoveViewModel(
             } else {
                 emitSound(GameSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar el recuerdo") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_save_memory) else null
             }
         }
     }
@@ -2385,7 +2399,7 @@ class LoveViewModel(
             } else {
                 emitSound(GameSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo eliminar el recuerdo") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_delete_memory) else null
             }
         }
     }
@@ -2419,7 +2433,7 @@ class LoveViewModel(
             } else {
                 emitSound(GameSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar la respuesta") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_save_answer) else null
             }
         }
     }
@@ -2451,7 +2465,7 @@ class LoveViewModel(
             } else {
                 emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo actualizar estado") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_update_status) else null
             }
         }
     }
@@ -2499,7 +2513,7 @@ class LoveViewModel(
             } else {
                 emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo enviar la reacción") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_send_reaction) else null
             }
         }
     }
@@ -2534,7 +2548,7 @@ class LoveViewModel(
             } else {
                 emitSound(GameSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar la cita") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_save_date_night) else null
             }
         }
     }
@@ -2566,7 +2580,7 @@ class LoveViewModel(
             } else {
                 emitSound(GameSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
-                _statusBanner.value = if (err != null) formatFirestoreErrorForUser(err, "No se pudo guardar el susurro") else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_save_whisper) else null
             }
         }
     }
@@ -3106,7 +3120,7 @@ class LoveViewModel(
                 val err = createdRes.exceptionOrNull()
                 teardownLocalCallResources(endedCallId = tempCallPlaceholder)
                 _statusBanner.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "No se pudo iniciar la llamada.")
+                    fmtErr(err, R.string.vm_err_start_call)
                 } else {
                     "No se pudo iniciar la llamada."
                 }
@@ -3486,7 +3500,7 @@ class LoveViewModel(
                 teardownLocalCallResources(endedCallId = callId)
                 repository.terminateCall(coupleId, callId, CallStatus.MISSED, reason)
                 repository.cleanupCallIceCandidates(coupleId, callId)
-                _statusBanner.value = if (wasOutgoing) "No hubo respuesta (35s)" else "Llamada perdida"
+                _statusBanner.value = tr(if (wasOutgoing) R.string.vm_err_call_no_answer else R.string.vm_err_call_missed)
             }
         }
     }
@@ -3586,7 +3600,7 @@ class LoveViewModel(
                 emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "No se pudo agregar a esa amistad.")
+                    fmtErr(err, R.string.vm_err_add_friend)
                 } else {
                     "No se pudo agregar a esa amistad."
                 }
@@ -3624,7 +3638,7 @@ class LoveViewModel(
                 emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "No se pudo enviar la nota.")
+                    fmtErr(err, R.string.vm_err_send_note)
                 } else {
                     "No se pudo enviar la nota."
                 }
@@ -3645,7 +3659,7 @@ class LoveViewModel(
                 emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "No se pudo quitar la amistad.")
+                    fmtErr(err, R.string.vm_err_remove_friend)
                 } else {
                     "No se pudo quitar la amistad."
                 }
@@ -3835,7 +3849,7 @@ class LoveViewModel(
                 emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "No se pudo guardar tu registro de sueño.")
+                    fmtErr(err, R.string.vm_err_save_sleep)
                 } else {
                     "No se pudo guardar tu registro de sueño."
                 }
@@ -3856,7 +3870,7 @@ class LoveViewModel(
                 emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
                 _statusBanner.value = if (err != null) {
-                    formatFirestoreErrorForUser(err, "No se pudo eliminar el registro.")
+                    fmtErr(err, R.string.vm_err_delete_record)
                 } else {
                     "No se pudo eliminar el registro."
                 }

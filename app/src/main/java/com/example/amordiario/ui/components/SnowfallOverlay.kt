@@ -79,7 +79,7 @@ fun SnowfallOverlay(
             val sway = sin((tick * 2f * PI.toFloat() * 2f) + f.phase) * f.swayAmp
             val xFrac = ((f.startX + sway) % 1f + 1f) % 1f
             drawCircle(
-                color = tintColor.copy(alpha = f.alpha),
+                color = tintColor.copy(alpha = f.alpha * tintColor.alpha),
                 radius = f.radiusDp * density,
                 center = Offset(xFrac * w, yFrac * h)
             )

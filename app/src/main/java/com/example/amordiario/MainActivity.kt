@@ -1137,6 +1137,11 @@ private fun AuthenticatedAmorApp(
         if (!msg.isNullOrBlank()) {
             val looksAlert = msg.contains("no ", ignoreCase = true) ||
                 msg.contains("error", ignoreCase = true) ||
+                msg.contains("couldn't", ignoreCase = true) ||
+                msg.contains("could not", ignoreCase = true) ||
+                msg.contains("failed", ignoreCase = true) ||
+                msg.contains("offline", ignoreCase = true) ||
+                msg.contains("unavailable", ignoreCase = true) ||
                 msg.contains("sin conexión", ignoreCase = true) ||
                 msg.contains("ocupad", ignoreCase = true) ||
                 msg.contains("inválid", ignoreCase = true)
