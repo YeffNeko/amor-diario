@@ -1,9 +1,7 @@
 import { LANGUAGES, getInitialLanguage, t, tDecQuestion } from "./i18n.js";
 import {
   DEFAULT_FIREBASE_CONFIG,
-  clearFirebaseOverride,
-  resolveFirebaseConfig,
-  saveFirebaseOverride
+  resolveFirebaseConfig
 } from "./firebase-config.js";
 import {
   COLOR_ACCENTS,
@@ -456,8 +454,7 @@ const state = {
   activeCoupleSubId: "",
   coupleSyncConfirmed: false,
   lastSyncAtMs: 0,
-  manualCoupleInput: "",
-  manualCoupleDirty: false,
+  clearingCoupleId: "",
   serverOffsetMs: 0,
   syncError: null, // { code, message, area }
   authResolved: false,
@@ -471,6 +468,7 @@ const state = {
     availability: null, // { kind: 'ok'|'err'|'info', text: string }
     searchStatus: null, // { kind: 'ok'|'err'|'info', text: string }
     searchResult: null, // { ownerUid, handle, handleKey, displayName }
+    unlinkedNotice: "",
     busy: false,
     incomingRequests: [],
     outgoingRequests: [],
@@ -890,8 +888,6 @@ function detachListeners() {
 // ---------------------------------------------------------------------------
 // Couple ID normalization (.trim().toLowerCase()) & safe room ID helper
 // ---------------------------------------------------------------------------
-const COUPLE_ID_VALID_RE = /^[a-z0-9_-]{4,128}$/;
-
 function normalizeCoupleId(raw) {
   return String(raw || "").trim().toLowerCase().slice(0, 128);
 }
@@ -904,29 +900,8 @@ function resolveCoupleDocId(raw) {
   return normalizeCoupleId(trimmed);
 }
 
-function buildBaseCoupleDoc(uid, relationshipMode = "distance", nowMs = Date.now(), fsMod = state.fb.fsMod) {
-  const safeMode = relationshipMode === "nearby" ? "nearby" : "distance";
-  return {
-    ownerUid: uid,
-    memberUids: [uid],
-    relationshipMode: safeMode,
-    petSpecies: "chick",
-    petName: "Pío",
-    petOutfit: "crown",
-    petHappiness: 92,
-    petEnergy: 92,
-    petHunger: 90,
-    petLastFedAtMillis: nowMs,
-    petLastCaredAtMillis: nowMs,
-    petStageBonusXp: 10,
-    petStatus: "active",
-    petCoins: 120,
-    petUnlockedOutfits: "crown,bow",
-    reunionMillis: nowMs + 86400000 * 14,
-    coupleTastes: "",
-    createdAt: fsMod.serverTimestamp(),
-    updatedAt: fsMod.serverTimestamp()
-  };
+function isValidCoupleDocId(raw) {
+  return /^[a-zA-Z0-9_-]{4,128}$/.test(String(raw || "").trim());
 }
 
 // ---------------------------------------------------------------------------
@@ -1628,6 +1603,10 @@ function subscribeToCoupleRoom(coupleId, user) {
     console.warn(`Firestore listener error (${area}):`, err);
     if (area === "couples") {
       state.coupleSyncConfirmed = false;
+      if (err?.code === "permission-denied" || err?.code === "not-found") {
+        clearInvalidCoupleLink(docId, err.code);
+        return;
+      }
     }
     state.syncError = describeFirebaseError(err, area);
     render();
@@ -1637,23 +1616,22 @@ function subscribeToCoupleRoom(coupleId, user) {
   state.unsubs.push(fsMod.onSnapshot(cRef, (snap) => {
     if (snap.exists()) {
       const data = snap.data() || {};
+      const members = Array.isArray(data.memberUids) ? data.memberUids.filter(Boolean) : [];
+      if (!members.includes(user.uid)) {
+        clearInvalidCoupleLink(docId, "not-member");
+        return;
+      }
       state.couple = { id: snap.id, ...data };
       state.coupleSyncConfirmed = true;
       state.lastSyncAtMs = tsToMillis(data.updatedAt) || Date.now();
+      state.pairing.unlinkedNotice = "";
       if (state.syncError?.area === "couples") {
         state.syncError = null;
       }
       persistCache();
       render();
     } else {
-      state.couple = null;
-      state.coupleSyncConfirmed = false;
-      state.syncError = {
-        code: "not-found",
-        area: "couples",
-        message: `El documento couples/${normalizeCoupleId(docId)} no existe todavía. Pulsa "Guardar y sincronizar" para crearlo con su estructura base.`
-      };
-      render();
+      clearInvalidCoupleLink(docId, "not-found");
     }
   }, onSnapError("couples")));
 
@@ -1785,22 +1763,26 @@ async function loadUserProfileAndSubscribe(user) {
         uRef,
         async (uSnap) => {
           try {
-            const cachedCoupleId = state.profile?.userId === user.uid
-              ? resolveCoupleDocId(state.profile?.coupleId || "")
-              : "";
             const defaultName = getResolvedDisplayName(user, null);
 
             if (uSnap.exists()) {
               const remoteData = uSnap.data() || {};
-              const resolvedId = resolveCoupleDocId(remoteData.coupleId || cachedCoupleId || "");
+              const rawCoupleId = String(remoteData.coupleId || "").trim();
+              const resolvedId = resolveCoupleDocId(rawCoupleId);
+              if (rawCoupleId && !isValidCoupleDocId(resolvedId)) {
+                state.profile = {
+                  ...remoteData,
+                  userId: user.uid,
+                  coupleId: rawCoupleId
+                };
+                await clearInvalidCoupleLink(rawCoupleId, "invalid-id");
+                return;
+              }
               state.profile = {
                 ...remoteData,
                 userId: user.uid,
                 coupleId: resolvedId
               };
-              if (!state.manualCoupleDirty) {
-                state.manualCoupleInput = normalizeCoupleId(resolvedId);
-              }
               if (state.syncError?.area === "profile") {
                 state.syncError = null;
               }
@@ -1822,11 +1804,8 @@ async function loadUserProfileAndSubscribe(user) {
                 userId: user.uid,
                 myLoveId,
                 boyfriendName: defaultName,
-                coupleId: cachedCoupleId || ""
+                coupleId: ""
               };
-              if (!state.manualCoupleDirty) {
-                state.manualCoupleInput = normalizeCoupleId(cachedCoupleId || "");
-              }
             }
 
             if (!state.pairing.usernameDirty) {
@@ -1890,165 +1869,69 @@ async function retrySync() {
   await loadUserProfileAndSubscribe(state.user);
 }
 
-async function saveManualCoupleId(rawId) {
-  const cleanId = normalizeCoupleId(rawId);
-  state.manualCoupleInput = cleanId;
-  state.manualCoupleDirty = false;
+async function clearInvalidCoupleLink(badCoupleId, reason = "not-found") {
+  if (!state.fb || !state.user) return;
+  if (state.pairing.busy || state.pairing.completingIds.size > 0) return;
 
-  if (!COUPLE_ID_VALID_RE.test(cleanId)) {
-    state.coupleSyncConfirmed = false;
-    state.syncError = {
-      code: "invalid-argument",
-      area: "couple_link",
-      message: "Escribe un Couple ID válido (mínimo 4 caracteres: letras a-z, números 0-9, - o _)."
-    };
-    showToast(`[${state.syncError.code}] ${state.syncError.message}`);
-    render();
-    return;
-  }
+  const key = String(badCoupleId || "").trim() || "__empty__";
+  if (state.clearingCoupleId === key) return;
+  state.clearingCoupleId = key;
 
-  if (!state.fb || !state.user) {
-    state.profile = { ...(state.profile || {}), coupleId: cleanId };
-    state.coupleSyncConfirmed = false;
-    state.syncError = {
-      code: "unauthenticated",
-      area: "couple_link",
-      message: "Inicia sesión con Google antes de guardar y sincronizar en Firestore."
-    };
-    persistCache();
-    showToast(`[${state.syncError.code}] ${state.syncError.message}`);
-    render();
-    return;
-  }
+  const { db, fsMod } = state.fb;
+  const uid = state.user.uid;
+  const displayBad = normalizeCoupleId(badCoupleId) || String(badCoupleId || "").trim();
+  const reasonLabel = reason === "not-member" || reason === "permission-denied"
+    ? "no eres miembro de esa sala"
+    : reason === "invalid-id"
+      ? "el identificador no es válido"
+      : "la pareja no existe";
+  const notice = `Se quitó el vínculo anterior (${displayBad}) porque ${reasonLabel}. Vincula tu pareja con @usuario y una solicitud aceptada.`;
 
   try {
-    const { db, fsMod } = state.fb;
-    const uid = state.user.uid;
-    const nowMs = Date.now();
-    const myName = getResolvedDisplayName().slice(0, 60) || "Tú";
-
-    // 1. Ensure couples/{cleanId} exists with base structure (never empty) or join if 1-member room
-    //    Validate/write the shared couple doc BEFORE updating users/{uid}.coupleId so a failed join
-    //    never leaves users/{uid}.coupleId pointing at a broken or unauthorized room.
-    const cRef = fsMod.doc(db, "couples", cleanId);
-    let cSnap;
-    try {
-      cSnap = await fsMod.getDoc(cRef);
-    } catch (readErr) {
-      // Exact Firestore error (e.g., permission-denied when partner created room without our uid)
-      console.warn("Read couples doc failed:", readErr);
-      state.coupleSyncConfirmed = false;
-      const baseErr = describeFirebaseError(readErr, "couple_link");
-      state.syncError = {
-        ...baseErr,
-        message: readErr?.code === "permission-denied"
-          ? `permission-denied al leer couples/${cleanId}. Ese documento ya existe y no contiene tu UID (${uid}). Vincula con @usuario para que ambos UID queden autorizados.`
-          : baseErr.message
-      };
-      showToast(`[${state.syncError.code}] ${state.syncError.message}`);
-      render();
-      return;
-    }
-
-    let finalMembers = [uid];
-    if (!cSnap.exists()) {
-      await fsMod.setDoc(
-        cRef,
-        buildBaseCoupleDoc(uid, state.pairing.relationshipMode, nowMs, fsMod),
-        { merge: true }
-      );
-      finalMembers = [uid];
-    } else {
-      const data = cSnap.data() || {};
-      const existingMembers = Array.isArray(data.memberUids) ? data.memberUids.filter(Boolean) : [];
-      if (existingMembers.includes(uid)) {
-        await fsMod.setDoc(
-          cRef,
-          { updatedAt: fsMod.serverTimestamp() },
-          { merge: true }
-        );
-        finalMembers = existingMembers;
-      } else if (existingMembers.length === 1) {
-        finalMembers = [...existingMembers, uid];
-        await fsMod.setDoc(
-          cRef,
-          {
-            memberUids: finalMembers,
-            updatedAt: fsMod.serverTimestamp()
-          },
-          { merge: true }
-        );
-      } else if (existingMembers.length === 0) {
-        // Legacy empty doc repair attempt (will report exact permission-denied if blocked by rules)
-        await fsMod.setDoc(
-          cRef,
-          buildBaseCoupleDoc(uid, state.pairing.relationshipMode, nowMs, fsMod),
-          { merge: true }
-        );
-        finalMembers = [uid];
-      } else {
-        throw Object.assign(
-          new Error(`La sala couples/${cleanId} ya tiene 2 miembros vinculados.`),
-          { code: "permission-denied" }
-        );
-      }
-    }
-
-    // 2. Write user's profile with real setDoc(..., { merge: true }) only after couple doc succeeds.
-    //    Obeys firestore.rules (userId, myLoveId, coupleId, createdAt, updatedAt).
-    const uRef = fsMod.doc(db, "users", uid);
-    const uSnap = await fsMod.getDoc(uRef);
-    const userWritePayload = uSnap.exists()
-      ? {
-          coupleId: cleanId,
-          updatedAt: fsMod.serverTimestamp()
-        }
-      : {
-          userId: uid,
-          myLoveId: generateInternalRoomId(uid),
-          coupleId: cleanId,
-          boyfriendName: myName,
-          createdAt: fsMod.serverTimestamp(),
-          updatedAt: fsMod.serverTimestamp()
-        };
-    await fsMod.setDoc(uRef, userWritePayload, { merge: true });
-
-    // 3. Ensure caller's member status document exists inside couples/{cleanId}/members/{uid}
-    const memberRef = fsMod.doc(db, "couples", cleanId, "members", uid);
-    const memberSnap = await fsMod.getDoc(memberRef);
-    if (!memberSnap.exists()) {
-      await fsMod.setDoc(
-        memberRef,
-        {
-          userId: uid,
-          memberUids: finalMembers,
-          displayName: myName,
-          moodEmoji: "💞",
-          moodLabel: "¡Vinculados!",
-          locationShared: false,
-          createdAt: fsMod.serverTimestamp(),
-          updatedAt: fsMod.serverTimestamp()
-        },
-        { merge: true }
-      );
-    }
-
-    // Confirmed without errors -> NOW clear syncError and attach real-time listeners
-    state.profile = { ...(state.profile || {}), userId: uid, coupleId: cleanId };
-    state.syncError = null;
-    state.coupleSyncConfirmed = true;
-    state.lastSyncAtMs = Date.now();
-    persistCache();
-    showToast(`Sincronizado: ${cleanId}`);
     detachCoupleListeners();
-    subscribeToCoupleRoom(cleanId, state.user);
-    render();
-  } catch (err) {
-    console.warn("Save coupleId failed:", err);
+    state.couple = null;
+    state.members = [];
+    state.memories = [];
+    state.blindQuestions = [];
+    state.messages = [];
+    state.treeDraft = null;
     state.coupleSyncConfirmed = false;
-    state.syncError = describeFirebaseError(err, "couple_link");
+    state.activeCoupleSubId = "";
+
+    const uRef = fsMod.doc(db, "users", uid);
+    const deleteFieldFn = typeof fsMod.deleteField === "function" ? fsMod.deleteField : () => null;
+    await fsMod.setDoc(
+      uRef,
+      {
+        coupleId: deleteFieldFn(),
+        partnerUid: deleteFieldFn(),
+        partnerHandle: deleteFieldFn(),
+        partnerLoveId: deleteFieldFn(),
+        updatedAt: fsMod.serverTimestamp()
+      },
+      { merge: true }
+    );
+
+    const nextProfile = { ...(state.profile || {}), userId: uid };
+    delete nextProfile.partnerUid;
+    delete nextProfile.partnerHandle;
+    delete nextProfile.partnerLoveId;
+    nextProfile.coupleId = "";
+    state.profile = nextProfile;
+    state.pairing.unlinkedNotice = notice;
+    state.syncError = null;
+    persistCache();
+    showToast(notice);
+    openPairingSection();
+  } catch (err) {
+    console.warn("clearInvalidCoupleLink error:", err);
+    state.syncError = describeFirebaseError(err, "profile");
     showToast(`[${state.syncError.code}] ${state.syncError.message}`);
     render();
+  } finally {
+    if (state.clearingCoupleId === key) {
+      state.clearingCoupleId = "";
+    }
   }
 }
 
@@ -3741,6 +3624,11 @@ function renderPairingCard() {
       el("p", { class: "card-subtitle", text: t(state.lang, "pairSub") })
     ]),
 
+    // Notice when a stale/non-member coupleId was removed automatically
+    (!coupleId && state.pairing.unlinkedNotice)
+      ? el("div", { class: "pairing-status info", text: state.pairing.unlinkedNotice })
+      : null,
+
     // Current linked state
     coupleId ? el("div", { class: "pairing-linked-badge" }, [
       el("div", { style: { minWidth: "0" } }, [
@@ -3928,19 +3816,6 @@ function renderPairingCard() {
 // View 5: Settings (Ajustes)
 // ---------------------------------------------------------------------------
 function renderSettingsView() {
-  const apiKeyInput = el("input", {
-    type: "text",
-    class: "input",
-    value: state.firebaseConfig?.apiKey || "",
-    placeholder: "AIzaSy..."
-  });
-  const appIdInput = el("input", {
-    type: "text",
-    class: "input",
-    value: state.firebaseConfig?.appId || "",
-    placeholder: "1:276942397016:web:..."
-  });
-
   const snowToggle = el("input", {
     type: "checkbox",
     checked: state.prefs.snowEnabled,
@@ -4226,68 +4101,11 @@ function renderSettingsView() {
         ]);
       })(),
 
-      // Manual Couple ID linking input (normalized with .trim().toLowerCase())
-      (() => {
-        const coupleInput = el("input", {
-          id: "diag-couple-input",
-          type: "text",
-          class: "input",
-          autocapitalize: "none",
-          autocorrect: "off",
-          spellcheck: "false",
-          value: state.manualCoupleDirty ? state.manualCoupleInput : normalizeCoupleId(state.manualCoupleInput || state.profile?.coupleId || ""),
-          placeholder: "Ej. jefferson67",
-          oninput: (e) => {
-            const norm = normalizeCoupleId(e.target.value);
-            state.manualCoupleInput = norm;
-            state.manualCoupleDirty = true;
-            if (e.target.value !== norm) e.target.value = norm;
-          }
-        });
-        return el("div", { class: "field" }, [
-          el("label", { text: t(state.lang, "diagLinkTitle") }),
-          el("div", { style: { fontSize: "0.78rem", color: "var(--text-muted)" }, text: "Se normaliza automáticamente en minúsculas (ej. Jefferson67 → jefferson67) y crea la sala base si no existe." }),
-          el("div", { class: "row-gap" }, [
-            el("div", { style: { flex: "1 1 200px", minWidth: "0" } }, [coupleInput]),
-            el("button", { type: "button", class: "btn btn-gold btn-sm", text: t(state.lang, "diagLinkSaveBtn"), onclick: () => saveManualCoupleId(coupleInput.value) }),
-            el("button", { type: "button", class: "btn btn-ghost btn-sm", text: t(state.lang, "diagRetryBtn"), onclick: retrySync })
-          ])
-        ]);
-      })(),
-
-      el("div", { class: "divider" }),
-
-      el("div", { class: "grid-2" }, [
-        el("div", { class: "field" }, [el("label", { text: t(state.lang, "settingsApiKey") }), apiKeyInput]),
-        el("div", { class: "field" }, [el("label", { text: t(state.lang, "settingsAppId") }), appIdInput])
-      ]),
       el("div", { class: "row-gap" }, [
+        el("button", { type: "button", class: "btn btn-ghost btn-sm", text: t(state.lang, "diagRetryBtn"), onclick: retrySync }),
         el("button", {
           type: "button",
-          class: "btn btn-primary",
-          text: t(state.lang, "settingsSaveCfg"),
-          onclick: () => {
-            try {
-              saveFirebaseOverride({ apiKey: apiKeyInput.value, appId: appIdInput.value });
-              showToast(t(state.lang, "toastCfgSaved"));
-              setTimeout(() => location.reload(), 650);
-            } catch {
-              showToast(t(state.lang, "toastErrInvalidCfg"));
-            }
-          }
-        }),
-        el("button", {
-          type: "button",
-          class: "btn btn-ghost",
-          text: t(state.lang, "settingsClearCfg"),
-          onclick: () => {
-            clearFirebaseOverride();
-            location.reload();
-          }
-        }),
-        el("button", {
-          type: "button",
-          class: "btn btn-ghost",
+          class: "btn btn-ghost btn-sm",
           text: t(state.lang, "settingsClearCache"),
           onclick: () => {
             try { localStorage.removeItem(CACHE_KEY); } catch { /* ignore */ }
@@ -4545,7 +4363,7 @@ function syncSnowState() {
 
 function render() {
   const activeEl = document.activeElement;
-  const preserveIds = new Set(["pair-username-input", "pair-displayname-input", "pair-search-input", "diag-couple-input", "home-mood-note-input"]);
+  const preserveIds = new Set(["pair-username-input", "pair-displayname-input", "pair-search-input", "home-mood-note-input"]);
   const focusId = activeEl && preserveIds.has(activeEl.id) ? activeEl.id : null;
   const selStart = focusId && typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : null;
   const selEnd = focusId && typeof activeEl.selectionEnd === "number" ? activeEl.selectionEnd : null;
