@@ -253,6 +253,7 @@ class LoveViewModel(
     private var knownMessageIds: Set<String> = emptySet()
     private var seededMemoriesCoupleId: String? = null
     private var knownMemoryIds: Set<String> = emptySet()
+    private var lastAppliedThemeSyncMs: Long = 0L
     private var seededBlindCoupleId: String? = null
     private var knownBlindIds: Set<String> = emptySet()
     private var seededMembersCoupleId: String? = null
@@ -809,6 +810,41 @@ class LoveViewModel(
                     runCatching { preferences.cacheCapsules(remoteCapsules) }
                 }
 
+                val safeUid = currentUserId.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(80).ifBlank { "user" }
+                val themeDocId = "theme_cfg_$safeUid"
+                val remoteThemeMem = list.firstOrNull {
+                    it.id == themeDocId || (it.category == "user_theme_config" && it.authorUid == currentUserId)
+                }
+                if (remoteThemeMem != null && remoteThemeMem.body.isNotBlank()) {
+                    runCatching {
+                        val json = org.json.JSONObject(remoteThemeMem.body)
+                        val remoteMs = json.optLong("updatedAtMs", remoteThemeMem.eventTimestamp ?: 0L)
+                        if (remoteMs > lastAppliedThemeSyncMs) {
+                            lastAppliedThemeSyncMs = remoteMs
+                            val presetKey = json.optString("themePreset", "")
+                            if (presetKey.isNotBlank()) {
+                                AmorThemePreset.fromKey(presetKey)?.let { remotePreset ->
+                                    if (remotePreset != themePreset.value) preferences.setThemePreset(remotePreset)
+                                }
+                            }
+                            val accentKey = json.optString("colorAccentPreset", "")
+                            if (accentKey.isNotBlank()) {
+                                val remoteAccent = ColorAccentPreset.fromKey(accentKey)
+                                if (remoteAccent != colorAccent.value) preferences.setColorAccentPreset(remoteAccent)
+                            }
+                            if (json.has("quietModeEnabled")) {
+                                val remoteQuiet = json.optBoolean("quietModeEnabled", false)
+                                if (remoteQuiet != quietModeEnabled.value) preferences.setQuietModeEnabled(remoteQuiet)
+                            }
+                            val fontKey = json.optString("fontPreset", "")
+                            if (fontKey.isNotBlank()) {
+                                val remoteFont = AppFontPreset.fromKey(fontKey)
+                                if (remoteFont != fontPreset.value) preferences.setFontPreset(remoteFont)
+                            }
+                        }
+                    }
+                }
+
                 val ids = list.mapNotNull { it.id.takeIf { id -> id.isNotBlank() } }.toSet()
                 if (seededMemoriesCoupleId != activeCoupleId) {
                     seededMemoriesCoupleId = activeCoupleId
@@ -820,7 +856,8 @@ class LoveViewModel(
                         it.id !in knownMemoryIds &&
                         it.authorUid != currentUserId &&
                         it.coupleId == activeCoupleId &&
-                        !ChristmasLogic.isTreeConfigMemory(it)
+                        !ChristmasLogic.isTreeConfigMemory(it) &&
+                        it.category != "user_theme_config"
                 }
                 knownMemoryIds = knownMemoryIds + ids
                 val newest = newItems.firstOrNull() ?: return@collect
@@ -1221,10 +1258,36 @@ class LoveViewModel(
         _heartTrigger.value = _heartTrigger.value + 1
     }
 
+    private fun syncUserThemeConfigToCloud(
+        themePresetKey: String = themePreset.value.key,
+        colorAccentKey: String = colorAccent.value.key,
+        quietEnabled: Boolean = quietModeEnabled.value,
+        fontPresetKey: String = fontPreset.value.key
+    ) {
+        val coupleId = userProfile.value?.coupleId?.trim().orEmpty()
+        if (coupleId.isBlank() || currentUserId.isBlank()) return
+        val nowMs = System.currentTimeMillis()
+        lastAppliedThemeSyncMs = nowMs
+        val members = (coupleRoom.value?.memberUids ?: emptyList())
+            .ifEmpty { listOf(currentUserId) }
+        viewModelScope.launch {
+            repository.saveUserThemeConfig(
+                coupleId = coupleId,
+                memberUids = members,
+                themePresetKey = themePresetKey,
+                colorAccentKey = colorAccentKey,
+                quietModeEnabled = quietEnabled,
+                fontPresetKey = fontPresetKey,
+                updatedAtMillis = nowMs
+            )
+        }
+    }
+
     fun setThemePreset(preset: AmorThemePreset) {
         emitSound(AppSoundEffect.CHIP_SELECT)
         viewModelScope.launch {
             preferences.setThemePreset(preset)
+            syncUserThemeConfigToCloud(themePresetKey = preset.key)
         }
     }
 
@@ -1232,9 +1295,13 @@ class LoveViewModel(
         emitSound(AppSoundEffect.CHIP_SELECT)
         viewModelScope.launch {
             preferences.setColorAccentPreset(accent)
-            if (accent == ColorAccentPreset.NIGHT_TRANQUIL && !quietModeEnabled.value) {
+            val nextQuiet = if (accent == ColorAccentPreset.NIGHT_TRANQUIL && !quietModeEnabled.value) {
                 preferences.setQuietModeEnabled(true)
+                true
+            } else {
+                quietModeEnabled.value
             }
+            syncUserThemeConfigToCloud(colorAccentKey = accent.key, quietEnabled = nextQuiet)
             _statusBanner.value = tr(R.string.vm_banner_accent_fmt, accent.emoji, accent.displayName)
         }
     }
@@ -1243,6 +1310,7 @@ class LoveViewModel(
         emitSound(AppSoundEffect.SWITCH_TOGGLE)
         viewModelScope.launch {
             preferences.setQuietModeEnabled(enabled)
+            syncUserThemeConfigToCloud(quietEnabled = enabled)
             _statusBanner.value = if (enabled) {
                 "Modo Tranquilo activado 🌙 (colores suaves)"
             } else {
@@ -1299,6 +1367,7 @@ class LoveViewModel(
         emitSound(AppSoundEffect.CHIP_SELECT)
         viewModelScope.launch {
             preferences.setFontPreset(preset)
+            syncUserThemeConfigToCloud(fontPresetKey = preset.key)
             _statusBanner.value = tr(R.string.vm_banner_font_fmt, preset.emoji, preset.displayName)
         }
     }

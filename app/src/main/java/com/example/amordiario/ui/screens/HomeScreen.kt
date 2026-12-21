@@ -1105,6 +1105,90 @@ fun HomeScreen(
                     }
                 }
             }
+
+            // Daily quick mood note synced in real time (couples/{id}/members/{uid}.moodNote)
+            var moodNoteDraft by remember(selfStatus?.moodNote) {
+                mutableStateOf(selfStatus?.moodNote.orEmpty())
+            }
+            val currentMoodEmoji = selfStatus?.moodEmoji?.takeIf { it.isNotBlank() } ?: "🥰"
+            val currentMoodLabel = selfStatus?.moodLabel?.takeIf { it.isNotBlank() } ?: "Feliz"
+            val slotHour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+            val currentSlot = when {
+                slotHour < 12 -> "Mañana"
+                slotHour < 19 -> "Tarde"
+                else -> "Noche"
+            }
+
+            Surface(
+                shape = amorCardShape(),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = if (isGlass) 0.72f else 0.96f),
+                border = amorCardBorder(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "📝 Nota rápida diaria",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (!partnerStatus?.moodNote.isNullOrBlank()) {
+                        Surface(
+                            shape = pillShape,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "${partnerStatus?.moodEmoji ?: "💌"} ${partnerStatus?.displayName ?: "Tu pareja"}: \"${partnerStatus?.moodNote}\"",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = moodNoteDraft,
+                            onValueChange = { if (it.length <= 160) moodNoteDraft = it },
+                            singleLine = true,
+                            placeholder = {
+                                Text(
+                                    text = "¿Cómo te sientes hoy? (máx. 160)",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_mood_note_input")
+                        )
+                        Button(
+                            onClick = {
+                                soundManager?.play(AppSoundEffect.SUCCESS)
+                                onLogDailyMood(
+                                    currentMoodEmoji,
+                                    currentMoodLabel,
+                                    moodNoteDraft.trim().ifBlank { null },
+                                    currentSlot
+                                )
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("home_mood_note_save_btn")
+                        ) {
+                            Text("Guardar", maxLines = 1)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -2308,7 +2392,9 @@ private fun PartnerPulseRowContent(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = partnerStatus?.cityLabel ?: stringResource(R.string.home_tap_map_weather),
+                    text = partnerStatus?.moodNote?.takeIf { it.isNotBlank() }?.let { "“$it”" }
+                        ?: partnerStatus?.cityLabel
+                        ?: stringResource(R.string.home_tap_map_weather),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

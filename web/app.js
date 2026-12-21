@@ -5,14 +5,32 @@ import {
   resolveFirebaseConfig,
   saveFirebaseOverride
 } from "./firebase-config.js";
+import {
+  COLOR_ACCENTS,
+  FONT_PRESETS,
+  QUICK_THEME_CHIPS,
+  THEME_CATEGORIES,
+  THEME_PRESETS,
+  applyThemeToDocument,
+  getCategoryMeta,
+  getColorAccent,
+  getFontPreset,
+  getSortedThemes,
+  getThemePreset,
+  getToneTag,
+  loadThemePrefs,
+  saveThemePrefs
+} from "./themes.js";
 
 // ---------------------------------------------------------------------------
-// Constants matching Android com.example.amordiario (v8.0 Build 9)
+// Constants matching Android com.example.amordiario (v8.0.8 Build 10)
 // ---------------------------------------------------------------------------
+const FIRESTORE_DB_ID = "ai-studio-android-amordiar-1a8c6604-314f-4792-bf00-a9ec158ac92f";
 const CACHE_KEY = "amor_diario_web_cache_v8";
 const PREFS_KEY = "amor_diario_web_prefs_v8";
 const TREE_DOC_ID = "xmas_tree_cfg";
 const TREE_CATEGORY = "xmas_tree_config";
+const THEME_CATEGORY = "user_theme_config";
 const GIFT_PREFIX = "xmas_gift|";
 const TIMELOCK_PREFIX = "timelock|";
 const THINKING_CATEGORY = "thinking_now";
@@ -409,6 +427,11 @@ const state = {
   lang: getInitialLanguage(),
   tab: "home",
   prefs: initialPrefs,
+  themePrefs: loadThemePrefs(),
+  themeFilter: null,
+  lastAppliedThemeSyncMs: 0,
+  moodNoteDraft: "",
+  moodNoteDirty: false,
   online: navigator.onLine,
   firebaseSource: "unconfigured",
   firebaseConfig: { ...DEFAULT_FIREBASE_CONFIG },
@@ -428,9 +451,31 @@ const state = {
   installPromptEvent: null,
   toastTimer: null,
   unsubs: [],
+  userUnsubs: [],
+  reqUnsubs: [],
+  activeCoupleSubId: "",
+  coupleSyncConfirmed: false,
+  lastSyncAtMs: 0,
+  manualCoupleInput: "",
+  manualCoupleDirty: false,
   serverOffsetMs: 0,
   syncError: null, // { code, message, area }
-  authResolved: false
+  authResolved: false,
+  pairing: {
+    usernameInput: "",
+    usernameDirty: false,
+    displayNameInput: "",
+    displayNameDirty: false,
+    searchInput: "",
+    relationshipMode: "distance", // "distance" | "nearby"
+    availability: null, // { kind: 'ok'|'err'|'info', text: string }
+    searchStatus: null, // { kind: 'ok'|'err'|'info', text: string }
+    searchResult: null, // { ownerUid, handle, handleKey, displayName }
+    busy: false,
+    incomingRequests: [],
+    outgoingRequests: [],
+    completingIds: new Set()
+  }
 };
 
 function effectiveNow() {
@@ -784,7 +829,7 @@ async function initFirebaseIfConfigured() {
     ]);
     const app = initializeApp(config);
     const auth = authMod.getAuth(app);
-    const db = fsMod.getFirestore(app);
+    const db = fsMod.getFirestore(app, FIRESTORE_DB_ID);
     state.fb = { app, auth, db, authMod, fsMod };
 
     // Handle Google redirect sign-in result (important on iPhone Safari / PWA)
@@ -800,7 +845,15 @@ async function initFirebaseIfConfigured() {
       state.user = user || null;
       state.authResolved = true;
       state.syncError = null;
+      state.coupleSyncConfirmed = false;
+      state.lastSyncAtMs = 0;
+      state.activeCoupleSubId = "";
       if (!user) {
+        state.pairing.incomingRequests = [];
+        state.pairing.outgoingRequests = [];
+        state.pairing.searchResult = null;
+        state.pairing.availability = null;
+        state.pairing.searchStatus = null;
         render();
         return;
       }
@@ -814,137 +867,1011 @@ async function initFirebaseIfConfigured() {
   }
 }
 
-function detachListeners() {
+function detachCoupleListeners() {
   while (state.unsubs.length) {
     const fn = state.unsubs.pop();
     try { fn(); } catch { /* ignore */ }
   }
+  state.activeCoupleSubId = "";
+}
+
+function detachListeners() {
+  detachCoupleListeners();
+  while (state.userUnsubs.length) {
+    const fn = state.userUnsubs.pop();
+    try { fn(); } catch { /* ignore */ }
+  }
+  while (state.reqUnsubs.length) {
+    const fn = state.reqUnsubs.pop();
+    try { fn(); } catch { /* ignore */ }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Couple ID normalization (.trim().toLowerCase()) & safe room ID helper
+// ---------------------------------------------------------------------------
+const COUPLE_ID_VALID_RE = /^[a-z0-9_-]{4,128}$/;
+
+function normalizeCoupleId(raw) {
+  return String(raw || "").trim().toLowerCase().slice(0, 128);
+}
+
+// Preserve uppercase ONLY for legacy Android-generated PAREJA-*/AMOR-* rooms already stored in Firestore
+function resolveCoupleDocId(raw) {
+  const trimmed = String(raw || "").trim().slice(0, 128);
+  if (!trimmed) return "";
+  if (/^(PAREJA|AMOR)-[A-Z0-9]{6,}$/.test(trimmed)) return trimmed;
+  return normalizeCoupleId(trimmed);
+}
+
+function buildBaseCoupleDoc(uid, relationshipMode = "distance", nowMs = Date.now(), fsMod = state.fb.fsMod) {
+  const safeMode = relationshipMode === "nearby" ? "nearby" : "distance";
+  return {
+    ownerUid: uid,
+    memberUids: [uid],
+    relationshipMode: safeMode,
+    petSpecies: "chick",
+    petName: "Pío",
+    petOutfit: "crown",
+    petHappiness: 92,
+    petEnergy: 92,
+    petHunger: 90,
+    petLastFedAtMillis: nowMs,
+    petLastCaredAtMillis: nowMs,
+    petStageBonusXp: 10,
+    petStatus: "active",
+    petCoins: 120,
+    petUnlockedOutfits: "crown,bow",
+    reunionMillis: nowMs + 86400000 * 14,
+    coupleTastes: "",
+    createdAt: fsMod.serverTimestamp(),
+    updatedAt: fsMod.serverTimestamp()
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Task 1: Android-compatible @usuario & Friendship Request Helpers
+// ---------------------------------------------------------------------------
+const USERNAME_VALID_RE = /^[a-z0-9._]+$/;
+
+function normalizeUsername(raw) {
+  return String(raw || "")
+    .trim()
+    .replace(/^[@\s]+/, "")
+    .replace(/\s+/g, "")
+    .toLowerCase();
+}
+
+function sanitizeUsernameInput(raw) {
+  return String(raw || "")
+    .replace(/^[@\s]+/, "")
+    .replace(/\s+/g, "")
+    .toLowerCase()
+    .slice(0, 20);
+}
+
+function isValidUsername(norm) {
+  return norm.length >= 3 && norm.length <= 20 && norm !== "." && norm !== ".." && USERNAME_VALID_RE.test(norm);
+}
+
+function usernameValidationError(raw) {
+  const norm = normalizeUsername(raw);
+  if (!norm) return "Escribe un nombre de usuario (3 a 20 caracteres).";
+  if (norm === "." || norm === "..") return "No puedes usar '.' ni '..' como @usuario.";
+  if (!USERNAME_VALID_RE.test(norm)) return "Solo se permiten letras a-z, números 0-9, punto (.) y guion bajo (_).";
+  if (norm.length < 3) return "Debe tener al menos 3 caracteres.";
+  if (norm.length > 20) return "Máximo 20 caracteres permitidos.";
+  return null;
+}
+
+function normalizeHandleKey(raw) {
+  return String(raw || "")
+    .trim()
+    .replace(/^@/, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, "")
+    .slice(0, 32);
+}
+
+function formatHandleDisplay(raw) {
+  const trimmed = String(raw || "")
+    .trim()
+    .replace(/^@/, "")
+    .replace(/[^a-zA-Z0-9_]/g, "");
+  return trimmed ? `@${trimmed.slice(0, 32)}` : "@Amor26";
+}
+
+function generateInternalRoomId(uid) {
+  const clean = String(uid || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6).padEnd(6, "7");
+  return `AMOR-${clean}`;
+}
+
+function randomHex(len) {
+  const bytes = new Uint8Array(Math.ceil(len / 2));
+  if (window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("").slice(0, len);
+}
+
+function getResolvedDisplayName(user = state.user, profile = state.profile) {
+  const typed = (state.pairing.displayNameInput || "").trim();
+  if (typed) return typed.slice(0, 60);
+  const fromProfile = (profile?.boyfriendName || "").trim();
+  if (fromProfile && fromProfile !== "Tú") return fromProfile.slice(0, 60);
+  const fromAuth = (user?.displayName || "").trim();
+  if (fromAuth) return fromAuth.slice(0, 60);
+  const emailPrefix = (user?.email || "").split("@")[0]?.trim();
+  if (emailPrefix) return emailPrefix.slice(0, 60);
+  return "Tú";
+}
+
+function getMyActiveHandle(profile = state.profile) {
+  const norm = normalizeUsername(profile?.username || profile?.handle || "");
+  if (isValidUsername(norm)) return `@${norm}`;
+  const rawHandle = (profile?.handle || "").trim();
+  if (rawHandle.length >= 3) return formatHandleDisplay(rawHandle);
+  return "";
+}
+
+function subscribeFriendshipRequests(user) {
+  if (!state.fb || !user) return;
+  const { db, fsMod } = state.fb;
+  const uid = user.uid;
+
+  while (state.reqUnsubs.length) {
+    const fn = state.reqUnsubs.pop();
+    try { fn(); } catch { /* ignore */ }
+  }
+
+  const incomingQ = fsMod.query(
+    fsMod.collection(db, "friendshipRequests"),
+    fsMod.where("toUid", "==", uid)
+  );
+  state.reqUnsubs.push(fsMod.onSnapshot(incomingQ, (snap) => {
+    const list = snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          ...data,
+          createdAtMs: tsToMillis(data.createdAt) || 0,
+          updatedAtMs: tsToMillis(data.updatedAt) || 0
+        };
+      })
+      .filter((r) => r.status === "pending")
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+    state.pairing.incomingRequests = list;
+    render();
+  }, (err) => {
+    console.warn("Incoming friendshipRequests error:", err);
+  }));
+
+  const outgoingQ = fsMod.query(
+    fsMod.collection(db, "friendshipRequests"),
+    fsMod.where("fromUid", "==", uid)
+  );
+  state.reqUnsubs.push(fsMod.onSnapshot(outgoingQ, (snap) => {
+    const list = snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          ...data,
+          createdAtMs: tsToMillis(data.createdAt) || 0,
+          updatedAtMs: tsToMillis(data.updatedAt) || 0
+        };
+      })
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+    state.pairing.outgoingRequests = list;
+    render();
+
+    // Auto-complete accepted outgoing requests just like Android
+    for (const req of list) {
+      if (req.status === "accepted" && req.coupleId && !state.pairing.completingIds.has(req.id)) {
+        completeAcceptedFriendshipRequest(req);
+      }
+    }
+  }, (err) => {
+    console.warn("Outgoing friendshipRequests error:", err);
+  }));
+}
+
+async function checkUsernameAvailability(rawInput) {
+  const errMsg = usernameValidationError(rawInput);
+  if (errMsg) {
+    state.pairing.availability = { kind: "err", text: errMsg };
+    render();
+    return;
+  }
+  if (!state.fb || !state.user) {
+    state.pairing.availability = { kind: "err", text: t(state.lang, "pairNeedLogin") };
+    render();
+    return;
+  }
+  const normalized = normalizeUsername(rawInput);
+  state.pairing.availability = { kind: "info", text: t(state.lang, "pairAvailChecking") };
+  render();
+  try {
+    const { db, fsMod } = state.fb;
+    const snap = await fsMod.getDoc(fsMod.doc(db, "usernames", normalized));
+    if (!snap.exists()) {
+      state.pairing.availability = { kind: "ok", text: t(state.lang, "pairAvailOk").replace("{u}", normalized) };
+    } else if (snap.data()?.uid === state.user.uid) {
+      state.pairing.availability = { kind: "info", text: t(state.lang, "pairAvailSame").replace("{u}", normalized) };
+    } else {
+      state.pairing.availability = { kind: "err", text: t(state.lang, "pairAvailTaken").replace("{u}", normalized) };
+    }
+  } catch (err) {
+    console.warn("checkUsernameAvailability error:", err);
+    state.pairing.availability = { kind: "err", text: describeFirebaseError(err, "usernames").message };
+  }
+  render();
+}
+
+async function saveUsernameAtomically(rawInput, rawDisplayName) {
+  const errMsg = usernameValidationError(rawInput);
+  if (errMsg) {
+    state.pairing.availability = { kind: "err", text: errMsg };
+    showToast(errMsg);
+    render();
+    return;
+  }
+  if (!state.fb || !state.user) {
+    showToast(t(state.lang, "pairNeedLogin"));
+    return;
+  }
+  const { db, fsMod } = state.fb;
+  const uid = state.user.uid;
+  const newUsername = normalizeUsername(rawInput);
+  const newHandleDisplay = `@${newUsername}`;
+  const rawLegacy = normalizeHandleKey(newUsername);
+  const newLegacyKey = rawLegacy.length >= 3 ? rawLegacy : "";
+  const resolvedDisplayName = (String(rawDisplayName || "").trim() || getResolvedDisplayName()).slice(0, 60);
+
+  state.pairing.busy = true;
+  state.pairing.availability = { kind: "info", text: t(state.lang, "pairAvailChecking") };
+  render();
+
+  let oldLegacyKeyToRemove = "";
+  try {
+    const userRef = fsMod.doc(db, "users", uid);
+    const newUsernameRef = fsMod.doc(db, "usernames", newUsername);
+
+    await fsMod.runTransaction(db, async (tx) => {
+      // 1. All reads MUST happen before any writes
+      const userSnap = await tx.get(userRef);
+      if (!userSnap.exists()) {
+        throw new Error("Tu perfil aún no está listo. Intenta en unos segundos.");
+      }
+      const userData = userSnap.data() || {};
+      const oldCandidates = [
+        normalizeUsername(userData.username || ""),
+        normalizeUsername(userData.handle || ""),
+        normalizeUsername(userData.handleKey || "")
+      ].filter((c, i, arr) => isValidUsername(c) && c !== newUsername && arr.indexOf(c) === i);
+
+      const oldHandleKey = String(userData.handleKey || "");
+      if (oldHandleKey && oldHandleKey !== newLegacyKey) {
+        oldLegacyKeyToRemove = oldHandleKey;
+      }
+
+      const targetSnap = await tx.get(newUsernameRef);
+      const oldSnaps = [];
+      for (const oldName of oldCandidates) {
+        const oldRef = fsMod.doc(db, "usernames", oldName);
+        const oldSnap = await tx.get(oldRef);
+        oldSnaps.push({ oldRef, oldSnap });
+      }
+
+      // 2. Verify uniqueness
+      if (targetSnap.exists() && targetSnap.data()?.uid !== uid) {
+        throw new Error(t(state.lang, "pairAvailTaken").replace("{u}", newUsername));
+      }
+
+      // 3. Atomic writes matching LoveRepository.kt
+      tx.set(newUsernameRef, {
+        uid,
+        username: newUsername,
+        displayName: resolvedDisplayName,
+        updatedAt: fsMod.serverTimestamp()
+      });
+
+      const userUpdates = {
+        username: newUsername,
+        handle: newHandleDisplay,
+        handleKey: newLegacyKey,
+        updatedAt: fsMod.serverTimestamp()
+      };
+      if (resolvedDisplayName && resolvedDisplayName !== "Tú") {
+        userUpdates.boyfriendName = resolvedDisplayName;
+      }
+      tx.set(userRef, userUpdates, { merge: true });
+
+      for (const { oldRef, oldSnap } of oldSnaps) {
+        if (oldSnap.exists() && oldSnap.data()?.uid === uid) {
+          tx.delete(oldRef);
+        }
+      }
+    });
+
+    // Best-effort sync of legacy userHandles index (exact keys required by firestore.rules)
+    if (oldLegacyKeyToRemove) {
+      try {
+        const oldRef = fsMod.doc(db, "userHandles", oldLegacyKeyToRemove);
+        const oldSnap = await fsMod.getDoc(oldRef);
+        if (oldSnap.exists() && oldSnap.data()?.ownerUid === uid) {
+          await fsMod.deleteDoc(oldRef);
+        }
+      } catch { /* best effort */ }
+    }
+    if (newLegacyKey) {
+      try {
+        const legacyRef = fsMod.doc(db, "userHandles", newLegacyKey);
+        const legacySnap = await fsMod.getDoc(legacyRef);
+        if (!legacySnap.exists()) {
+          await fsMod.setDoc(legacyRef, {
+            ownerUid: uid,
+            handle: newHandleDisplay,
+            handleKey: newLegacyKey,
+            displayName: resolvedDisplayName,
+            createdAt: fsMod.serverTimestamp(),
+            updatedAt: fsMod.serverTimestamp()
+          });
+        } else if (legacySnap.data()?.ownerUid === uid) {
+          await fsMod.updateDoc(legacyRef, {
+            handle: newHandleDisplay,
+            displayName: resolvedDisplayName,
+            updatedAt: fsMod.serverTimestamp()
+          });
+        }
+      } catch { /* best effort */ }
+    }
+
+    state.profile = {
+      ...(state.profile || {}),
+      userId: uid,
+      username: newUsername,
+      handle: newHandleDisplay,
+      handleKey: newLegacyKey,
+      boyfriendName: resolvedDisplayName
+    };
+    state.pairing.usernameInput = newUsername;
+    state.pairing.usernameDirty = false;
+    state.pairing.displayNameInput = resolvedDisplayName;
+    state.pairing.displayNameDirty = false;
+    state.pairing.availability = { kind: "ok", text: t(state.lang, "pairUsernameSaved").replace("{u}", newUsername) };
+    state.syncError = null;
+    state.lastSyncAtMs = Date.now();
+    persistCache();
+    showToast(t(state.lang, "pairUsernameSaved").replace("{u}", newUsername));
+  } catch (err) {
+    console.warn("saveUsernameAtomically error:", err);
+    if (err?.code) {
+      const desc = describeFirebaseError(err, "usernames");
+      state.syncError = desc;
+      state.pairing.availability = { kind: "err", text: `${desc.code}: ${desc.message}` };
+      showToast(desc.message);
+    } else {
+      const msg = String(err?.message || t(state.lang, "toastErrGeneric"));
+      state.pairing.availability = { kind: "err", text: msg };
+      showToast(msg);
+    }
+  } finally {
+    state.pairing.busy = false;
+    render();
+  }
+}
+
+async function searchUserByHandle(rawInput) {
+  if (!state.fb || !state.user) {
+    state.pairing.searchStatus = { kind: "err", text: t(state.lang, "pairNeedLogin") };
+    render();
+    return;
+  }
+  const cleanUsername = normalizeUsername(rawInput);
+  const legacyKey = normalizeHandleKey(rawInput);
+  if (!isValidUsername(cleanUsername) && legacyKey.length < 3) {
+    state.pairing.searchResult = null;
+    state.pairing.searchStatus = {
+      kind: "err",
+      text: "Escribe un @usuario válido (3 a 20 caracteres: a-z, 0-9, . o _)."
+    };
+    render();
+    return;
+  }
+
+  state.pairing.busy = true;
+  state.pairing.searchResult = null;
+  state.pairing.searchStatus = { kind: "info", text: "Buscando..." };
+  render();
+
+  try {
+    const { db, fsMod } = state.fb;
+    let found = null;
+
+    if (isValidUsername(cleanUsername)) {
+      const unameSnap = await fsMod.getDoc(fsMod.doc(db, "usernames", cleanUsername));
+      if (unameSnap.exists()) {
+        const data = unameSnap.data() || {};
+        if (data.uid) {
+          const uname = data.username || cleanUsername;
+          found = {
+            ownerUid: data.uid,
+            handle: `@${uname}`,
+            handleKey: uname,
+            displayName: (data.displayName || `@${uname}`).slice(0, 60)
+          };
+        }
+      }
+    }
+
+    if (!found && legacyKey.length >= 3) {
+      const legacySnap = await fsMod.getDoc(fsMod.doc(db, "userHandles", legacyKey));
+      if (legacySnap.exists()) {
+        const data = legacySnap.data() || {};
+        if (data.ownerUid) {
+          found = {
+            ownerUid: data.ownerUid,
+            handle: data.handle || `@${legacyKey}`,
+            handleKey: data.handleKey || legacyKey,
+            displayName: (data.displayName || data.handle || `@${legacyKey}`).slice(0, 60)
+          };
+        }
+      }
+    }
+
+    if (!found) {
+      state.pairing.searchStatus = {
+        kind: "err",
+        text: t(state.lang, "pairSearchNotFound").replace("{u}", cleanUsername || legacyKey)
+      };
+    } else if (found.ownerUid === state.user.uid) {
+      state.pairing.searchStatus = { kind: "info", text: t(state.lang, "pairSearchSelf") };
+    } else {
+      state.pairing.searchResult = found;
+      state.pairing.searchStatus = null;
+    }
+  } catch (err) {
+    console.warn("searchUserByHandle error:", err);
+    state.pairing.searchStatus = { kind: "err", text: describeFirebaseError(err, "search").message };
+  } finally {
+    state.pairing.busy = false;
+    render();
+  }
+}
+
+async function sendFriendshipRequest(targetDoc) {
+  if (!state.fb || !state.user || !targetDoc?.ownerUid) return;
+  const uid = state.user.uid;
+  if (targetDoc.ownerUid === uid) {
+    showToast(t(state.lang, "pairSearchSelf"));
+    return;
+  }
+  const myHandle = getMyActiveHandle();
+  if (!myHandle) {
+    state.pairing.searchStatus = { kind: "err", text: t(state.lang, "pairNeedOwnHandle") };
+    showToast(t(state.lang, "pairNeedOwnHandle"));
+    render();
+    return;
+  }
+
+  state.pairing.busy = true;
+  render();
+  try {
+    const { db, fsMod } = state.fb;
+    // Prevent duplicate pending request to same recipient
+    const dup = state.pairing.outgoingRequests.find(
+      (r) => r.toUid === targetDoc.ownerUid && r.status === "pending"
+    );
+    if (dup) {
+      const msg = t(state.lang, "pairReqDup").replace("{h}", targetDoc.handle);
+      state.pairing.searchStatus = { kind: "info", text: msg };
+      showToast(msg);
+      return;
+    }
+
+    const reqId = randomHex(24);
+    const safeMode = state.pairing.relationshipMode === "nearby" ? "nearby" : "distance";
+    const senderName = getResolvedDisplayName().slice(0, 60) || "Tu Amor";
+    const cleanSenderHandle = normalizeUsername(myHandle);
+    const fromHandle = isValidUsername(cleanSenderHandle) ? `@${cleanSenderHandle}` : formatHandleDisplay(myHandle);
+
+    await fsMod.setDoc(fsMod.doc(db, "friendshipRequests", reqId), {
+      fromUid: uid,
+      fromHandle,
+      fromName: senderName,
+      toUid: targetDoc.ownerUid,
+      toHandle: targetDoc.handle,
+      toName: (targetDoc.displayName || targetDoc.handle || "Mi Amor").slice(0, 60),
+      relationshipMode: safeMode,
+      status: "pending",
+      createdAt: fsMod.serverTimestamp(),
+      updatedAt: fsMod.serverTimestamp()
+    });
+
+    const okMsg = t(state.lang, "pairReqSent").replace("{h}", targetDoc.handle);
+    state.pairing.searchResult = null;
+    state.pairing.searchInput = "";
+    state.pairing.searchStatus = { kind: "ok", text: okMsg };
+    showToast(okMsg);
+  } catch (err) {
+    console.warn("sendFriendshipRequest error:", err);
+    const msg = describeFirebaseError(err, "friendshipRequests").message;
+    state.pairing.searchStatus = { kind: "err", text: msg };
+    showToast(msg);
+  } finally {
+    state.pairing.busy = false;
+    render();
+  }
+}
+
+async function respondToFriendshipRequest(request, accept, selectedMode) {
+  if (!state.fb || !state.user || !request?.id) return;
+  const uid = state.user.uid;
+  if (request.toUid !== uid) return;
+
+  state.pairing.busy = true;
+  render();
+  try {
+    const { db, fsMod } = state.fb;
+    const reqRef = fsMod.doc(db, "friendshipRequests", request.id);
+
+    if (!accept) {
+      await fsMod.updateDoc(reqRef, {
+        status: "rejected",
+        updatedAt: fsMod.serverTimestamp()
+      });
+      showToast(t(state.lang, "pairReqRejected"));
+      return;
+    }
+
+    const safeMode = selectedMode === "nearby" ? "nearby" : "distance";
+    const newCoupleId = `PAREJA-${randomHex(10).toUpperCase()}`;
+    const members = [uid, request.fromUid];
+    const nowMs = Date.now();
+    const myName = getResolvedDisplayName().slice(0, 60) || "Tú";
+
+    // 1. Create shared CoupleRoom with BOTH UIDs (exact Android schema)
+    const coupleRef = fsMod.doc(db, "couples", newCoupleId);
+    await fsMod.setDoc(coupleRef, {
+      ownerUid: uid,
+      memberUids: members,
+      relationshipMode: safeMode,
+      petSpecies: "chick",
+      petName: "Pío",
+      petOutfit: "crown",
+      petHappiness: 92,
+      petEnergy: 92,
+      petHunger: 90,
+      petLastFedAtMillis: nowMs,
+      petLastCaredAtMillis: nowMs,
+      petStageBonusXp: 10,
+      petStatus: "active",
+      petCoins: 120,
+      petUnlockedOutfits: "crown,bow",
+      reunionMillis: nowMs + 86400000 * 14,
+      coupleTastes: "",
+      createdAt: fsMod.serverTimestamp(),
+      updatedAt: fsMod.serverTimestamp()
+    });
+
+    // 2. Create recipient's member doc inside the new shared room
+    const memberRef = fsMod.doc(db, "couples", newCoupleId, "members", uid);
+    await fsMod.setDoc(memberRef, {
+      userId: uid,
+      memberUids: members,
+      displayName: myName,
+      moodEmoji: "💞",
+      moodLabel: "¡Recién vinculados!",
+      locationShared: false,
+      createdAt: fsMod.serverTimestamp(),
+      updatedAt: fsMod.serverTimestamp()
+    });
+
+    // 3. Mark friendshipRequest as accepted (ONLY allowed affected keys per firestore.rules)
+    await fsMod.updateDoc(reqRef, {
+      status: "accepted",
+      coupleId: newCoupleId,
+      relationshipMode: safeMode,
+      toName: myName || request.toName,
+      updatedAt: fsMod.serverTimestamp()
+    });
+
+    // 4. Update recipient's private user profile to point to newCoupleId
+    await fsMod.setDoc(fsMod.doc(db, "users", uid), {
+      coupleId: newCoupleId,
+      partnerUid: request.fromUid,
+      partnerHandle: request.fromHandle,
+      partnerLoveId: request.fromHandle,
+      girlfriendName: String(request.fromName || "").slice(0, 60),
+      updatedAt: fsMod.serverTimestamp()
+    }, { merge: true });
+
+    state.profile = {
+      ...(state.profile || {}),
+      userId: uid,
+      coupleId: newCoupleId,
+      partnerUid: request.fromUid,
+      partnerHandle: request.fromHandle,
+      partnerLoveId: request.fromHandle,
+      girlfriendName: String(request.fromName || "").slice(0, 60)
+    };
+    persistCache();
+    showToast(t(state.lang, "pairReqAccepted"));
+    detachListeners();
+    await loadUserProfileAndSubscribe(state.user);
+  } catch (err) {
+    console.warn("respondToFriendshipRequest error:", err);
+    state.syncError = describeFirebaseError(err, "friendshipRequests");
+    showToast(state.syncError.message);
+  } finally {
+    state.pairing.busy = false;
+    render();
+  }
+}
+
+async function cancelOutgoingRequest(requestId) {
+  if (!state.fb || !state.user || !requestId) return;
+  try {
+    const { db, fsMod } = state.fb;
+    await fsMod.updateDoc(fsMod.doc(db, "friendshipRequests", requestId), {
+      status: "cancelled",
+      updatedAt: fsMod.serverTimestamp()
+    });
+    showToast(t(state.lang, "pairReqCancelled"));
+  } catch (err) {
+    console.warn("cancelOutgoingRequest error:", err);
+    state.syncError = describeFirebaseError(err, "friendshipRequests");
+    showToast(`[${state.syncError.code}] ${state.syncError.message}`);
+    render();
+  }
+}
+
+async function completeAcceptedFriendshipRequest(request) {
+  if (!state.fb || !state.user || !request?.id || !request?.coupleId) return;
+  const uid = state.user.uid;
+  if (request.fromUid !== uid) return;
+  if (state.pairing.completingIds.has(request.id)) return;
+  state.pairing.completingIds.add(request.id);
+
+  try {
+    const { db, fsMod } = state.fb;
+    const sharedCoupleId = request.coupleId;
+    const members = [request.toUid, uid];
+
+    // 1. Ensure sender's member doc exists in the shared room
+    const memberRef = fsMod.doc(db, "couples", sharedCoupleId, "members", uid);
+    const memberSnap = await fsMod.getDoc(memberRef);
+    if (!memberSnap.exists()) {
+      await fsMod.setDoc(memberRef, {
+        userId: uid,
+        memberUids: members,
+        displayName: String(request.fromName || getResolvedDisplayName()).trim().slice(0, 60) || "Tú",
+        moodEmoji: "💞",
+        moodLabel: "¡Recién vinculados!",
+        locationShared: false,
+        createdAt: fsMod.serverTimestamp(),
+        updatedAt: fsMod.serverTimestamp()
+      });
+    }
+
+    // 2. Point sender's private user profile to sharedCoupleId
+    await fsMod.setDoc(fsMod.doc(db, "users", uid), {
+      coupleId: sharedCoupleId,
+      partnerUid: request.toUid,
+      partnerHandle: request.toHandle,
+      partnerLoveId: request.toHandle,
+      girlfriendName: String(request.toName || "").slice(0, 60),
+      updatedAt: fsMod.serverTimestamp()
+    }, { merge: true });
+
+    // 3. Mark request as linked so it won't re-trigger
+    await fsMod.updateDoc(fsMod.doc(db, "friendshipRequests", request.id), {
+      status: "linked",
+      updatedAt: fsMod.serverTimestamp()
+    });
+
+    state.profile = {
+      ...(state.profile || {}),
+      userId: uid,
+      coupleId: sharedCoupleId,
+      partnerUid: request.toUid,
+      partnerHandle: request.toHandle,
+      partnerLoveId: request.toHandle,
+      girlfriendName: String(request.toName || "").slice(0, 60)
+    };
+    persistCache();
+    showToast(t(state.lang, "pairReqLinked"));
+    detachListeners();
+    await loadUserProfileAndSubscribe(state.user);
+  } catch (err) {
+    console.warn("completeAcceptedFriendshipRequest error:", err);
+    state.syncError = describeFirebaseError(err, "friendshipRequests");
+    showToast(`[${state.syncError.code}] ${state.syncError.message}`);
+    render();
+  } finally {
+    state.pairing.completingIds.delete(request.id);
+  }
+}
+
+function openPairingSection() {
+  setTab("settings");
+  requestAnimationFrame(() => {
+    const card = document.getElementById("pairing-card");
+    if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+}
+
+function subscribeToCoupleRoom(coupleId, user) {
+  if (!state.fb || !user) return;
+  const { db, fsMod } = state.fb;
+  const docId = resolveCoupleDocId(coupleId);
+  if (!docId) {
+    detachCoupleListeners();
+    state.couple = null;
+    state.coupleSyncConfirmed = false;
+    render();
+    return;
+  }
+
+  if (state.activeCoupleSubId === docId && state.unsubs.length > 0) {
+    return;
+  }
+
+  detachCoupleListeners();
+  state.activeCoupleSubId = docId;
+
+  const onSnapError = (area) => (err) => {
+    console.warn(`Firestore listener error (${area}):`, err);
+    if (area === "couples") {
+      state.coupleSyncConfirmed = false;
+    }
+    state.syncError = describeFirebaseError(err, area);
+    render();
+  };
+
+  const cRef = fsMod.doc(db, "couples", docId);
+  state.unsubs.push(fsMod.onSnapshot(cRef, (snap) => {
+    if (snap.exists()) {
+      const data = snap.data() || {};
+      state.couple = { id: snap.id, ...data };
+      state.coupleSyncConfirmed = true;
+      state.lastSyncAtMs = tsToMillis(data.updatedAt) || Date.now();
+      if (state.syncError?.area === "couples") {
+        state.syncError = null;
+      }
+      persistCache();
+      render();
+    } else {
+      state.couple = null;
+      state.coupleSyncConfirmed = false;
+      state.syncError = {
+        code: "not-found",
+        area: "couples",
+        message: `El documento couples/${normalizeCoupleId(docId)} no existe todavía. Pulsa "Guardar y sincronizar" para crearlo con su estructura base.`
+      };
+      render();
+    }
+  }, onSnapError("couples")));
+
+  const membersQ = fsMod.query(
+    fsMod.collection(db, "couples", docId, "members"),
+    fsMod.where("memberUids", "array-contains", user.uid)
+  );
+  state.unsubs.push(fsMod.onSnapshot(membersQ, (snap) => {
+    state.members = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        userId: data.userId || d.id,
+        displayName: data.displayName || "",
+        moodEmoji: data.moodEmoji || "🥰",
+        moodLabel: data.moodLabel || "",
+        moodNote: data.moodNote || "",
+        updatedAtMs: tsToMillis(data.updatedAt) || data.lastActiveAtMillis || 0
+      };
+    });
+    persistCache();
+    render();
+  }, onSnapError("members")));
+
+  const memQ = fsMod.query(
+    fsMod.collection(db, "couples", docId, "memories"),
+    fsMod.where("memberUids", "array-contains", user.uid)
+  );
+  state.unsubs.push(fsMod.onSnapshot(memQ, (snap) => {
+    const list = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        ...data,
+        createdAtMs: tsToMillis(data.createdAt) || data.eventTimestamp || 0,
+        updatedAtMs: tsToMillis(data.updatedAt) || tsToMillis(data.createdAt) || 0
+      };
+    });
+    const newestServer = Math.max(0, ...list.map((m) => Math.max(m.updatedAtMs || 0, m.createdAtMs || 0)));
+    const diff = newestServer - Date.now();
+    state.serverOffsetMs = diff > 5000 && diff <= 14 * 86400000 ? diff : 0;
+    state.memories = list;
+    state.treeDraft = null;
+
+    // Apply remote theme config synced from Android/Web if newer
+    const uidNow = user.uid;
+    const safeUid = uidNow.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || "user";
+    const themeDocId = `theme_cfg_${safeUid}`;
+    const remoteTheme = list.find((m) => m.id === themeDocId || (m.category === THEME_CATEGORY && m.authorUid === uidNow));
+    if (remoteTheme && remoteTheme.body) {
+      try {
+        const parsed = JSON.parse(remoteTheme.body);
+        const remoteMs = Number(parsed.updatedAtMs || remoteTheme.eventTimestamp || 0);
+        if (remoteMs > state.lastAppliedThemeSyncMs) {
+          state.lastAppliedThemeSyncMs = remoteMs;
+          const next = {
+            themePreset: getThemePreset(parsed.themePreset || state.themePrefs.themePreset).key,
+            colorAccentPreset: getColorAccent(parsed.colorAccentPreset || state.themePrefs.colorAccentPreset).key,
+            quietModeEnabled: typeof parsed.quietModeEnabled === "boolean" ? parsed.quietModeEnabled : state.themePrefs.quietModeEnabled,
+            fontPreset: getFontPreset(parsed.fontPreset || state.themePrefs.fontPreset).key
+          };
+          state.themePrefs = next;
+          saveThemePrefs(next);
+          applyThemeToDocument(next);
+        }
+      } catch {
+        // ignore malformed theme json
+      }
+    }
+
+    persistCache();
+    render();
+  }, onSnapError("memories")));
+
+  const bqQ = fsMod.query(
+    fsMod.collection(db, "couples", docId, "blindQuestions"),
+    fsMod.where("memberUids", "array-contains", user.uid)
+  );
+  state.unsubs.push(fsMod.onSnapshot(bqQ, (snap) => {
+    state.blindQuestions = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        ...data,
+        createdAtMs: tsToMillis(data.createdAt),
+        updatedAtMs: tsToMillis(data.updatedAt)
+      };
+    });
+    persistCache();
+    render();
+  }, onSnapError("blindQuestions")));
+
+  const msgQ = fsMod.query(
+    fsMod.collection(db, "couples", docId, "messages"),
+    fsMod.where("memberUids", "array-contains", user.uid)
+  );
+  state.unsubs.push(fsMod.onSnapshot(msgQ, (snap) => {
+    const list = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        ...data,
+        createdAtMs: tsToMillis(data.createdAt) || tsToMillis(data.updatedAt) || Date.now()
+      };
+    });
+    list.sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+    state.messages = list.slice(-200);
+    persistCache();
+    render();
+    if (state.tab === "chat") scrollChatToBottom();
+  }, onSnapError("messages")));
 }
 
 async function loadUserProfileAndSubscribe(user) {
   if (!state.fb) return;
   const { db, fsMod } = state.fb;
-  state.syncError = null;
 
   try {
     const uRef = fsMod.doc(db, "users", user.uid);
-    const uSnap = await fsMod.getDoc(uRef);
-    const cachedCoupleId = state.profile?.userId === user.uid ? (state.profile?.coupleId || "") : "";
-    if (uSnap.exists()) {
-      const remoteData = uSnap.data();
-      state.profile = { ...remoteData, userId: user.uid, coupleId: remoteData.coupleId || cachedCoupleId || "" };
-    } else {
-      state.profile = { userId: user.uid, coupleId: cachedCoupleId || "" };
-    }
-    persistCache();
 
-    const coupleId = (state.profile?.coupleId || "").trim();
-    if (!coupleId) {
-      render();
-      return;
+    // Detach previous user listener before attaching real-time onSnapshot
+    while (state.userUnsubs.length) {
+      const fn = state.userUnsubs.pop();
+      try { fn(); } catch { /* ignore */ }
     }
 
-    const onSnapError = (area) => (err) => {
-      console.warn(`Firestore listener error (${area}):`, err);
-      state.syncError = describeFirebaseError(err, area);
-      render();
-    };
+    // Real-time listener on users/{uid} so Web & Android reflect changes immediately
+    state.userUnsubs.push(
+      fsMod.onSnapshot(
+        uRef,
+        async (uSnap) => {
+          try {
+            const cachedCoupleId = state.profile?.userId === user.uid
+              ? resolveCoupleDocId(state.profile?.coupleId || "")
+              : "";
+            const defaultName = getResolvedDisplayName(user, null);
 
-    const cRef = fsMod.doc(db, "couples", coupleId);
-    state.unsubs.push(fsMod.onSnapshot(cRef, (snap) => {
-      if (snap.exists()) {
-        state.couple = { id: snap.id, ...snap.data() };
-        state.syncError = null;
-        persistCache();
-        render();
-      }
-    }, onSnapError("couples")));
+            if (uSnap.exists()) {
+              const remoteData = uSnap.data() || {};
+              const resolvedId = resolveCoupleDocId(remoteData.coupleId || cachedCoupleId || "");
+              state.profile = {
+                ...remoteData,
+                userId: user.uid,
+                coupleId: resolvedId
+              };
+              if (!state.manualCoupleDirty) {
+                state.manualCoupleInput = normalizeCoupleId(resolvedId);
+              }
+              if (state.syncError?.area === "profile") {
+                state.syncError = null;
+              }
+            } else {
+              // Create private profile with merge: true matching Android schema
+              const myLoveId = generateInternalRoomId(user.uid);
+              await fsMod.setDoc(
+                uRef,
+                {
+                  userId: user.uid,
+                  myLoveId,
+                  boyfriendName: defaultName,
+                  createdAt: fsMod.serverTimestamp(),
+                  updatedAt: fsMod.serverTimestamp()
+                },
+                { merge: true }
+              );
+              state.profile = {
+                userId: user.uid,
+                myLoveId,
+                boyfriendName: defaultName,
+                coupleId: cachedCoupleId || ""
+              };
+              if (!state.manualCoupleDirty) {
+                state.manualCoupleInput = normalizeCoupleId(cachedCoupleId || "");
+              }
+            }
 
-    const membersQ = fsMod.query(
-      fsMod.collection(db, "couples", coupleId, "members"),
-      fsMod.where("memberUids", "array-contains", user.uid)
+            if (!state.pairing.usernameDirty) {
+              state.pairing.usernameInput = normalizeUsername(state.profile?.username || state.profile?.handle || "");
+            }
+            if (!state.pairing.displayNameDirty) {
+              state.pairing.displayNameInput = getResolvedDisplayName(user, state.profile);
+            }
+            state.lastSyncAtMs = Date.now();
+            persistCache();
+
+            const coupleId = resolveCoupleDocId(state.profile?.coupleId || "");
+            if (!coupleId) {
+              detachCoupleListeners();
+              state.couple = null;
+              state.coupleSyncConfirmed = false;
+              render();
+              return;
+            }
+
+            subscribeToCoupleRoom(coupleId, user);
+            render();
+          } catch (innerErr) {
+            console.warn("User profile sync error:", innerErr);
+            state.coupleSyncConfirmed = false;
+            state.syncError = describeFirebaseError(innerErr, "profile");
+            render();
+          }
+        },
+        (err) => {
+          console.warn("Firestore listener error (users):", err);
+          state.coupleSyncConfirmed = false;
+          state.syncError = describeFirebaseError(err, "profile");
+          render();
+        }
+      )
     );
-    state.unsubs.push(fsMod.onSnapshot(membersQ, (snap) => {
-      state.members = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          userId: data.userId || d.id,
-          displayName: data.displayName || "",
-          moodEmoji: data.moodEmoji || "🥰",
-          moodLabel: data.moodLabel || "",
-          moodNote: data.moodNote || "",
-          updatedAtMs: tsToMillis(data.updatedAt) || data.lastActiveAtMillis || 0
-        };
-      });
-      persistCache();
-      render();
-    }, onSnapError("members")));
 
-    const memQ = fsMod.query(
-      fsMod.collection(db, "couples", coupleId, "memories"),
-      fsMod.where("memberUids", "array-contains", user.uid)
-    );
-    state.unsubs.push(fsMod.onSnapshot(memQ, (snap) => {
-      const list = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          ...data,
-          createdAtMs: tsToMillis(data.createdAt) || data.eventTimestamp || 0,
-          updatedAtMs: tsToMillis(data.updatedAt) || tsToMillis(data.createdAt) || 0
-        };
-      });
-      const newestServer = Math.max(0, ...list.map((m) => Math.max(m.updatedAtMs || 0, m.createdAtMs || 0)));
-      const diff = newestServer - Date.now();
-      state.serverOffsetMs = diff > 5000 && diff <= 14 * 86400000 ? diff : 0;
-      state.memories = list;
-      state.treeDraft = null;
-      state.syncError = null;
-      persistCache();
-      render();
-    }, onSnapError("memories")));
-
-    const bqQ = fsMod.query(
-      fsMod.collection(db, "couples", coupleId, "blindQuestions"),
-      fsMod.where("memberUids", "array-contains", user.uid)
-    );
-    state.unsubs.push(fsMod.onSnapshot(bqQ, (snap) => {
-      state.blindQuestions = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          ...data,
-          createdAtMs: tsToMillis(data.createdAt),
-          updatedAtMs: tsToMillis(data.updatedAt)
-        };
-      });
-      persistCache();
-      render();
-    }, onSnapError("blindQuestions")));
-
-    const msgQ = fsMod.query(
-      fsMod.collection(db, "couples", coupleId, "messages"),
-      fsMod.where("memberUids", "array-contains", user.uid)
-    );
-    state.unsubs.push(fsMod.onSnapshot(msgQ, (snap) => {
-      const list = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          ...data,
-          createdAtMs: tsToMillis(data.createdAt) || tsToMillis(data.updatedAt) || Date.now()
-        };
-      });
-      list.sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
-      state.messages = list.slice(-200);
-      persistCache();
-      render();
-      if (state.tab === "chat") scrollChatToBottom();
-    }, onSnapError("messages")));
+    // Always listen to friendshipRequests once signed in (even before coupleId exists)
+    subscribeFriendshipRequests(user);
   } catch (err) {
     console.warn("Firestore subscribe error:", err);
+    state.coupleSyncConfirmed = false;
     state.syncError = describeFirebaseError(err, "profile");
-    showToast(state.syncError.message);
+    showToast(`[${state.syncError.code}] ${state.syncError.message}`);
     render();
   }
 }
@@ -958,52 +1885,169 @@ async function retrySync() {
     await signInWithGoogle();
     return;
   }
+  state.syncError = null;
   detachListeners();
   await loadUserProfileAndSubscribe(state.user);
 }
 
 async function saveManualCoupleId(rawId) {
-  const cleanId = (rawId || "").trim().slice(0, 128);
-  if (cleanId.length < 4) {
-    showToast(t(state.lang, "diagLinkInvalid"));
-    return;
-  }
-  if (!state.fb || !state.user) {
-    state.profile = { ...(state.profile || {}), coupleId: cleanId };
-    persistCache();
-    showToast(t(state.lang, "diagBannerNeedLoginTitle"));
+  const cleanId = normalizeCoupleId(rawId);
+  state.manualCoupleInput = cleanId;
+  state.manualCoupleDirty = false;
+
+  if (!COUPLE_ID_VALID_RE.test(cleanId)) {
+    state.coupleSyncConfirmed = false;
+    state.syncError = {
+      code: "invalid-argument",
+      area: "couple_link",
+      message: "Escribe un Couple ID válido (mínimo 4 caracteres: letras a-z, números 0-9, - o _)."
+    };
+    showToast(`[${state.syncError.code}] ${state.syncError.message}`);
     render();
     return;
   }
+
+  if (!state.fb || !state.user) {
+    state.profile = { ...(state.profile || {}), coupleId: cleanId };
+    state.coupleSyncConfirmed = false;
+    state.syncError = {
+      code: "unauthenticated",
+      area: "couple_link",
+      message: "Inicia sesión con Google antes de guardar y sincronizar en Firestore."
+    };
+    persistCache();
+    showToast(`[${state.syncError.code}] ${state.syncError.message}`);
+    render();
+    return;
+  }
+
   try {
     const { db, fsMod } = state.fb;
     const uid = state.user.uid;
+    const nowMs = Date.now();
+    const myName = getResolvedDisplayName().slice(0, 60) || "Tú";
+
+    // 1. Ensure couples/{cleanId} exists with base structure (never empty) or join if 1-member room
+    //    Validate/write the shared couple doc BEFORE updating users/{uid}.coupleId so a failed join
+    //    never leaves users/{uid}.coupleId pointing at a broken or unauthorized room.
+    const cRef = fsMod.doc(db, "couples", cleanId);
+    let cSnap;
+    try {
+      cSnap = await fsMod.getDoc(cRef);
+    } catch (readErr) {
+      // Exact Firestore error (e.g., permission-denied when partner created room without our uid)
+      console.warn("Read couples doc failed:", readErr);
+      state.coupleSyncConfirmed = false;
+      const baseErr = describeFirebaseError(readErr, "couple_link");
+      state.syncError = {
+        ...baseErr,
+        message: readErr?.code === "permission-denied"
+          ? `permission-denied al leer couples/${cleanId}. Ese documento ya existe y no contiene tu UID (${uid}). Vincula con @usuario para que ambos UID queden autorizados.`
+          : baseErr.message
+      };
+      showToast(`[${state.syncError.code}] ${state.syncError.message}`);
+      render();
+      return;
+    }
+
+    let finalMembers = [uid];
+    if (!cSnap.exists()) {
+      await fsMod.setDoc(
+        cRef,
+        buildBaseCoupleDoc(uid, state.pairing.relationshipMode, nowMs, fsMod),
+        { merge: true }
+      );
+      finalMembers = [uid];
+    } else {
+      const data = cSnap.data() || {};
+      const existingMembers = Array.isArray(data.memberUids) ? data.memberUids.filter(Boolean) : [];
+      if (existingMembers.includes(uid)) {
+        await fsMod.setDoc(
+          cRef,
+          { updatedAt: fsMod.serverTimestamp() },
+          { merge: true }
+        );
+        finalMembers = existingMembers;
+      } else if (existingMembers.length === 1) {
+        finalMembers = [...existingMembers, uid];
+        await fsMod.setDoc(
+          cRef,
+          {
+            memberUids: finalMembers,
+            updatedAt: fsMod.serverTimestamp()
+          },
+          { merge: true }
+        );
+      } else if (existingMembers.length === 0) {
+        // Legacy empty doc repair attempt (will report exact permission-denied if blocked by rules)
+        await fsMod.setDoc(
+          cRef,
+          buildBaseCoupleDoc(uid, state.pairing.relationshipMode, nowMs, fsMod),
+          { merge: true }
+        );
+        finalMembers = [uid];
+      } else {
+        throw Object.assign(
+          new Error(`La sala couples/${cleanId} ya tiene 2 miembros vinculados.`),
+          { code: "permission-denied" }
+        );
+      }
+    }
+
+    // 2. Write user's profile with real setDoc(..., { merge: true }) only after couple doc succeeds.
+    //    Obeys firestore.rules (userId, myLoveId, coupleId, createdAt, updatedAt).
     const uRef = fsMod.doc(db, "users", uid);
     const uSnap = await fsMod.getDoc(uRef);
-    if (uSnap.exists()) {
-      await fsMod.updateDoc(uRef, {
-        coupleId: cleanId,
-        updatedAt: fsMod.serverTimestamp()
-      });
-    } else {
-      const code = `AMOR-${uid.slice(0, 6).toUpperCase()}`;
-      await fsMod.setDoc(uRef, {
-        userId: uid,
-        myLoveId: code,
-        coupleId: cleanId,
-        createdAt: fsMod.serverTimestamp(),
-        updatedAt: fsMod.serverTimestamp()
-      });
+    const userWritePayload = uSnap.exists()
+      ? {
+          coupleId: cleanId,
+          updatedAt: fsMod.serverTimestamp()
+        }
+      : {
+          userId: uid,
+          myLoveId: generateInternalRoomId(uid),
+          coupleId: cleanId,
+          boyfriendName: myName,
+          createdAt: fsMod.serverTimestamp(),
+          updatedAt: fsMod.serverTimestamp()
+        };
+    await fsMod.setDoc(uRef, userWritePayload, { merge: true });
+
+    // 3. Ensure caller's member status document exists inside couples/{cleanId}/members/{uid}
+    const memberRef = fsMod.doc(db, "couples", cleanId, "members", uid);
+    const memberSnap = await fsMod.getDoc(memberRef);
+    if (!memberSnap.exists()) {
+      await fsMod.setDoc(
+        memberRef,
+        {
+          userId: uid,
+          memberUids: finalMembers,
+          displayName: myName,
+          moodEmoji: "💞",
+          moodLabel: "¡Vinculados!",
+          locationShared: false,
+          createdAt: fsMod.serverTimestamp(),
+          updatedAt: fsMod.serverTimestamp()
+        },
+        { merge: true }
+      );
     }
+
+    // Confirmed without errors -> NOW clear syncError and attach real-time listeners
     state.profile = { ...(state.profile || {}), userId: uid, coupleId: cleanId };
+    state.syncError = null;
+    state.coupleSyncConfirmed = true;
+    state.lastSyncAtMs = Date.now();
     persistCache();
-    showToast(t(state.lang, "diagLinkSaved"));
-    detachListeners();
-    await loadUserProfileAndSubscribe(state.user);
+    showToast(`Sincronizado: ${cleanId}`);
+    detachCoupleListeners();
+    subscribeToCoupleRoom(cleanId, state.user);
+    render();
   } catch (err) {
     console.warn("Save coupleId failed:", err);
+    state.coupleSyncConfirmed = false;
     state.syncError = describeFirebaseError(err, "couple_link");
-    showToast(state.syncError.message);
+    showToast(`[${state.syncError.code}] ${state.syncError.message}`);
     render();
   }
 }
@@ -1172,14 +2216,14 @@ async function setQuickMood(mood) {
       const ref = fsMod.doc(db, "couples", coupleId, "members", uid);
       const snap = await fsMod.getDoc(ref);
       if (snap.exists()) {
-        await fsMod.updateDoc(ref, {
+        await fsMod.setDoc(ref, {
           memberUids: memberUids(),
           displayName,
           moodEmoji: mood.emoji,
           moodLabel: label,
           lastActiveAtMillis: now,
           updatedAt: fsMod.serverTimestamp()
-        });
+        }, { merge: true });
       } else {
         await fsMod.setDoc(ref, {
           userId: uid,
@@ -1193,13 +2237,126 @@ async function setQuickMood(mood) {
           updatedAt: fsMod.serverTimestamp()
         });
       }
+      state.syncError = null;
+      state.lastSyncAtMs = Date.now();
     } catch (err) {
       console.warn(err);
-      showToast(t(state.lang, "toastErrGeneric"));
+      state.syncError = describeFirebaseError(err, "members");
+      showToast(`${state.syncError.code}: ${state.syncError.message}`);
+      render();
       return;
     }
   }
   showToast(t(state.lang, "toastMoodSaved"));
+}
+
+async function saveMoodNote(rawNote) {
+  const cleanNote = String(rawNote || "").trim().slice(0, 160);
+  const uid = myUid();
+  const existing = getMyMember();
+  const displayName = (state.user?.displayName || state.profile?.boyfriendName || existing?.displayName || t(state.lang, "weeklyMine")).slice(0, 60);
+  const moodEmoji = (existing?.moodEmoji || "🥰").slice(0, 16);
+  const moodLabel = (existing?.moodLabel || t(state.lang, "mood_happy") || "Feliz").slice(0, 40);
+  const now = Date.now();
+
+  const existingIdx = state.members.findIndex((m) => m.userId === uid);
+  const updated = { userId: uid, displayName, moodEmoji, moodLabel, moodNote: cleanNote, updatedAtMs: now };
+  if (existingIdx >= 0) state.members[existingIdx] = { ...state.members[existingIdx], ...updated };
+  else state.members.unshift(updated);
+  state.moodNoteDraft = cleanNote;
+  state.moodNoteDirty = false;
+  persistCache();
+  render();
+
+  if (isCloudReady()) {
+    try {
+      const { db, fsMod } = state.fb;
+      const coupleId = state.profile.coupleId;
+      const ref = fsMod.doc(db, "couples", coupleId, "members", uid);
+      const snap = await fsMod.getDoc(ref);
+      const payload = {
+        memberUids: memberUids(),
+        displayName,
+        moodEmoji,
+        moodLabel,
+        moodNote: cleanNote || null,
+        lastActiveAtMillis: now,
+        updatedAt: fsMod.serverTimestamp()
+      };
+      if (snap.exists()) {
+        await fsMod.setDoc(ref, payload, { merge: true });
+      } else {
+        await fsMod.setDoc(ref, {
+          userId: uid,
+          ...payload,
+          locationShared: false,
+          createdAt: fsMod.serverTimestamp()
+        });
+      }
+      state.syncError = null;
+      state.lastSyncAtMs = Date.now();
+    } catch (err) {
+      console.warn("saveMoodNote error:", err);
+      state.syncError = describeFirebaseError(err, "members");
+      showToast(`${state.syncError.code}: ${state.syncError.message}`);
+      render();
+      return;
+    }
+  }
+  showToast(cleanNote ? "Nota rápida diaria guardada 💌" : "Nota rápida borrada");
+}
+
+async function syncUserThemeConfigToCloud(prefs) {
+  if (!isCloudReady()) return;
+  try {
+    const { db, fsMod } = state.fb;
+    const coupleId = state.profile.coupleId;
+    const uid = myUid();
+    const safeUid = uid.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || "user";
+    const docId = `theme_cfg_${safeUid}`;
+    const now = Date.now();
+    state.lastAppliedThemeSyncMs = now;
+    const body = JSON.stringify({
+      themePreset: prefs.themePreset,
+      colorAccentPreset: prefs.colorAccentPreset,
+      quietModeEnabled: Boolean(prefs.quietModeEnabled),
+      fontPreset: prefs.fontPreset,
+      updatedAtMs: now
+    });
+    const ref = fsMod.doc(db, "couples", coupleId, "memories", docId);
+    const snap = await fsMod.getDoc(ref);
+    if (snap.exists()) {
+      await fsMod.setDoc(ref, {
+        title: "Tema visual",
+        body,
+        category: THEME_CATEGORY,
+        emoji: "🎨",
+        eventTimestamp: now,
+        updatedAt: fsMod.serverTimestamp()
+      }, { merge: true });
+    } else {
+      await fsMod.setDoc(ref, {
+        coupleId,
+        authorUid: uid,
+        memberUids: memberUids(),
+        memoryType: "tastes",
+        title: "Tema visual",
+        body,
+        category: THEME_CATEGORY,
+        emoji: "🎨",
+        eventTimestamp: now,
+        createdAt: fsMod.serverTimestamp(),
+        updatedAt: fsMod.serverTimestamp()
+      });
+    }
+    state.syncError = null;
+    state.lastSyncAtMs = Date.now();
+  } catch (err) {
+    console.warn("syncUserThemeConfigToCloud error:", err);
+    state.syncError = describeFirebaseError(err, "memories");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+  }
 }
 
 async function publishThinkingStatus(message, emoji = "💭", hours = 4) {
@@ -1237,14 +2394,14 @@ async function publishThinkingStatus(message, emoji = "💭", hours = 4) {
       const ref = fsMod.doc(db, "couples", coupleId, "memories", docId);
       const snap = await fsMod.getDoc(ref);
       if (snap.exists()) {
-        await fsMod.updateDoc(ref, {
+        await fsMod.setDoc(ref, {
           title: cleanMsg,
           body: cleanMsg,
           category: THINKING_CATEGORY,
           emoji,
           eventTimestamp: expiresAt,
           updatedAt: fsMod.serverTimestamp()
-        });
+        }, { merge: true });
       } else {
         await fsMod.setDoc(ref, {
           coupleId,
@@ -1260,9 +2417,12 @@ async function publishThinkingStatus(message, emoji = "💭", hours = 4) {
           updatedAt: fsMod.serverTimestamp()
         });
       }
+      state.syncError = null;
     } catch (err) {
       console.warn(err);
-      showToast(t(state.lang, "toastErrGeneric"));
+      state.syncError = describeFirebaseError(err, "thinking_status");
+      showToast(`[${state.syncError.code}] ${state.syncError.message}`);
+      render();
       return;
     }
   }
@@ -1314,14 +2474,14 @@ async function saveTreeConfig(cfg) {
       const ref = fsMod.doc(db, "couples", coupleId, "memories", TREE_DOC_ID);
       const snap = await fsMod.getDoc(ref);
       if (snap.exists()) {
-        await fsMod.updateDoc(ref, {
+        await fsMod.setDoc(ref, {
           title: "Árbol de Navidad",
           body: encoded,
           category: TREE_CATEGORY,
           emoji: "🎄",
           eventTimestamp: now,
           updatedAt: fsMod.serverTimestamp()
-        });
+        }, { merge: true });
       } else {
         await fsMod.setDoc(ref, {
           coupleId,
@@ -1337,9 +2497,12 @@ async function saveTreeConfig(cfg) {
           updatedAt: fsMod.serverTimestamp()
         });
       }
+      state.syncError = null;
     } catch (err) {
       console.warn(err);
-      showToast(t(state.lang, "toastErrGeneric"));
+      state.syncError = describeFirebaseError(err, "christmas_tree");
+      showToast(`[${state.syncError.code}] ${state.syncError.message}`);
+      render();
       return;
     }
   }
@@ -1393,9 +2556,12 @@ async function sendGift({ hint, letter, wrap, ribbon }) {
         createdAt: fsMod.serverTimestamp(),
         updatedAt: fsMod.serverTimestamp()
       });
+      state.syncError = null;
     } catch (err) {
       console.warn(err);
-      showToast(t(state.lang, "toastErrGeneric"));
+      state.syncError = describeFirebaseError(err, "gift");
+      showToast(`[${state.syncError.code}] ${state.syncError.message}`);
+      render();
       return false;
     }
   }
@@ -1415,13 +2581,17 @@ async function markMemoryOpened(memoryId) {
   if (isCloudReady()) {
     try {
       const { db, fsMod } = state.fb;
-      await fsMod.updateDoc(fsMod.doc(db, "couples", state.profile.coupleId, "memories", memoryId), {
+      await fsMod.setDoc(fsMod.doc(db, "couples", state.profile.coupleId, "memories", memoryId), {
         openedByUid: myUid(),
         openedAtMillis: now,
         updatedAt: fsMod.serverTimestamp()
-      });
+      }, { merge: true });
+      state.syncError = null;
     } catch (err) {
       console.warn(err);
+      state.syncError = describeFirebaseError(err, "memories");
+      showToast(`[${state.syncError.code}] ${state.syncError.message}`);
+      render();
     }
   }
 }
@@ -1472,9 +2642,12 @@ async function saveCapsule({ title, body, unlockAtMs }) {
         createdAt: fsMod.serverTimestamp(),
         updatedAt: fsMod.serverTimestamp()
       });
+      state.syncError = null;
     } catch (err) {
       console.warn(err);
-      showToast(t(state.lang, "toastErrGeneric"));
+      state.syncError = describeFirebaseError(err, "capsule");
+      showToast(`[${state.syncError.code}] ${state.syncError.message}`);
+      render();
       return false;
     }
   }
@@ -1520,11 +2693,11 @@ async function submitDecAnswer(questionId, answerText) {
       const ref = fsMod.doc(db, "couples", coupleId, "blindQuestions", docId);
       const snap = await fsMod.getDoc(ref);
       if (snap.exists()) {
-        await fsMod.updateDoc(ref, {
+        await fsMod.setDoc(ref, {
           answerText: clean,
           authorName,
           updatedAt: fsMod.serverTimestamp()
-        });
+        }, { merge: true });
       } else {
         await fsMod.setDoc(ref, {
           coupleId,
@@ -1539,9 +2712,12 @@ async function submitDecAnswer(questionId, answerText) {
           updatedAt: fsMod.serverTimestamp()
         });
       }
+      state.syncError = null;
     } catch (err) {
       console.warn(err);
-      showToast(t(state.lang, "toastErrGeneric"));
+      state.syncError = describeFirebaseError(err, "blindQuestions");
+      showToast(`[${state.syncError.code}] ${state.syncError.message}`);
+      render();
       return;
     }
   }
@@ -1739,7 +2915,7 @@ function renderSyncBanner() {
   } else if (phase === "no_couple") {
     title = t(state.lang, "diagBannerNoCoupleTitle");
     body = t(state.lang, "diagBannerNoCoupleBody");
-    actionBtn = el("button", { type: "button", class: "btn btn-gold btn-sm", text: t(state.lang, "chatGoSettings"), onclick: () => setTab("settings") });
+    actionBtn = el("button", { type: "button", class: "btn btn-gold btn-sm", text: t(state.lang, "pairBannerCta"), onclick: openPairingSection });
   } else if (phase === "error") {
     isError = true;
     title = t(state.lang, "diagBannerErrorTitle");
@@ -1785,7 +2961,7 @@ function renderSidebar() {
         el("span", { class: "pill-dot" }),
         el("span", { text: badge.text })
       ]),
-      el("span", { text: "com.example.amordiario · v8.0" })
+      el("span", { text: "com.example.amordiario · v8.0.8" })
     ])
   );
 }
@@ -1984,9 +3160,13 @@ function renderHomeView() {
       ]),
       el("div", { class: "partner-status-row" }, [
         el("div", { class: "partner-emoji", text: partnerMember?.moodEmoji || "🤍" }),
-        el("div", {}, [
+        el("div", { style: { minWidth: "0", flex: "1 1 auto" } }, [
           el("div", { style: { fontSize: "0.76rem", color: "var(--text-muted)", fontWeight: "700" }, text: t(state.lang, "partnerMoodLabel") }),
-          el("div", { style: { fontWeight: "800", fontSize: "0.96rem" }, text: partnerMember?.moodLabel || t(state.lang, "partnerMoodEmpty") })
+          el("div", { style: { fontWeight: "800", fontSize: "0.96rem" }, text: partnerMember?.moodLabel || t(state.lang, "partnerMoodEmpty") }),
+          partnerMember?.moodNote ? el("div", {
+            style: { fontSize: "0.84rem", color: "var(--primary)", marginTop: "3px", wordBreak: "break-word" },
+            text: `“${partnerMember.moodNote}”`
+          }) : null
         ])
       ]),
       el("div", { class: "mood-grid" }, MOODS.map((m) => {
@@ -1999,7 +3179,39 @@ function renderHomeView() {
           el("span", { class: "emoji", text: m.emoji }),
           el("span", { class: "text", text: t(state.lang, `mood_${m.id}`) })
         ]);
-      }))
+      })),
+      (() => {
+        const moodNoteInput = el("input", {
+          id: "home-mood-note-input",
+          type: "text",
+          class: "input",
+          maxlength: 160,
+          value: state.moodNoteDirty ? state.moodNoteDraft : (myMember?.moodNote || ""),
+          placeholder: "📝 Nota rápida diaria (máx. 160 caracteres)...",
+          oninput: (e) => {
+            state.moodNoteDraft = e.target.value;
+            state.moodNoteDirty = true;
+          }
+        });
+        return el("div", { class: "stack-sm", style: { marginTop: "10px" } }, [
+          el("div", { style: { fontWeight: "700", fontSize: "0.88rem" }, text: "📝 Tu nota rápida diaria" }),
+          el("div", { class: "row-gap" }, [
+            el("div", { style: { flex: "1 1 200px", minWidth: "0" } }, [moodNoteInput]),
+            el("button", {
+              type: "button",
+              class: "btn btn-primary btn-sm",
+              text: "Guardar nota",
+              onclick: () => saveMoodNote(moodNoteInput.value)
+            }),
+            myMember?.moodNote ? el("button", {
+              type: "button",
+              class: "btn btn-ghost btn-sm",
+              text: "Borrar",
+              onclick: () => saveMoodNote("")
+            }) : null
+          ])
+        ]);
+      })()
     ])
   ]);
 }
@@ -2400,7 +3612,7 @@ function renderChatView() {
       el("h3", { class: "card-title", text: `🔗 ${t(state.lang, "chatNeedLinkTitle")}` }),
       el("p", { class: "card-subtitle", style: { marginBottom: "12px" }, text: t(state.lang, "chatNeedLinkBody") }),
       el("div", { class: "row-gap" }, [
-        el("button", { type: "button", class: "btn btn-gold btn-sm", text: t(state.lang, "chatGoSettings"), onclick: () => setTab("settings") }),
+        el("button", { type: "button", class: "btn btn-gold btn-sm", text: t(state.lang, "pairBannerCta"), onclick: openPairingSection }),
         state.fb && !state.user
           ? el("button", { type: "button", class: "btn btn-primary btn-sm", text: t(state.lang, "settingsSignInGoogle"), onclick: signInWithGoogle })
           : null
@@ -2447,6 +3659,272 @@ function renderChatView() {
 }
 
 // ---------------------------------------------------------------------------
+// Task 1 UI: @usuario Pairing Card (inside Ajustes)
+// ---------------------------------------------------------------------------
+function renderPairingCard() {
+  const myHandle = getMyActiveHandle();
+  const coupleId = (state.profile?.coupleId || "").trim();
+  const partnerLabel = [state.profile?.girlfriendName, state.profile?.partnerHandle].filter(Boolean).join(" · ");
+
+  if (!state.fb || !state.user) {
+    return el("section", { id: "pairing-card", class: "card stack-sm" }, [
+      el("h3", { class: "card-title", text: `💞 ${t(state.lang, "pairTitle")}` }),
+      el("p", { class: "card-subtitle", text: t(state.lang, "pairSub") }),
+      el("div", { class: "pairing-status info", text: t(state.lang, "pairNeedLogin") }),
+      state.fb
+        ? el("button", { type: "button", class: "btn btn-gold", text: t(state.lang, "settingsSignInGoogle"), onclick: signInWithGoogle })
+        : null
+    ]);
+  }
+
+  const displayNameInput = el("input", {
+    id: "pair-displayname-input",
+    type: "text",
+    class: "input",
+    maxlength: 60,
+    value: state.pairing.displayNameInput,
+    placeholder: t(state.lang, "pairDisplayNamePlaceholder"),
+    oninput: (e) => {
+      state.pairing.displayNameInput = e.target.value;
+      state.pairing.displayNameDirty = true;
+    }
+  });
+
+  const usernameInput = el("input", {
+    id: "pair-username-input",
+    type: "text",
+    class: "input",
+    maxlength: 20,
+    autocapitalize: "none",
+    autocorrect: "off",
+    spellcheck: "false",
+    value: state.pairing.usernameInput,
+    placeholder: t(state.lang, "pairUsernamePlaceholder"),
+    oninput: (e) => {
+      const clean = sanitizeUsernameInput(e.target.value);
+      if (e.target.value !== clean) e.target.value = clean;
+      state.pairing.usernameInput = clean;
+      state.pairing.usernameDirty = true;
+    }
+  });
+
+  const searchInput = el("input", {
+    id: "pair-search-input",
+    type: "text",
+    class: "input",
+    maxlength: 20,
+    autocapitalize: "none",
+    autocorrect: "off",
+    spellcheck: "false",
+    value: state.pairing.searchInput,
+    placeholder: t(state.lang, "pairSearchPlaceholder"),
+    oninput: (e) => {
+      const clean = sanitizeUsernameInput(e.target.value);
+      if (e.target.value !== clean) e.target.value = clean;
+      state.pairing.searchInput = clean;
+    },
+    onkeydown: (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        searchUserByHandle(state.pairing.searchInput);
+      }
+    }
+  });
+
+  const incoming = state.pairing.incomingRequests || [];
+  const outgoing = state.pairing.outgoingRequests || [];
+  const found = state.pairing.searchResult;
+
+  return el("section", { id: "pairing-card", class: "card stack-md" }, [
+    el("div", {}, [
+      el("h3", { class: "card-title", text: `💞 ${t(state.lang, "pairTitle")}` }),
+      el("p", { class: "card-subtitle", text: t(state.lang, "pairSub") })
+    ]),
+
+    // Current linked state
+    coupleId ? el("div", { class: "pairing-linked-badge" }, [
+      el("div", { style: { minWidth: "0" } }, [
+        el("div", { style: { fontWeight: "800" }, text: `✅ ${t(state.lang, "pairLinkedTitle")}` }),
+        el("div", {
+          style: { fontSize: "0.8rem", wordBreak: "break-all" },
+          text: partnerLabel ? `${t(state.lang, "pairLinkedPartner")}: ${partnerLabel}` : `Couple ID: ${coupleId}`
+        })
+      ]),
+      el("span", { class: "pairing-pill linked", text: coupleId })
+    ]) : null,
+
+    // Step 1: Create / update @usuario
+    el("div", { class: "pairing-box" }, [
+      el("div", { class: "pairing-req-head" }, [
+        el("strong", { text: `1. ${t(state.lang, "pairMyUserTitle")}` }),
+        el("span", {
+          class: `pairing-pill ${myHandle ? "accepted" : "pending"}`,
+          text: myHandle ? `${t(state.lang, "pairMyUserCurrent")}: ${myHandle}` : t(state.lang, "pairMyUserNone")
+        })
+      ]),
+      el("div", { class: "field" }, [
+        el("label", { text: t(state.lang, "pairDisplayNameLabel") }),
+        displayNameInput
+      ]),
+      el("div", { class: "row-gap" }, [
+        el("div", { class: "pairing-at-wrap" }, [
+          el("span", { class: "at-prefix", text: "@" }),
+          usernameInput
+        ]),
+        el("button", {
+          type: "button",
+          class: "btn btn-ghost btn-sm",
+          disabled: state.pairing.busy,
+          text: t(state.lang, "pairCheckBtn"),
+          onclick: () => checkUsernameAvailability(state.pairing.usernameInput)
+        }),
+        el("button", {
+          type: "button",
+          class: "btn btn-primary btn-sm",
+          disabled: state.pairing.busy,
+          text: myHandle ? "Cambiar @usuario" : t(state.lang, "pairSaveBtn"),
+          onclick: () => saveUsernameAtomically(state.pairing.usernameInput, state.pairing.displayNameInput)
+        })
+      ]),
+      el("div", { style: { fontSize: "0.76rem", color: "var(--text-muted)" }, text: t(state.lang, "pairUsernameHint") }),
+      state.pairing.availability
+        ? el("div", { class: `pairing-status ${state.pairing.availability.kind}`, text: state.pairing.availability.text })
+        : null
+    ]),
+
+    // Step 2: Search partner & send request
+    el("div", { class: "pairing-box" }, [
+      el("strong", { text: `2. ${t(state.lang, "pairSearchTitle")}` }),
+      el("div", { class: "chip-row" }, [
+        el("span", { style: { fontSize: "0.8rem", fontWeight: "700", color: "var(--text-muted)" }, text: `${t(state.lang, "pairModeLabel")}:` }),
+        ...["distance", "nearby"].map((mode) =>
+          el("button", {
+            type: "button",
+            class: `chip ${state.pairing.relationshipMode === mode ? "active" : ""}`,
+            text: mode === "nearby" ? `📍 ${t(state.lang, "pairModeNearby")}` : `💌 ${t(state.lang, "pairModeDistance")}`,
+            onclick: () => {
+              state.pairing.relationshipMode = mode;
+              render();
+            }
+          })
+        )
+      ]),
+      el("div", { class: "row-gap" }, [
+        el("div", { class: "pairing-at-wrap" }, [
+          el("span", { class: "at-prefix", text: "@" }),
+          searchInput
+        ]),
+        el("button", {
+          type: "button",
+          class: "btn btn-primary btn-sm",
+          disabled: state.pairing.busy,
+          text: t(state.lang, "pairSearchBtn"),
+          onclick: () => searchUserByHandle(state.pairing.searchInput)
+        })
+      ]),
+      state.pairing.searchStatus
+        ? el("div", { class: `pairing-status ${state.pairing.searchStatus.kind}`, text: state.pairing.searchStatus.text })
+        : null,
+      found ? el("div", { class: "pairing-req-item" }, [
+        el("div", { class: "pairing-req-head" }, [
+          el("div", {}, [
+            el("div", { class: "pairing-req-title", text: found.displayName }),
+            el("div", { class: "pairing-req-handle", text: found.handle })
+          ]),
+          el("button", {
+            type: "button",
+            class: "btn btn-primary btn-sm",
+            disabled: state.pairing.busy,
+            text: t(state.lang, "pairSendReqBtn"),
+            onclick: () => sendFriendshipRequest(found)
+          })
+        ])
+      ]) : null
+    ]),
+
+    // Step 3: Incoming requests
+    el("div", { class: "pairing-box" }, [
+      el("div", { class: "pairing-req-head" }, [
+        el("strong", { text: `3. ${t(state.lang, "pairIncomingTitle")}` }),
+        el("span", { class: `pairing-pill ${incoming.length ? "pending" : ""}`, text: String(incoming.length) })
+      ]),
+      incoming.length === 0
+        ? el("div", { style: { fontSize: "0.82rem", color: "var(--text-muted)" }, text: t(state.lang, "pairIncomingEmpty") })
+        : el("div", { class: "stack-sm" }, incoming.map((req) =>
+            el("div", { class: "pairing-req-item" }, [
+              el("div", { class: "pairing-req-head" }, [
+                el("div", {}, [
+                  el("div", { class: "pairing-req-title", text: req.fromName || req.fromHandle }),
+                  el("div", {
+                    class: "pairing-req-handle",
+                    text: `${req.fromHandle} · ${req.relationshipMode === "nearby" ? t(state.lang, "pairModeNearby") : t(state.lang, "pairModeDistance")}`
+                  })
+                ]),
+                el("span", { class: "pairing-pill pending", text: t(state.lang, "pairStatus_pending") })
+              ]),
+              el("div", { class: "row-gap" }, [
+                el("button", {
+                  type: "button",
+                  class: "btn btn-primary btn-sm",
+                  disabled: state.pairing.busy,
+                  text: `✓ ${t(state.lang, "pairAcceptBtn")}`,
+                  onclick: () => respondToFriendshipRequest(req, true, req.relationshipMode || state.pairing.relationshipMode)
+                }),
+                el("button", {
+                  type: "button",
+                  class: "btn btn-ghost btn-sm",
+                  disabled: state.pairing.busy,
+                  text: t(state.lang, "pairRejectBtn"),
+                  onclick: () => respondToFriendshipRequest(req, false, req.relationshipMode)
+                })
+              ])
+            ])
+          ))
+    ]),
+
+    // Step 4: Outgoing requests
+    el("div", { class: "pairing-box" }, [
+      el("div", { class: "pairing-req-head" }, [
+        el("strong", { text: `4. ${t(state.lang, "pairOutgoingTitle")}` }),
+        el("span", { class: "pairing-pill", text: String(outgoing.length) })
+      ]),
+      outgoing.length === 0
+        ? el("div", { style: { fontSize: "0.82rem", color: "var(--text-muted)" }, text: t(state.lang, "pairOutgoingEmpty") })
+        : el("div", { class: "stack-sm" }, outgoing.slice(0, 6).map((req) => {
+            const st = req.status || "pending";
+            return el("div", { class: "pairing-req-item" }, [
+              el("div", { class: "pairing-req-head" }, [
+                el("div", {}, [
+                  el("div", { class: "pairing-req-title", text: req.toName || req.toHandle }),
+                  el("div", { class: "pairing-req-handle", text: req.toHandle })
+                ]),
+                el("span", { class: `pairing-pill ${st}`, text: t(state.lang, `pairStatus_${st}`) })
+              ]),
+              st === "pending" ? el("div", { class: "row-gap" }, [
+                el("button", {
+                  type: "button",
+                  class: "btn btn-ghost btn-sm",
+                  disabled: state.pairing.busy,
+                  text: t(state.lang, "pairCancelBtn"),
+                  onclick: () => cancelOutgoingRequest(req.id)
+                })
+              ]) : null,
+              st === "accepted" && req.coupleId ? el("div", { class: "row-gap" }, [
+                el("button", {
+                  type: "button",
+                  class: "btn btn-primary btn-sm",
+                  disabled: state.pairing.busy,
+                  text: t(state.lang, "pairCompleteBtn"),
+                  onclick: () => completeAcceptedFriendshipRequest(req)
+                })
+              ]) : null
+            ]);
+          }))
+    ])
+  ]);
+}
+
+// ---------------------------------------------------------------------------
 // View 5: Settings (Ajustes)
 // ---------------------------------------------------------------------------
 function renderSettingsView() {
@@ -2473,10 +3951,165 @@ function renderSettingsView() {
     }
   });
 
+  const currentTheme = getThemePreset(state.themePrefs.themePreset);
+  const currentAccent = getColorAccent(state.themePrefs.colorAccentPreset);
+  const currentFont = getFontPreset(state.themePrefs.fontPreset);
+  const sortedThemes = getSortedThemes(state.themeFilter);
+
+  const updateThemePrefs = (patch) => {
+    state.themePrefs = { ...state.themePrefs, ...patch };
+    saveThemePrefs(state.themePrefs);
+    applyThemeToDocument(state.themePrefs);
+    syncUserThemeConfigToCloud(state.themePrefs);
+    render();
+  };
+
+  const quietModeToggle = el("input", {
+    type: "checkbox",
+    checked: Boolean(state.themePrefs.quietModeEnabled),
+    "data-testid": "settings_quiet_mode_switch",
+    onchange: (e) => {
+      updateThemePrefs({ quietModeEnabled: e.target.checked });
+    }
+  });
+
   return el("div", { class: "view-stack" }, [
+    // Exact Android Themes & Visual Style card (SettingsScreen.kt)
+    el("section", { class: "card stack-md" }, [
+      el("div", {}, [
+        el("h3", { class: "card-title", text: `🎨 Temas y Estilo Visual (${THEME_PRESETS.length})` }),
+        el("p", {
+          class: "card-subtitle",
+          style: { color: "var(--primary)", fontWeight: "600", marginTop: "3px" },
+          text: `Actual: ${currentTheme.emoji} ${currentTheme.displayName} · ${currentTheme.subtitle}`
+        })
+      ]),
+
+      // Quick 1-tap toggle across the 4 core Android visual modes
+      el("div", { class: "theme-scroll-row" }, QUICK_THEME_CHIPS.map((q) =>
+        el("button", {
+          type: "button",
+          class: `chip ${state.themePrefs.themePreset === q.key ? "active" : ""}`,
+          "data-testid": `theme_quick_${q.key}`,
+          text: q.label,
+          onclick: () => updateThemePrefs({ themePreset: q.key })
+        })
+      )),
+
+      // Category filter chips (Todos (20), Pareja, Paisajes, Videojuegos, Animalitos)
+      el("div", { class: "theme-scroll-row" }, [
+        el("button", {
+          type: "button",
+          class: `chip ${state.themeFilter === null ? "active" : ""}`,
+          text: `Todos (${THEME_PRESETS.length})`,
+          onclick: () => {
+            state.themeFilter = null;
+            render();
+          }
+        }),
+        ...THEME_CATEGORIES.map((cat) =>
+          el("button", {
+            type: "button",
+            class: `chip ${state.themeFilter === cat.key ? "active" : ""}`,
+            text: `${cat.emoji} ${cat.title}`,
+            onclick: () => {
+              state.themeFilter = state.themeFilter === cat.key ? null : cat.key;
+              render();
+            }
+          })
+        )
+      ]),
+
+      // 2-column symmetric sorted theme gallery
+      el("div", { class: "theme-gallery-grid" }, sortedThemes.map((preset) => {
+        const active = state.themePrefs.themePreset === preset.key;
+        const cat = getCategoryMeta(preset.category);
+        const toneTag = getToneTag(preset);
+        return el("button", {
+          type: "button",
+          class: `theme-card ${active ? "active" : ""}`,
+          "data-testid": `theme_preset_${preset.key}`,
+          onclick: () => updateThemePrefs({ themePreset: preset.key })
+        }, [
+          el("span", { class: "theme-swatch", style: { background: preset.swatch } }),
+          el("div", { class: "theme-card-meta" }, [
+            el("div", { class: "theme-card-name", text: `${preset.emoji} ${preset.displayName}` }),
+            el("div", { class: "theme-card-tone", text: `${cat.title} · ${toneTag}` })
+          ])
+        ]);
+      })),
+
+      // 6 Color Accent Presets
+      el("div", { class: "stack-sm" }, [
+        el("div", { style: { fontWeight: "700", fontSize: "0.95rem" }, text: "Acento de color" }),
+        el("div", {
+          style: { fontSize: "0.78rem", color: "var(--primary)", fontWeight: "600" },
+          text: `Activo: ${currentAccent.emoji} ${currentAccent.displayName} · Modo Tranquilo mantiene contraste suave`
+        }),
+        el("div", { class: "theme-scroll-row" }, COLOR_ACCENTS.map((accent) =>
+          el("button", {
+            type: "button",
+            class: `accent-chip ${state.themePrefs.colorAccentPreset === accent.key ? "active" : ""}`,
+            "data-testid": `color_accent_${accent.key}`,
+            onclick: () => updateThemePrefs({ colorAccentPreset: accent.key })
+          }, [
+            el("span", { class: "theme-swatch", style: { background: accent.swatch } }),
+            el("span", { text: `${accent.emoji} ${accent.displayName}` })
+          ])
+        ))
+      ]),
+
+      // Quiet Mode switch
+      el("div", { class: "quiet-mode-box" }, [
+        el("div", { style: { minWidth: "0", flex: "1 1 auto" } }, [
+          el("div", { style: { fontWeight: "700" }, text: "🌙 Modo Tranquilo (baja estímulos)" }),
+          el("div", {
+            class: "quiet-sub",
+            text: state.themePrefs.quietModeEnabled
+              ? "Suaviza animación, brillos y saturación para descansar mejor"
+              : "Visualización estándar con colores vivos"
+          })
+        ]),
+        el("label", { class: "switch" }, [quietModeToggle, el("span", { class: "slider" })])
+      ])
+    ]),
+
+    // Exact Android Font Picker card (10 fonts)
+    el("section", { class: "card stack-sm" }, [
+      el("div", {}, [
+        el("h3", { class: "card-title", text: `🔤 Tipografía (${FONT_PRESETS.length} fuentes)` }),
+        el("p", {
+          class: "card-subtitle",
+          style: { color: "var(--primary)", fontWeight: "600", marginTop: "3px" },
+          text: `Activa: ${currentFont.emoji} ${currentFont.displayName} · Textos cortos limpios y legibles`
+        })
+      ]),
+      el("div", { class: "font-grid" }, FONT_PRESETS.map((preset) => {
+        const active = state.themePrefs.fontPreset === preset.key;
+        return el("button", {
+          type: "button",
+          class: `font-card ${active ? "active" : ""}`,
+          "data-testid": `font_preset_${preset.key}`,
+          onclick: () => updateThemePrefs({ fontPreset: preset.key })
+        }, [
+          el("div", {
+            class: "font-card-name",
+            style: { fontFamily: preset.previewFamily },
+            text: `${preset.emoji} ${preset.displayName}`
+          }),
+          el("div", {
+            class: "font-card-sample",
+            style: { fontFamily: preset.previewFamily },
+            text: "Amor Diario · Abc 123"
+          }),
+          el("div", { class: "font-card-sub", text: preset.subtitle })
+        ]);
+      }))
+    ]),
+
     // Appearance & Language
     el("section", { class: "card" }, [
-      el("h3", { class: "card-title", style: { marginBottom: "8px" }, text: `🎨 ${t(state.lang, "settingsTitle")}` }),
+      el("h3", { class: "card-title", style: { marginBottom: "8px" }, text: `⚙️ ${t(state.lang, "settingsTitle")}` }),
 
       el("div", { class: "toggle-row" }, [
         el("div", {}, [
@@ -2540,6 +4173,9 @@ function renderSettingsView() {
       }) : null
     ]),
 
+    // Task 1: @usuario Pairing (exact Android compatibility)
+    renderPairingCard(),
+
     // Firebase Web Connection
     el("section", { class: "card stack-md" }, [
       el("div", {}, [
@@ -2561,25 +4197,56 @@ function renderSettingsView() {
       ]) : null,
 
       // Diagnostic Status Panel
-      el("div", { class: "diag-list" }, [
-        el("div", { style: { fontWeight: "800", color: "var(--gold-soft)", marginBottom: "2px" }, text: t(state.lang, "diagTitle") }),
-        el("div", { class: "diag-item" }, [el("span", { class: "k", text: t(state.lang, "diagFirebaseCfg") }), el("strong", { text: state.firebaseSource === "unconfigured" ? t(state.lang, "diagMissing") : `${t(state.lang, "diagReady")} (${state.firebaseSource})` })]),
-        el("div", { class: "diag-item" }, [el("span", { class: "k", text: t(state.lang, "diagAuthUser") }), el("strong", { text: state.user ? (state.user.email || state.user.uid) : t(state.lang, "diagNoSession") })]),
-        el("div", { class: "diag-item" }, [el("span", { class: "k", text: t(state.lang, "diagCoupleId") }), el("strong", { text: state.profile?.coupleId || t(state.lang, "diagMissing") })]),
-        el("div", { class: "diag-item" }, [el("span", { class: "k", text: t(state.lang, "diagLastError") }), el("strong", { style: state.syncError ? { color: "#ff99aa" } : {}, text: state.syncError ? `${state.syncError.code}: ${state.syncError.message}` : t(state.lang, "diagNone") })])
-      ]),
+      (() => {
+        const displayCoupleId = normalizeCoupleId(state.profile?.coupleId || "");
+        const memberCount = Array.isArray(state.couple?.memberUids) ? state.couple.memberUids.length : 0;
+        const roomStatusText = !displayCoupleId
+          ? t(state.lang, "diagMissing")
+          : state.coupleSyncConfirmed
+            ? `Sincronizada (${memberCount}/2 miembros)`
+            : state.syncError
+              ? `Error (${state.syncError.code})`
+              : "Sin confirmar";
+        const lastSyncText = state.lastSyncAtMs
+          ? new Date(state.lastSyncAtMs).toLocaleTimeString(state.lang, { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+          : "—";
+        const lastErrText = state.syncError
+          ? `${state.syncError.code}: ${state.syncError.message}`
+          : state.coupleSyncConfirmed
+            ? t(state.lang, "diagNone")
+            : "Sin confirmar";
+        return el("div", { class: "diag-list" }, [
+          el("div", { style: { fontWeight: "800", color: "var(--gold-soft)", marginBottom: "2px" }, text: t(state.lang, "diagTitle") }),
+          el("div", { class: "diag-item" }, [el("span", { class: "k", text: t(state.lang, "diagFirebaseCfg") }), el("strong", { text: state.firebaseSource === "unconfigured" ? t(state.lang, "diagMissing") : `${t(state.lang, "diagReady")} (${state.firebaseSource})` })]),
+          el("div", { class: "diag-item" }, [el("span", { class: "k", text: t(state.lang, "diagAuthUser") }), el("strong", { text: state.user ? `${state.user.email || state.user.uid} (${state.user.uid.slice(0, 6)}…)` : t(state.lang, "diagNoSession") })]),
+          el("div", { class: "diag-item" }, [el("span", { class: "k", text: t(state.lang, "diagCoupleId") }), el("strong", { text: displayCoupleId || t(state.lang, "diagMissing") })]),
+          el("div", { class: "diag-item" }, [el("span", { class: "k", text: "Sala Firestore" }), el("strong", { text: roomStatusText })]),
+          el("div", { class: "diag-item" }, [el("span", { class: "k", text: "Última sincronización" }), el("strong", { text: lastSyncText })]),
+          el("div", { class: "diag-item" }, [el("span", { class: "k", text: t(state.lang, "diagLastError") }), el("strong", { style: state.syncError ? { color: "#b3264e" } : {}, text: lastErrText })])
+        ]);
+      })(),
 
-      // Manual Couple ID linking input
+      // Manual Couple ID linking input (normalized with .trim().toLowerCase())
       (() => {
         const coupleInput = el("input", {
+          id: "diag-couple-input",
           type: "text",
           class: "input",
-          value: state.profile?.coupleId || "",
-          placeholder: t(state.lang, "diagLinkPlaceholder")
+          autocapitalize: "none",
+          autocorrect: "off",
+          spellcheck: "false",
+          value: state.manualCoupleDirty ? state.manualCoupleInput : normalizeCoupleId(state.manualCoupleInput || state.profile?.coupleId || ""),
+          placeholder: "Ej. jefferson67",
+          oninput: (e) => {
+            const norm = normalizeCoupleId(e.target.value);
+            state.manualCoupleInput = norm;
+            state.manualCoupleDirty = true;
+            if (e.target.value !== norm) e.target.value = norm;
+          }
         });
         return el("div", { class: "field" }, [
           el("label", { text: t(state.lang, "diagLinkTitle") }),
-          el("div", { style: { fontSize: "0.78rem", color: "var(--text-muted)" }, text: t(state.lang, "diagLinkHelp") }),
+          el("div", { style: { fontSize: "0.78rem", color: "var(--text-muted)" }, text: "Se normaliza automáticamente en minúsculas (ej. Jefferson67 → jefferson67) y crea la sala base si no existe." }),
           el("div", { class: "row-gap" }, [
             el("div", { style: { flex: "1 1 200px", minWidth: "0" } }, [coupleInput]),
             el("button", { type: "button", class: "btn btn-gold btn-sm", text: t(state.lang, "diagLinkSaveBtn"), onclick: () => saveManualCoupleId(coupleInput.value) }),
@@ -2877,6 +4544,12 @@ function syncSnowState() {
 }
 
 function render() {
+  const activeEl = document.activeElement;
+  const preserveIds = new Set(["pair-username-input", "pair-displayname-input", "pair-search-input", "diag-couple-input", "home-mood-note-input"]);
+  const focusId = activeEl && preserveIds.has(activeEl.id) ? activeEl.id : null;
+  const selStart = focusId && typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : null;
+  const selEnd = focusId && typeof activeEl.selectionEnd === "number" ? activeEl.selectionEnd : null;
+
   renderSidebar();
   renderTopbar();
   renderSyncBanner();
@@ -2891,6 +4564,15 @@ function render() {
   else view = renderHomeView();
 
   root.replaceChildren(view);
+  if (focusId) {
+    const nextEl = document.getElementById(focusId);
+    if (nextEl) {
+      nextEl.focus({ preventScroll: true });
+      if (selStart !== null && selEnd !== null && nextEl.setSelectionRange) {
+        try { nextEl.setSelectionRange(selStart, selEnd); } catch { /* ignore */ }
+      }
+    }
+  }
   syncSnowState();
   if (state.tab === "chat") scrollChatToBottom();
 }
@@ -2899,6 +4581,7 @@ function render() {
 // Boot
 // ---------------------------------------------------------------------------
 document.documentElement.lang = state.lang;
+applyThemeToDocument(state.themePrefs);
 render();
 
 window.addEventListener("online", () => { state.online = true; render(); });

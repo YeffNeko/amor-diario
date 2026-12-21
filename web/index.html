@@ -3,18 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0A1833">
+  <meta name="theme-color" content="#faf4f7">
   <meta name="description" content="Amor Diario — Edición Navideña 8.0 (PWA): Inicio, Árbol compartido, Regalos, Preguntas, Cápsulas del tiempo y Chat de pareja.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Amor Diario">
   <meta name="format-detection" content="telephone=no">
   <title>Amor Diario — Edición Navideña 8.0</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="./styles.css?v=8.0.2">
+  <link rel="stylesheet" href="./styles.css?v=8.0.8">
+  <link rel="stylesheet" href="./tema.css?v=8.0.8">
 </head>
 <body>
   <canvas id="snow-canvas" aria-hidden="true"></canvas>
@@ -32,6 +33,20 @@
   <div id="modal-root"></div>
   <div id="toast-root" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=8.0.2"></script>
+  <div id="dock"><details><summary aria-label="Abrir menú">💞</summary><div id="dock-items"></div></details></div>
+
+  <script type="module" src="./app.js?v=8.0.8"></script>
+  <script type="module" src="./call.js"></script>
+  <script type="module" src="./dibujo.js?v=8.0.8"></script>
+  <script type="module" src="./mascota.js?v=8.0.8"></script>
+  <script>
+    const dockItems = document.getElementById("dock-items");
+    if (dockItems) {
+      dockItems.addEventListener("click", () => {
+        const d = document.querySelector("#dock details");
+        if (d) d.open = false;
+      });
+    }
+  </script>
 </body>
 </html>

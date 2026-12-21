@@ -714,7 +714,7 @@
     <string name="sleep_quality_full">Full rest</string>
     <string name="sleep_quality_short_msg">Take it easy today and grab a nap if you can 💛</string>
     <string name="sleep_quality_light_msg">Nice rest; stay hydrated and stretch gently ✨</string>
-    <string name="sleep_quality_full_msg">Awesome restorative sleep! 100% energy 🌙</string>
+    <string name="sleep_quality_full_msg" formatted="false">Awesome restorative sleep! 100% energy 🌙</string>
     <string name="sleep_hc_card_title">Sleep from Health Connect &amp; Watch ⌚</string>
     <string name="sleep_hc_status_connected">Connected · Reads your real sleep sessions (watch or health app) with inactivity fallback.</string>
     <string name="sleep_hc_status_needs_permission">Available on your phone · Grant read permission to import your sleep hours automatically.</string>

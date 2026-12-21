@@ -2056,6 +2056,69 @@ class LoveRepository(
         }
     }
 
+    suspend fun saveUserThemeConfig(
+        coupleId: String,
+        memberUids: List<String>,
+        themePresetKey: String,
+        colorAccentKey: String,
+        quietModeEnabled: Boolean,
+        fontPresetKey: String,
+        updatedAtMillis: Long = System.currentTimeMillis()
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val uid = auth.currentUser?.uid ?: return@withContext Result.failure(IllegalStateException("Sin sesión"))
+        val safeUid = uid.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(80).ifBlank { "user" }
+        val docId = "theme_cfg_$safeUid"
+        val path = "couples/$coupleId/memories/$docId"
+        return@withContext try {
+            val cleanMembers = memberUids.ifEmpty { listOf(uid) }.let { list ->
+                if (uid in list) list else listOf(uid) + list
+            }.distinct().take(2)
+            val bodyJson = org.json.JSONObject()
+                .put("themePreset", themePresetKey)
+                .put("colorAccentPreset", colorAccentKey)
+                .put("quietModeEnabled", quietModeEnabled)
+                .put("fontPreset", fontPresetKey)
+                .put("updatedAtMs", updatedAtMillis)
+                .toString()
+            val docRef = db.collection("couples").document(coupleId)
+                .collection("memories").document(docId)
+            val existing = runCatching { docRef.get().await() }.getOrNull()
+            if (existing?.exists() == true) {
+                docRef.update(
+                    mapOf(
+                        "title" to "Tema visual",
+                        "body" to bodyJson,
+                        "category" to "user_theme_config",
+                        "emoji" to "🎨",
+                        "eventTimestamp" to updatedAtMillis,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val payload = mapOf(
+                    "coupleId" to coupleId,
+                    "authorUid" to uid,
+                    "memberUids" to cleanMembers,
+                    "memoryType" to "tastes",
+                    "title" to "Tema visual",
+                    "body" to bodyJson,
+                    "category" to "user_theme_config",
+                    "emoji" to "🎨",
+                    "eventTimestamp" to updatedAtMillis,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(payload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(FirestoreOperationException(OperationType.WRITE, path, e))
+        }
+    }
+
     suspend fun saveChristmasGift(
         coupleId: String,
         memberUids: List<String>,

@@ -1,11 +1,15 @@
-const CACHE_NAME = "amor-diario-web-v8-0-2";
+const CACHE_NAME = "amor-diario-web-v8-0-8";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
+  "./tema.css",
+  "./themes.js",
   "./app.js",
   "./i18n.js",
   "./firebase-config.js",
+  "./dibujo.js",
+  "./mascota.js",
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -15,7 +19,13 @@ const APP_SHELL = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then((cache) =>
+        Promise.allSettled(
+          APP_SHELL.map((u) => cache.add(new Request(u, { cache: "reload" })))
+        )
+      )
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -32,7 +42,6 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  // Never cache Firebase APIs, Google Auth, or CDN dynamic calls
   const isFirebaseOrAuth =
     url.hostname.includes("firestore.googleapis.com") ||
     url.hostname.includes("identitytoolkit.googleapis.com") ||
@@ -43,13 +52,14 @@ self.addEventListener("fetch", (event) => {
 
   if (isFirebaseOrAuth) return;
 
-  // Navigation requests: network first with offline shell fallback
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", clone)).catch(() => {});
+          if (response && response.ok) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", clone)).catch(() => {});
+          }
           return response;
         })
         .catch(() => caches.match("./index.html"))
@@ -57,21 +67,18 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Same-origin static assets: cache first, then network update
+  // Same-origin static assets: network first so iPhone Safari always receives fresh updates
   if (url.origin === self.location.origin) {
     event.respondWith(
-      caches.match(request).then((cached) => {
-        const networkFetch = fetch(request)
-          .then((response) => {
-            if (response && response.ok) {
-              const clone = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => {});
-            }
-            return response;
-          })
-          .catch(() => cached);
-        return cached || networkFetch;
-      })
+      fetch(request, { cache: "no-cache" })
+        .then((response) => {
+          if (response && response.ok) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => {});
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
     );
   }
 });
