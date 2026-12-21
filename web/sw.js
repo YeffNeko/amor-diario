@@ -6,6 +6,7 @@ const APP_SHELL = [
   "./tema.css",
   "./themes.js",
   "./effects.js",
+  "./chat-extras.js",
   "./app.js",
   "./i18n.js",
   "./firebase-config.js",

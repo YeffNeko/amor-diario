@@ -95,6 +95,17 @@ const dockItems = document.getElementById("dock-items");
 if (dockItems) dockItems.append(open);
 document.body.append(panel);
 
+window.AmorDibujo = {
+  isReady: () => Boolean(me && db),
+  open: () => {
+    if (!me || !db) return false;
+    sfx("CARD_OPEN");
+    panel.style.display = "flex";
+    clear();
+    return true;
+  }
+};
+
 async function watch(user) {
   stops.forEach((s) => s()); stops = []; me = user; open.style.display = panel.style.display = "none"; gallery.replaceChildren();
   if (!user) return;

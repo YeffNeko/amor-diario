@@ -31,6 +31,23 @@ import {
   syncAnimationDataset,
   triggerHeartPulse
 } from "./effects.js";
+import {
+  LOVE_LETTERS_CATALOG,
+  MAX_IMAGE_BASE64,
+  MAX_VOICE_BASE64,
+  REACTION_CHOICES,
+  WebVoicePlayer,
+  WebVoiceRecorder,
+  buildReplyPreview,
+  formatChatDateHeader,
+  formatLastSeen,
+  formatLoveText,
+  isSameCalendarDay,
+  sanitizeBase64
+} from "./chat-extras.js";
+
+const voiceRecorder = new WebVoiceRecorder();
+const voicePlayer = new WebVoicePlayer();
 
 // ---------------------------------------------------------------------------
 // Constants matching Android com.example.amordiario (v8.0.8 Build 10)
@@ -277,6 +294,7 @@ function loadPrefs() {
       const p = JSON.parse(raw);
       return {
         snowEnabled: p.snowEnabled !== false,
+        readReceiptsEnabled: p.readReceiptsEnabled !== false,
         treeTabVisibility: ["auto_dec", "always", "home_only"].includes(p.treeTabVisibility)
           ? p.treeTabVisibility
           : "auto_dec"
@@ -285,7 +303,7 @@ function loadPrefs() {
   } catch {
     // ignore
   }
-  return { snowEnabled: true, treeTabVisibility: "auto_dec" };
+  return { snowEnabled: true, readReceiptsEnabled: true, treeTabVisibility: "auto_dec" };
 }
 
 function savePrefs(prefs) {
@@ -485,6 +503,28 @@ const state = {
     incomingRequests: [],
     outgoingRequests: [],
     completingIds: new Set()
+  },
+  chat: {
+    draft: "",
+    replyingTo: null,
+    activeReactionPickerId: null,
+    showBubbleAvatars: true,
+    showHeaderMenu: false,
+    isRecording: false,
+    recordingSec: 0,
+    playingMessageId: null,
+    voiceError: "",
+    unreadWhileScrolledUp: 0,
+    isNearBottom: true,
+    lastScrollTop: 0,
+    lastActionSentBySelf: false,
+    initialScrollDone: false,
+    prevMessageCount: 0,
+    lastTypingWriteMs: 0,
+    lastReadSentMs: 0,
+    isSendCooldown: false,
+    highlightMsgId: "",
+    presenceTimerId: null
   }
 };
 
@@ -1661,14 +1701,22 @@ function subscribeToCoupleRoom(coupleId, user) {
   );
   state.unsubs.push(fsMod.onSnapshot(membersQ, (snap) => {
     state.members = snap.docs.map((d) => {
-      const data = d.data();
+      const data = d.data() || {};
       return {
         userId: data.userId || d.id,
         displayName: data.displayName || "",
         moodEmoji: data.moodEmoji || "🥰",
         moodLabel: data.moodLabel || "",
         moodNote: data.moodNote || "",
-        updatedAtMs: tsToMillis(data.updatedAt) || data.lastActiveAtMillis || 0
+        avatarBase64: data.avatarBase64 || null,
+        photoUrl: data.photoUrl || null,
+        onlineNow: Boolean(data.onlineNow),
+        lastActiveAtMillis: Number(data.lastActiveAtMillis || 0),
+        typingUntilMillis: Number(data.typingUntilMillis || 0),
+        lastReadChatMillis: Number(data.lastReadChatMillis || 0),
+        readReceiptsEnabled: data.readReceiptsEnabled !== false,
+        lastHugAtMs: tsToMillis(data.lastHugAt),
+        updatedAtMs: tsToMillis(data.updatedAt) || Number(data.lastActiveAtMillis || 0)
       };
     });
     persistCache();
@@ -1759,18 +1807,37 @@ function subscribeToCoupleRoom(coupleId, user) {
       };
     });
     list.sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
-    const hasNewPartnerMsg = msgSnapInitialized && list.some(
-      (m) => !knownMsgIds.has(m.id) && m.senderUid && m.senderUid !== user.uid
-    );
+    const prevCount = state.messages.length;
+    const newPartnerMsgs = msgSnapInitialized
+      ? list.filter((m) => !knownMsgIds.has(m.id) && m.senderUid && m.senderUid !== user.uid)
+      : [];
+    const hasNewPartnerMsg = newPartnerMsgs.length > 0;
+    const newestMsg = list[list.length - 1];
     list.forEach((m) => knownMsgIds.add(m.id));
     msgSnapInitialized = true;
     state.messages = list.slice(-200);
+    const delta = state.messages.length - prevCount;
+    const shouldScroll = !state.chat.initialScrollDone ||
+      state.chat.isNearBottom ||
+      state.chat.lastActionSentBySelf ||
+      (delta > 0 && newestMsg?.senderUid === user.uid);
+    if (delta > 0 && !shouldScroll && state.tab === "chat") {
+      state.chat.unreadWhileScrolledUp += delta;
+    }
+    state.chat.lastActionSentBySelf = false;
     if (hasNewPartnerMsg) {
       playSound("MSG_RECEIVED");
     }
     persistCache();
     render();
-    if (state.tab === "chat") scrollChatToBottom();
+    if (state.tab === "chat") {
+      if (shouldScroll) {
+        state.chat.initialScrollDone = true;
+        state.chat.unreadWhileScrolledUp = 0;
+        scrollChatToBottom();
+      }
+      markLatestPartnerMessagesRead();
+    }
   }, onSnapError("messages")));
 }
 
@@ -2017,16 +2084,233 @@ async function signOutGoogle() {
   }
 }
 
-async function sendChatMessage(rawText, stickerEmoji = null) {
-  const cleanText = (rawText || "").trim().slice(0, 4000);
-  if (!cleanText && !stickerEmoji) return false;
+function getSelfMemberStatus() {
   const uid = myUid();
-  const senderName = (state.user?.displayName || state.profile?.boyfriendName || t(state.lang, "weeklyMine")).slice(0, 60);
+  return state.members.find((m) => m.userId === uid) || null;
+}
+
+function getPartnerMemberStatus() {
+  const uid = myUid();
+  return state.members.find((m) => m.userId && m.userId !== uid) || null;
+}
+
+function getChatPartnerName() {
+  const partner = getPartnerMemberStatus();
+  return (
+    state.profile?.girlfriendNickname ||
+    state.profile?.girlfriendName ||
+    partner?.displayName ||
+    (state.lang === "en" ? "My love" : "Mi amor")
+  );
+}
+
+function getChatPresenceInfo() {
+  const isEn = state.lang === "en";
+  const partner = getPartnerMemberStatus();
+  const now = Date.now();
+  const isTyping = Boolean(partner && (partner.typingUntilMillis || 0) > now);
+  const isOnline = Boolean(
+    partner &&
+    partner.onlineNow === true &&
+    now - Number(partner.lastActiveAtMillis || 0) < 150000
+  );
+  if (isTyping) {
+    return { isTyping: true, isOnline: true, text: isEn ? "typing… ✍️" : "escribiendo… ✍️" };
+  }
+  if (isOnline) {
+    const moodPart = `${partner?.moodEmoji || "💞"} ${partner?.moodLabel || ""}`.trim();
+    return {
+      isTyping: false,
+      isOnline: true,
+      text: isEn ? `Online · ${moodPart}` : `En línea · ${moodPart}`
+    };
+  }
+  if (partner && Number(partner.lastActiveAtMillis || 0) > 0) {
+    const last = formatLastSeen(partner.lastActiveAtMillis, state.lang);
+    return {
+      isTyping: false,
+      isOnline: false,
+      text: isEn ? `last seen ${last}` : `últ. vez ${last}`
+    };
+  }
+  if (partner && (partner.moodEmoji || partner.moodLabel)) {
+    return {
+      isTyping: false,
+      isOnline: false,
+      text: `${partner.moodEmoji || ""} ${partner.moodLabel || ""}`.trim()
+    };
+  }
+  return {
+    isTyping: false,
+    isOnline: false,
+    text: isEn ? "Private love room" : "Sala privada de amor"
+  };
+}
+
+function updateChatPresenceDomOnly() {
+  if (state.tab !== "chat") return;
+  const elPres = document.getElementById("chat-presence-text");
+  const elDot = document.getElementById("chat-partner-online-dot");
+  if (!elPres) return;
+  const info = getChatPresenceInfo();
+  elPres.textContent = info.text;
+  elPres.classList.toggle("is-active", info.isTyping || info.isOnline);
+  if (elDot) elDot.style.display = info.isOnline || info.isTyping ? "block" : "none";
+}
+
+function ensureChatPresenceTimer() {
+  if (state.tab === "chat") {
+    if (!state.chat.presenceTimerId) {
+      state.chat.presenceTimerId = setInterval(updateChatPresenceDomOnly, 2500);
+    }
+  } else if (state.chat.presenceTimerId) {
+    clearInterval(state.chat.presenceTimerId);
+    state.chat.presenceTimerId = null;
+  }
+}
+
+async function updateMyPresence(patch = {}) {
+  if (!isCloudReady()) return false;
+  const uid = myUid();
+  const coupleId = state.profile.coupleId;
+  if (!uid || !coupleId) return false;
+  try {
+    const { db, fsMod } = state.fb;
+    const payload = { updatedAt: fsMod.serverTimestamp() };
+    if (typeof patch.onlineNow === "boolean") payload.onlineNow = patch.onlineNow;
+    if (typeof patch.lastActiveAtMillis === "number") payload.lastActiveAtMillis = Math.max(0, Math.floor(patch.lastActiveAtMillis));
+    if (typeof patch.typingUntilMillis === "number") payload.typingUntilMillis = Math.max(0, Math.floor(patch.typingUntilMillis));
+    if (typeof patch.lastReadChatMillis === "number") payload.lastReadChatMillis = Math.max(0, Math.floor(patch.lastReadChatMillis));
+    if (typeof patch.readReceiptsEnabled === "boolean") payload.readReceiptsEnabled = patch.readReceiptsEnabled;
+    if (patch.lastHugAtNow) payload.lastHugAt = fsMod.serverTimestamp();
+
+    const keys = Object.keys(payload);
+    if (keys.length <= 1) return true;
+
+    const ref = fsMod.doc(db, "couples", coupleId, "members", uid);
+    const snap = await fsMod.getDoc(ref);
+    if (snap.exists()) {
+      await fsMod.updateDoc(ref, payload);
+    } else {
+      const displayName = (state.user?.displayName || state.profile?.boyfriendName || "Tú").slice(0, 60);
+      await fsMod.setDoc(ref, {
+        userId: uid,
+        memberUids: memberUids(),
+        displayName,
+        moodEmoji: "💞",
+        moodLabel: "Aquí contigo",
+        locationShared: false,
+        createdAt: fsMod.serverTimestamp(),
+        ...payload
+      });
+    }
+    return true;
+  } catch (err) {
+    console.warn("updateMyPresence skipped:", err);
+    return false;
+  }
+}
+
+function setTypingActive(active) {
+  if (!isCloudReady()) return;
+  const now = Date.now();
+  if (active) {
+    if (now - state.chat.lastTypingWriteMs < 2500) return;
+    state.chat.lastTypingWriteMs = now;
+  } else {
+    if (state.chat.lastTypingWriteMs === 0) return;
+    state.chat.lastTypingWriteMs = 0;
+  }
+  updateMyPresence({
+    onlineNow: true,
+    lastActiveAtMillis: now,
+    typingUntilMillis: active ? now + 5500 : 0
+  });
+}
+
+function markLatestPartnerMessagesRead() {
+  if (!state.prefs.readReceiptsEnabled || !isCloudReady()) return;
+  const uid = myUid();
+  let latestTs = 0;
+  for (const m of state.messages) {
+    if (m.senderUid && m.senderUid !== uid) {
+      const ts = Number(m.createdAtMs || 0);
+      if (ts > latestTs) latestTs = ts;
+    }
+  }
+  if (latestTs > 0 && latestTs > state.chat.lastReadSentMs) {
+    state.chat.lastReadSentMs = latestTs;
+    updateMyPresence({
+      lastReadChatMillis: latestTs,
+      readReceiptsEnabled: true
+    });
+  }
+}
+
+async function setReadReceiptsEnabled(enabled) {
+  state.prefs.readReceiptsEnabled = Boolean(enabled);
+  savePrefs(state.prefs);
+  playSound("SWITCH_TOGGLE");
+  const idx = state.members.findIndex((m) => m.userId === myUid());
+  if (idx >= 0) state.members[idx].readReceiptsEnabled = Boolean(enabled);
+  render();
+  if (isCloudReady()) {
+    await updateMyPresence({ readReceiptsEnabled: Boolean(enabled) });
+    if (enabled) markLatestPartnerMessagesRead();
+  }
+}
+
+async function sendVirtualHugWithReply() {
+  const isEn = state.lang === "en";
+  const hugText = isEn
+    ? "🫂 Hug returned with all my love! 💖"
+    : "🫂 ¡Abrazo devuelto con todo mi amor! 💖";
+  const ok = await sendChatMessage({
+    text: hugText,
+    stickerEmoji: "🫂",
+    msgType: "hug"
+  });
+  if (ok && isCloudReady()) {
+    await updateMyPresence({ lastHugAtNow: true });
+  }
+  return ok;
+}
+
+async function sendChatMessage(rawTextOrOpts, legacyStickerEmoji = null) {
+  const opts = typeof rawTextOrOpts === "object" && rawTextOrOpts !== null
+    ? rawTextOrOpts
+    : { text: rawTextOrOpts, stickerEmoji: legacyStickerEmoji };
+
+  if (state.chat.isSendCooldown) return false;
+  const cleanText = String(opts.text || "").trim().slice(0, 4000);
+  const stickerEmoji = opts.stickerEmoji ? String(opts.stickerEmoji).slice(0, 32) : null;
+  const audioBase64 = opts.audioBase64 ? sanitizeBase64(opts.audioBase64).slice(0, MAX_VOICE_BASE64) : null;
+  const audioDurationSec = typeof opts.audioDurationSec === "number"
+    ? Math.max(0, Math.min(120, Math.floor(opts.audioDurationSec)))
+    : null;
+  const imageBase64 = opts.imageBase64 ? sanitizeBase64(opts.imageBase64).slice(0, MAX_IMAGE_BASE64) : null;
+  const mediaUrl = opts.mediaUrl ? String(opts.mediaUrl).trim().slice(0, 500) : null;
+
+  if (!cleanText && !stickerEmoji && !audioBase64 && !imageBase64) return false;
+
+  const allowedTypes = new Set(["text", "letter", "quiz", "voice", "hug", "call_invite", "sticker", "karaoke", "plan", "fitness", "noteit", "video_call", "voice_call"]);
+  let msgType = opts.msgType && allowedTypes.has(opts.msgType) ? opts.msgType : (stickerEmoji && !cleanText ? "sticker" : "text");
+  const finalText = cleanText || stickerEmoji || (msgType === "noteit" ? "🎨 Dibujo NoteIt" : "");
+
+  const reply = opts.skipReply ? null : state.chat.replyingTo;
+  const replyToId = reply?.id ? String(reply.id).trim().slice(0, 128) : null;
+  const replyToSenderName = reply?.senderName ? String(reply.senderName).trim().slice(0, 60) : null;
+  const replyToPreview = reply ? buildReplyPreview(reply, state.lang).slice(0, 160) : null;
+
+  state.chat.isSendCooldown = true;
+  state.chat.lastActionSentBySelf = true;
+  setTypingActive(false);
+
+  const uid = myUid();
+  const senderName = (state.user?.displayName || state.profile?.boyfriendName || t(state.lang, "weeklyMine")).trim().slice(0, 60) || "Tú";
   const coupleId = state.profile?.coupleId || "preview";
   const msgId = makeLocalId("msg");
   const now = Date.now();
-  const msgType = stickerEmoji && !cleanText ? "sticker" : "text";
-  const finalText = cleanText || stickerEmoji;
 
   const localMsg = {
     id: msgId,
@@ -2035,16 +2319,29 @@ async function sendChatMessage(rawText, stickerEmoji = null) {
     senderName,
     memberUids: memberUids(),
     messageText: finalText,
-    stickerEmoji: stickerEmoji || null,
+    stickerEmoji,
     msgType,
+    audioBase64,
+    audioDurationSec,
+    imageBase64,
+    mediaUrl,
+    replyToId,
+    replyToSenderName,
+    replyToPreview,
     heartReaction: false,
     reactionEmoji: null,
-    createdAtMs: now
+    createdAtMs: now,
+    _localPending: true
   };
+  state.chat.replyingTo = null;
+  state.chat.activeReactionPickerId = null;
+  state.chat.unreadWhileScrolledUp = 0;
   state.messages = [...state.messages, localMsg].slice(-200);
   persistCache();
   render();
   scrollChatToBottom();
+
+  setTimeout(() => { state.chat.isSendCooldown = false; }, 450);
 
   if (isCloudReady()) {
     try {
@@ -2060,31 +2357,47 @@ async function sendChatMessage(rawText, stickerEmoji = null) {
         createdAt: fsMod.serverTimestamp(),
         updatedAt: fsMod.serverTimestamp()
       };
-      if (stickerEmoji) payload.stickerEmoji = String(stickerEmoji).slice(0, 32);
+      if (stickerEmoji) payload.stickerEmoji = stickerEmoji;
+      if (audioBase64) payload.audioBase64 = audioBase64;
+      if (audioDurationSec !== null) payload.audioDurationSec = audioDurationSec;
+      if (imageBase64) payload.imageBase64 = imageBase64;
+      if (mediaUrl) payload.mediaUrl = mediaUrl;
+      if (replyToId) payload.replyToId = replyToId;
+      if (replyToSenderName) payload.replyToSenderName = replyToSenderName;
+      if (replyToPreview) payload.replyToPreview = replyToPreview;
       await fsMod.setDoc(fsMod.doc(db, "couples", coupleId, "messages", msgId), payload);
+      localMsg._localPending = false;
+      state.syncError = null;
     } catch (err) {
       console.warn("Send chat failed:", err);
+      playSound("ERROR");
       state.syncError = describeFirebaseError(err, "messages_write");
-      showToast(state.syncError.message);
+      showToast(`${state.syncError.code}: ${state.syncError.message}`);
       render();
       return false;
     }
   }
-  playSound("MSG_SENT");
+  playSound(msgType === "hug" ? "HEARTBEAT" : msgType === "voice" ? "WHISPER" : "MSG_SENT");
+  if (msgType !== "text") triggerHeartPulse();
   showToast(t(state.lang, "chatSentToast"));
   return true;
 }
 
-async function toggleChatHeart(msg) {
-  const nextHeart = !msg.heartReaction;
-  const nextEmoji = nextHeart ? "❤️" : null;
+async function reactToChatMessage(msg, emoji) {
+  if (!msg || !msg.id) return;
+  const currentEmoji = msg.reactionEmoji || (msg.heartReaction ? "❤️" : null);
+  const nextEmoji = currentEmoji === emoji ? null : String(emoji || "").trim().slice(0, 16) || null;
+  const nextHeart = nextEmoji !== null;
+
   msg.heartReaction = nextHeart;
   msg.reactionEmoji = nextEmoji;
-  if (nextHeart) {
+  state.chat.activeReactionPickerId = null;
+
+  if (nextHeart && (nextEmoji === "❤️" || nextEmoji === "🫂" || nextEmoji === "🥰")) {
     playSound("HEARTBEAT");
     triggerHeartPulse();
   } else {
-    playSound("TAP");
+    playSound("CHIP_SELECT");
   }
   persistCache();
   render();
@@ -2097,20 +2410,228 @@ async function toggleChatHeart(msg) {
         reactionEmoji: nextEmoji,
         updatedAt: fsMod.serverTimestamp()
       });
+      state.syncError = null;
     } catch (err) {
       console.warn("React chat failed:", err);
       playSound("ERROR");
       state.syncError = describeFirebaseError(err, "messages_react");
-      showToast(state.syncError.message);
+      showToast(`${state.syncError.code}: ${state.syncError.message}`);
       render();
     }
   }
 }
 
-function scrollChatToBottom() {
+async function toggleChatHeart(msg) {
+  const current = msg?.reactionEmoji || (msg?.heartReaction ? "❤️" : null);
+  await reactToChatMessage(msg, current === null ? "❤️" : current);
+}
+
+async function saveChatMemoryItem({ memoryType, title, body, emoji, imageBase64 = null }) {
+  const uid = myUid();
+  const coupleId = state.profile?.coupleId || "preview";
+  const cleanTitle = String(title || "Recuerdo").trim().slice(0, 160) || "Recuerdo";
+  const cleanBody = String(body || "").trim().slice(0, 4000);
+  const safeImg = imageBase64 ? sanitizeBase64(imageBase64).slice(0, MAX_IMAGE_BASE64) : null;
+  const memId = makeLocalId("mem");
+
+  state.memories = [
+    ...state.memories,
+    {
+      id: memId,
+      coupleId,
+      authorUid: uid,
+      memberUids: memberUids(),
+      memoryType,
+      title: cleanTitle,
+      body: cleanBody,
+      emoji: emoji || "💌",
+      imageBase64: safeImg,
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now()
+    }
+  ];
+  persistCache();
+
+  if (isCloudReady()) {
+    try {
+      const { db, fsMod } = state.fb;
+      const payload = {
+        coupleId,
+        authorUid: uid,
+        memberUids: memberUids(),
+        memoryType,
+        title: cleanTitle,
+        body: cleanBody,
+        emoji: emoji || "💌",
+        createdAt: fsMod.serverTimestamp(),
+        updatedAt: fsMod.serverTimestamp()
+      };
+      if (safeImg) payload.imageBase64 = safeImg;
+      await fsMod.setDoc(fsMod.doc(db, "couples", coupleId, "memories", memId), payload);
+      state.syncError = null;
+    } catch (err) {
+      console.warn("saveChatMemoryItem failed:", err);
+      playSound("ERROR");
+      state.syncError = describeFirebaseError(err, "memories_write");
+      showToast(`${state.syncError.code}: ${state.syncError.message}`);
+      render();
+      return false;
+    }
+  }
+  playSound("SUCCESS");
+  triggerHeartPulse();
+  showToast(memoryType === "noteit"
+    ? (state.lang === "en" ? "NoteIt saved to gallery 🎨" : "Dibujo NoteIt guardado en galería 🎨")
+    : (state.lang === "en" ? "Saved to Love Jar 💌" : "Guardado en el frasco de recuerdos 💌"));
+  return true;
+}
+
+async function saveChatLetterToJar(msg) {
+  const cleaned = String(msg.messageText || "")
+    .replace(/^\[CARTA_ROMANTICA\]:/, "")
+    .replace(/^\[DUELO_PREGUNTAS\]:/, "")
+    .trim();
+  const title = state.lang === "en"
+    ? `Letter from ${msg.senderName || "Partner"}`
+    : `Carta de ${msg.senderName || "Tu pareja"}`;
+  await saveChatMemoryItem({ memoryType: "note", title, body: cleaned, emoji: "💌" });
+}
+
+async function saveChatNoteItToGallery(msg) {
+  if (!msg.imageBase64) return;
+  const title = state.lang === "en"
+    ? `NoteIt from ${msg.senderName || "Partner"}`
+    : `NoteIt de ${msg.senderName || "Tu pareja"}`;
+  await saveChatMemoryItem({
+    memoryType: "noteit",
+    title,
+    body: "NoteIt guardado desde el chat",
+    emoji: "🎨",
+    imageBase64: msg.imageBase64
+  });
+}
+
+async function handleVoiceToggleClick() {
+  const isEn = state.lang === "en";
+  if (state.chat.isRecording) {
+    const result = await voiceRecorder.stopAndEncode();
+    state.chat.isRecording = false;
+    state.chat.recordingSec = 0;
+    if (!result || result.error) {
+      playSound("ERROR");
+      state.chat.voiceError = isEn
+        ? "Audio is empty or too large (max 15s / ~240 KB)."
+        : "El audio está vacío o es muy largo (máx. 15s / ~240 KB).";
+      render();
+      return;
+    }
+    state.chat.voiceError = result.isWebmFallback
+      ? (isEn
+          ? "Note: your browser recorded in WebM; iPhone Safari uses M4A/AAC matching Android."
+          : "Nota: este navegador grabó en WebM; en iPhone Safari se graba en M4A/AAC compatible con Android.")
+      : "";
+    await sendChatMessage({
+      text: isEn ? `🎙️ Voice note (${result.durationSec}s)` : `🎙️ Nota de voz (${result.durationSec}s)`,
+      msgType: "voice",
+      audioBase64: result.base64,
+      audioDurationSec: result.durationSec
+    });
+    return;
+  }
+
+  state.chat.voiceError = "";
+  const started = await voiceRecorder.start({
+    onTick: (sec) => {
+      state.chat.recordingSec = sec;
+      const timerNode = document.getElementById("chat-rec-timer");
+      if (timerNode) timerNode.textContent = `${isEn ? "Recording…" : "Grabando…"} ${sec}s / 15s`;
+    },
+    onAutoStop: () => {
+      if (state.chat.isRecording) handleVoiceToggleClick();
+    }
+  });
+  if (started.ok) {
+    state.chat.isRecording = true;
+    state.chat.recordingSec = 0;
+    playSound("WHISPER");
+  } else {
+    playSound("ERROR");
+    if (started.reason === "permission") {
+      state.chat.voiceError = isEn
+        ? "Enable microphone permission to send voice notes."
+        : "Activa el permiso de micrófono para enviar notas de voz.";
+    } else if (started.reason === "unsupported") {
+      state.chat.voiceError = isEn
+        ? "This browser does not support audio recording."
+        : "Este navegador no admite grabación de audio.";
+    } else {
+      state.chat.voiceError = isEn
+        ? "Could not start voice recording."
+        : "No se pudo iniciar la grabación de voz.";
+    }
+  }
+  render();
+}
+
+function handleVoiceCancelClick() {
+  voiceRecorder.stopSilently();
+  state.chat.isRecording = false;
+  state.chat.recordingSec = 0;
+  playSound("TAP");
+  render();
+}
+
+function handlePlayVoice(msg) {
+  if (!msg || !msg.audioBase64) return;
+  playSound("TAP");
+  if (state.chat.playingMessageId === msg.id) {
+    voicePlayer.stop();
+    state.chat.playingMessageId = null;
+    render();
+    return;
+  }
+  state.chat.voiceError = "";
+  state.chat.playingMessageId = msg.id;
+  render();
+  voicePlayer.playBase64(
+    msg.id,
+    msg.audioBase64,
+    () => {
+      state.chat.playingMessageId = null;
+      render();
+    },
+    () => {
+      state.chat.playingMessageId = null;
+      state.chat.voiceError = state.lang === "en"
+        ? "Could not play this audio format in your browser."
+        : "No se pudo reproducir este formato de audio en este navegador.";
+      render();
+    }
+  );
+}
+
+function jumpToMessageById(msgId) {
+  if (!msgId) return;
+  const node = document.getElementById(`chat-msg-${msgId}`);
+  if (node) {
+    node.scrollIntoView({ behavior: "smooth", block: "center" });
+    state.chat.highlightMsgId = msgId;
+    node.classList.add("is-highlight");
+    setTimeout(() => {
+      node.classList.remove("is-highlight");
+      if (state.chat.highlightMsgId === msgId) state.chat.highlightMsgId = "";
+    }, 1400);
+  }
+}
+
+function scrollChatToBottom(smooth = false) {
   requestAnimationFrame(() => {
     const box = document.getElementById("chat-messages-box");
-    if (box) box.scrollTop = box.scrollHeight;
+    if (box) {
+      box.scrollTo({ top: box.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+      state.chat.isNearBottom = true;
+      state.chat.lastScrollTop = box.scrollTop;
+    }
   });
 }
 
@@ -2803,11 +3324,31 @@ function visibleNavItems() {
 }
 
 function setTab(tabId) {
+  if (state.tab === "chat" && tabId !== "chat") {
+    setTypingActive(false);
+    voicePlayer.stop();
+    state.chat.playingMessageId = null;
+    if (state.chat.isRecording) {
+      voiceRecorder.stopSilently();
+      state.chat.isRecording = false;
+      state.chat.recordingSec = 0;
+    }
+    state.chat.showHeaderMenu = false;
+    state.chat.activeReactionPickerId = null;
+  }
   if (state.tab !== tabId) playSound("NAV_TAB");
   state.tab = tabId;
+  ensureChatPresenceTimer();
   render();
-  if (tabId === "chat") scrollChatToBottom();
-  else window.scrollTo({ top: 0, behavior: "smooth" });
+  if (tabId === "chat") {
+    state.chat.initialScrollDone = false;
+    state.chat.unreadWhileScrolledUp = 0;
+    scrollChatToBottom();
+    markLatestPartnerMessagesRead();
+    updateMyPresence({ onlineNow: true, lastActiveAtMillis: Date.now() });
+  } else {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 }
 
 function statusBadgeInfo() {
@@ -3490,56 +4031,348 @@ function renderMomentsView() {
 // View 4: Settings (Ajustes)
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
-// View 4: Couple Chat (Real-time Firestore messages)
+// View 4: Couple Chat (Full Android CoupleChatScreen.kt Parity)
 // ---------------------------------------------------------------------------
+function renderChatAvatar(name, avatarBase64, photoUrl, small = false) {
+  const initial = (String(name || "💞").trim()[0] || "💞").toUpperCase();
+  const safeB64 = avatarBase64 ? sanitizeBase64(avatarBase64) : "";
+  const hasPhoto = !safeB64 && typeof photoUrl === "string" && /^https?:\/\//i.test(photoUrl);
+  const img = safeB64
+    ? el("img", { src: `data:image/jpeg;base64,${safeB64}`, alt: `Avatar de ${name || ""}` })
+    : hasPhoto
+      ? el("img", { src: photoUrl, alt: `Avatar de ${name || ""}`, onerror: (e) => { e.target.replaceWith(document.createTextNode(initial)); } })
+      : el("span", { text: initial });
+  return el("div", { class: `chat-avatar${small ? " sm" : ""}` }, [img]);
+}
+
 function renderChatView() {
+  const isEn = state.lang === "en";
   const phase = getSyncPhase();
   const uid = myUid();
+  const selfStatus = getSelfMemberStatus();
+  const partnerStatus = getPartnerMemberStatus();
+  const partnerName = getChatPartnerName();
+  const presence = getChatPresenceInfo();
+  const canShowReadReceipt = Boolean(
+    state.prefs.readReceiptsEnabled &&
+    selfStatus?.readReceiptsEnabled !== false &&
+    partnerStatus?.readReceiptsEnabled !== false
+  );
+
+  const hasDraft = state.chat.draft.trim().length > 0;
   const msgInput = el("input", {
+    id: "chat-message-input",
     type: "text",
     class: "input",
     maxlength: 4000,
-    placeholder: t(state.lang, "chatPlaceholder"),
+    value: state.chat.draft,
+    placeholder: state.chat.isRecording
+      ? (isEn ? "Recording voice note…" : "Grabando nota de voz…")
+      : t(state.lang, "chatPlaceholder"),
+    disabled: state.chat.isRecording,
+    oninput: (e) => {
+      const next = e.target.value;
+      state.chat.draft = next;
+      setTypingActive(next.trim().length > 0);
+      const actionBtn = document.getElementById("chat-send-mic-btn");
+      if (actionBtn && !state.chat.isRecording) {
+        const draftNow = next.trim().length > 0;
+        actionBtn.classList.toggle("is-send", draftNow);
+        actionBtn.textContent = draftNow ? "➤" : "🎙️";
+        actionBtn.setAttribute("aria-label", draftNow ? t(state.lang, "chatSend") : (isEn ? "Record voice note" : "Grabar nota de voz"));
+      }
+    },
     onkeydown: async (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        const val = msgInput.value;
+        const val = state.chat.draft;
+        if (!val.trim()) return;
+        state.chat.draft = "";
         msgInput.value = "";
-        await sendChatMessage(val);
+        await sendChatMessage({ text: val });
       }
     }
   });
 
   const stickers = ["❤️", "🥰", "🎄", "🫂", "💋", "✨", "🎁", "❄️"];
-  const msgNodes = state.messages.length === 0
-    ? [el("div", { class: "empty-note", text: t(state.lang, "chatEmpty") })]
-    : state.messages.map((m) => {
-        const mine = m.senderUid === uid;
-        const isStickerOnly = m.msgType === "sticker" || (m.stickerEmoji && (!m.messageText || m.messageText === m.stickerEmoji));
-        const bodyText = m.msgType === "voice"
-          ? `🎤 ${t(state.lang, "chatVoiceNoteFallback")}`
-          : (m.msgType === "noteit" || m.imageBase64)
-            ? `🖼️ ${m.messageText || t(state.lang, "chatImageNoteFallback")}`
-            : (m.messageText || m.stickerEmoji || "");
-        const timeText = m.createdAtMs ? new Date(m.createdAtMs).toLocaleTimeString(state.lang, { hour: "2-digit", minute: "2-digit" }) : "";
+  const msgItems = [];
 
-        return el("div", { class: `chat-row ${mine ? "mine" : "partner"}` }, [
-          el("div", { class: isStickerOnly ? "chat-bubble-sticker" : "chat-bubble" }, [
-            m.replyToPreview ? el("div", { class: "chat-quote", text: `${m.replyToSenderName || ""}: ${m.replyToPreview}` }) : null,
-            el("span", { text: bodyText })
-          ]),
-          el("div", { class: "chat-meta" }, [
-            el("span", { text: `${mine ? t(state.lang, "weeklyMine") : (m.senderName || t(state.lang, "weeklyPartner"))}${timeText ? ` · ${timeText}` : ""}` }),
-            el("button", {
-              type: "button",
-              class: `chat-react-btn ${m.heartReaction ? "active" : ""}`,
-              "aria-label": t(state.lang, "chatReactHint"),
-              text: m.heartReaction ? (m.reactionEmoji || "❤️") : "🤍",
-              onclick: () => toggleChatHeart(m)
-            })
+  if (state.messages.length === 0) {
+    msgItems.push(el("div", { class: "chat-empty-card" }, [
+      el("div", { style: { fontSize: "2rem" }, text: "💌" }),
+      el("div", { style: { fontFamily: "var(--font-display)", fontWeight: "800", fontSize: "1.05rem" }, text: isEn ? "Your private real-time chat" : "Tu chat privado en tiempo real" }),
+      el("div", { style: { fontSize: "0.82rem", color: "var(--text-muted)" }, text: isEn ? "Send voice notes, NoteIt drawings, hugs or letters from the menu." : "Envía notas de voz, dibujos NoteIt, abrazos o cartas desde el menú." })
+    ]));
+  } else {
+    state.messages.forEach((m, index) => {
+      const prev = state.messages[index - 1];
+      if (index === 0 || !isSameCalendarDay(m.createdAtMs, prev?.createdAtMs)) {
+        msgItems.push(el("div", { class: "chat-date-pill", text: formatChatDateHeader(m.createdAtMs, state.lang) }));
+      }
+
+      const mine = m.senderUid === uid;
+      const msgKey = m.id || `${index}_${m.senderUid}`;
+      const isSpecialLetter = m.msgType === "letter" || String(m.messageText || "").startsWith("[CARTA_ROMANTICA]:");
+      const isQuizDuel = m.msgType === "quiz" || String(m.messageText || "").startsWith("[DUELO_PREGUNTAS]:");
+      const isVoice = m.msgType === "voice" && Boolean(m.audioBase64);
+      const isNoteIt = Boolean(m.imageBase64);
+      const isHug = m.msgType === "hug";
+      const isVideoCall = m.msgType === "video_call";
+      const isVoiceCall = m.msgType === "voice_call" || m.msgType === "call_invite";
+      const isStickerOnly = m.msgType === "sticker" && Boolean(m.stickerEmoji);
+      const isSpecialBubble = isSpecialLetter || isQuizDuel || isVideoCall || isVoiceCall;
+      const activeReaction = (m.reactionEmoji && String(m.reactionEmoji).trim()) || (m.heartReaction ? "❤️" : null);
+      const showPicker = state.chat.activeReactionPickerId === msgKey;
+      const isPlayingVoice = state.chat.playingMessageId === m.id;
+      const isSeenByPartner = mine &&
+        canShowReadReceipt &&
+        Number(m.createdAtMs || 0) > 0 &&
+        Number(partnerStatus?.lastReadChatMillis || 0) >= Number(m.createdAtMs || 0);
+      const timeText = m.createdAtMs ? new Date(m.createdAtMs).toLocaleTimeString(state.lang, { hour: "2-digit", minute: "2-digit" }) : (isEn ? "Now" : "Ahora");
+
+      const contentNodes = [];
+      contentNodes.push(el("div", { class: "chat-sender-name", text: m.senderName || (mine ? t(state.lang, "weeklyMine") : partnerName) }));
+
+      if (m.replyToPreview) {
+        contentNodes.push(el("button", {
+          type: "button",
+          class: "chat-quote-v2",
+          onclick: (e) => {
+            e.stopPropagation();
+            if (m.replyToId) jumpToMessageById(m.replyToId);
+          }
+        }, [
+          el("span", { class: "chat-quote-bar" }),
+          el("span", { class: "chat-quote-content" }, [
+            el("div", { class: "chat-quote-sender", text: m.replyToSenderName || (isEn ? "Message" : "Mensaje") }),
+            el("div", { class: "chat-quote-preview", text: m.replyToPreview })
           ])
-        ]);
-      });
+        ]));
+      }
+
+      if (isStickerOnly) {
+        contentNodes.push(el("div", { class: "chat-sticker-large", text: m.stickerEmoji }));
+      } else if (isHug) {
+        contentNodes.push(el("div", { class: "chat-hug-head" }, [
+          el("span", { class: "chat-hug-emoji", text: "🫂" }),
+          el("div", {}, [
+            el("div", { class: "chat-hug-title", text: isEn ? "Virtual hug" : "Abrazo virtual" }),
+            el("div", { class: "chat-body-text", text: m.messageText || (isEn ? "I sent you a virtual hug and heartbeat!" : "¡Te mandé un abrazo virtual y latido de corazón!") })
+          ])
+        ]));
+        if (!mine) {
+          contentNodes.push(el("button", {
+            type: "button",
+            class: "btn btn-ghost btn-sm",
+            style: { width: "100%", marginTop: "4px" },
+            "data-testid": "chat_return_hug_button",
+            text: `🫂 ${isEn ? "Return hug" : "Devolver abrazo"}`,
+            onclick: (e) => {
+              e.stopPropagation();
+              sendVirtualHugWithReply();
+            }
+          }));
+        }
+      } else if (isNoteIt) {
+        const safeImg = sanitizeBase64(m.imageBase64);
+        contentNodes.push(el("div", { class: "chat-badge-label", text: isEn ? "Shared NoteIt Drawing" : "Dibujo NoteIt Compartido" }));
+        if (safeImg) {
+          contentNodes.push(el("img", {
+            class: "chat-noteit-img",
+            src: `data:image/jpeg;base64,${safeImg}`,
+            alt: m.messageText || "Dibujo NoteIt"
+          }));
+        }
+        if (m.messageText) {
+          contentNodes.push(el("div", { class: "chat-body-text", text: m.messageText }));
+        }
+        contentNodes.push(el("button", {
+          type: "button",
+          class: "btn btn-ghost btn-sm",
+          style: { width: "100%" },
+          "data-testid": "chat_save_noteit_button",
+          text: `🔖 ${isEn ? "Save to gallery" : "Guardar"}`,
+          onclick: (e) => {
+            e.stopPropagation();
+            saveChatNoteItToGallery(m);
+          }
+        }));
+      } else if (isVideoCall) {
+        contentNodes.push(el("div", { class: "chat-badge-label", text: isEn ? "Video Call Invite" : "Invitación a Videollamada" }));
+        contentNodes.push(el("div", { class: "chat-body-text", text: m.messageText || "" }));
+      } else if (isVoiceCall) {
+        contentNodes.push(el("div", { class: "chat-badge-label", text: isEn ? "Voice Call" : "Llamada de Voz" }));
+        contentNodes.push(el("div", { class: "chat-body-text", text: m.messageText || "" }));
+      } else if (isVoice) {
+        const dur = Math.max(1, Number(m.audioDurationSec) || 1);
+        contentNodes.push(el("div", { class: "chat-voice-row" }, [
+          el("button", {
+            type: "button",
+            class: "chat-voice-play",
+            "aria-label": isPlayingVoice ? (isEn ? "Stop audio" : "Detener audio") : (isEn ? "Play audio" : "Reproducir audio"),
+            "data-testid": "chat_voice_play_button",
+            text: isPlayingVoice ? "■" : "▶",
+            onclick: (e) => {
+              e.stopPropagation();
+              handlePlayVoice(m);
+            }
+          }),
+          el("div", { class: "chat-voice-info" }, [
+            el("div", { class: "chat-voice-title", text: isPlayingVoice ? (isEn ? "Playing…" : "Reproduciendo…") : (isEn ? "Voice note" : "Nota de voz") }),
+            el("div", { class: "chat-voice-dur", text: isEn ? `Duration: ${dur}s` : `Duración: ${dur} s` })
+          ])
+        ]));
+      } else {
+        const displayBody = String(m.messageText || "")
+          .replace(/^\[CARTA_ROMANTICA\]:/, "")
+          .replace(/^\[DUELO_PREGUNTAS\]:/, "")
+          .trim();
+        if (isSpecialLetter) {
+          contentNodes.push(el("div", { class: "chat-badge-label", text: isEn ? "Special letter" : "Carta especial" }));
+        } else if (isQuizDuel) {
+          contentNodes.push(el("div", { class: "chat-badge-label", text: isEn ? "Couple challenge" : "Reto de pareja" }));
+        } else if (m.msgType === "karaoke") {
+          contentNodes.push(el("div", { class: "chat-badge-label", text: isEn ? "Couple karaoke" : "Karaoke en pareja" }));
+        } else if (m.msgType === "plan") {
+          contentNodes.push(el("div", { class: "chat-badge-label", text: isEn ? "Date plan" : "Plan de cita" }));
+        }
+        contentNodes.push(el("div", { class: `chat-body-text${isSpecialLetter ? " is-letter" : ""}`, text: displayBody }));
+      }
+
+      contentNodes.push(el("div", { class: "chat-bubble-footer" }, [
+        el("div", { class: "chat-footer-left" }, [
+          el("span", { text: timeText }),
+          mine ? el("span", {
+            class: `chat-seen-tick${isSeenByPartner ? " is-seen" : ""}`,
+            "aria-label": isSeenByPartner ? (isEn ? "Seen" : "Visto") : (isEn ? "Sent" : "Enviado"),
+            text: m._localPending ? "✓" : (isSeenByPartner ? `✓✓ ${isEn ? "Seen" : "Visto"}` : "✓✓")
+          }) : null,
+          activeReaction ? el("button", {
+            type: "button",
+            class: "chat-reaction-chip",
+            text: activeReaction,
+            onclick: (e) => {
+              e.stopPropagation();
+              playSound("CARD_OPEN");
+              state.chat.activeReactionPickerId = showPicker ? null : msgKey;
+              render();
+            }
+          }) : null
+        ]),
+        el("div", { class: "chat-footer-actions" }, [
+          el("button", {
+            type: "button",
+            class: "chat-mini-act",
+            "aria-label": isEn ? "Reply message" : "Responder mensaje",
+            title: isEn ? "Reply" : "Responder",
+            text: "↩",
+            onclick: (e) => {
+              e.stopPropagation();
+              playSound("TAP");
+              state.chat.activeReactionPickerId = null;
+              state.chat.replyingTo = m;
+              render();
+              document.getElementById("chat-message-input")?.focus();
+            }
+          }),
+          (isSpecialLetter || isQuizDuel) ? el("button", {
+            type: "button",
+            class: "chat-mini-act",
+            "aria-label": isEn ? "Save to jar" : "Guardar al frasco",
+            title: isEn ? "Save to jar" : "Guardar al frasco",
+            text: "🔖",
+            onclick: (e) => {
+              e.stopPropagation();
+              saveChatLetterToJar(m);
+            }
+          }) : null,
+          el("button", {
+            type: "button",
+            class: "chat-mini-act",
+            "aria-label": t(state.lang, "chatReactHint"),
+            text: activeReaction ? "❤️" : "🤍",
+            onclick: (e) => {
+              e.stopPropagation();
+              toggleChatHeart(m);
+            }
+          })
+        ])
+      ]));
+
+      const reactionPicker = showPicker ? el("div", { class: "chat-reaction-picker", onclick: (e) => e.stopPropagation() }, [
+        ...REACTION_CHOICES.map((emoji) => el("button", {
+          type: "button",
+          class: `chat-rx-emoji${activeReaction === emoji ? " active" : ""}`,
+          text: emoji,
+          onclick: () => reactToChatMessage(m, emoji)
+        })),
+        el("button", {
+          type: "button",
+          class: "chat-rx-reply",
+          text: `↩ ${isEn ? "Reply" : "Resp."}`,
+          onclick: () => {
+            playSound("TAP");
+            state.chat.activeReactionPickerId = null;
+            state.chat.replyingTo = m;
+            render();
+            document.getElementById("chat-message-input")?.focus();
+          }
+        })
+      ]) : null;
+
+      msgItems.push(el("div", {
+        id: `chat-msg-${m.id}`,
+        class: `chat-msg-col ${mine ? "mine" : "partner"}${state.chat.highlightMsgId === m.id ? " is-highlight" : ""}`
+      }, [
+        reactionPicker,
+        el("div", { class: "chat-msg-line" }, [
+          (!mine && state.chat.showBubbleAvatars)
+            ? renderChatAvatar(m.senderName || partnerName, partnerStatus?.avatarBase64, partnerStatus?.photoUrl, true)
+            : null,
+          el("div", {
+            class: `chat-bubble-v2${isHug ? " is-hug" : ""}${isSpecialBubble ? " is-special" : ""}`,
+            onclick: () => {
+              playSound("CARD_OPEN");
+              state.chat.showHeaderMenu = false;
+              state.chat.activeReactionPickerId = showPicker ? null : msgKey;
+              render();
+            }
+          }, contentNodes)
+        ])
+      ]));
+    });
+  }
+
+  const messagesBox = el("div", {
+    id: "chat-messages-box",
+    class: "chat-messages",
+    onscroll: (e) => {
+      const box = e.currentTarget;
+      state.chat.lastScrollTop = box.scrollTop;
+      const distFromBottom = box.scrollHeight - box.scrollTop - box.clientHeight;
+      const near = distFromBottom < 90;
+      if (near !== state.chat.isNearBottom) {
+        state.chat.isNearBottom = near;
+        if (near) state.chat.unreadWhileScrolledUp = 0;
+        const btn = document.getElementById("chat-scroll-bottom-btn");
+        if (btn) btn.style.display = near ? "none" : "inline-flex";
+      }
+    }
+  }, msgItems);
+
+  requestAnimationFrame(() => {
+    const box = document.getElementById("chat-messages-box");
+    if (!box) return;
+    if (!state.chat.initialScrollDone) {
+      box.scrollTop = box.scrollHeight;
+      state.chat.initialScrollDone = true;
+      state.chat.isNearBottom = true;
+    } else if (state.chat.isNearBottom) {
+      box.scrollTop = box.scrollHeight;
+    } else if (state.chat.lastScrollTop > 0) {
+      box.scrollTop = state.chat.lastScrollTop;
+    }
+  });
 
   const needsLink = phase === "no_config" || phase === "need_login" || phase === "no_couple";
 
@@ -3555,38 +4388,209 @@ function renderChatView() {
       ])
     ]) : null,
 
-    el("section", { class: "card chat-card" }, [
-      el("div", { class: "chat-header" }, [
-        el("div", {}, [
-          el("h3", { class: "card-title", text: `💬 ${t(state.lang, "chatTitle")}` }),
-          el("p", { class: "card-subtitle", text: t(state.lang, "chatSub") })
+    el("section", { class: "card chat-card-full" }, [
+      el("div", { class: "chat-header-android" }, [
+        el("div", { class: "chat-header-left" }, [
+          el("div", { class: "chat-avatar-wrap" }, [
+            renderChatAvatar(partnerName, partnerStatus?.avatarBase64, partnerStatus?.photoUrl, false),
+            el("span", {
+              id: "chat-partner-online-dot",
+              class: "chat-online-dot",
+              style: { display: (presence.isOnline || presence.isTyping) ? "block" : "none" }
+            })
+          ]),
+          el("div", { class: "chat-header-titles" }, [
+            el("div", { class: "chat-header-name", text: partnerName }),
+            el("div", {
+              id: "chat-presence-text",
+              class: `chat-header-presence${(presence.isTyping || presence.isOnline) ? " is-active" : ""}`,
+              text: presence.text
+            })
+          ])
+        ]),
+        el("div", { class: "chat-header-actions" }, [
+          el("button", {
+            type: "button",
+            class: "chat-icon-btn tonal",
+            "aria-label": t(state.lang, "chatRetry"),
+            title: t(state.lang, "chatRetry"),
+            onclick: retrySync
+          }, [el("span", { text: "↻" })]),
+          el("button", {
+            type: "button",
+            class: "chat-icon-btn tonal",
+            "aria-label": isEn ? "More options" : "Más opciones",
+            "data-testid": "chat_more_menu_button",
+            onclick: () => {
+              playSound("CARD_OPEN");
+              state.chat.showHeaderMenu = !state.chat.showHeaderMenu;
+              render();
+            }
+          }, [el("span", { text: "⋮" })])
+        ]),
+        state.chat.showHeaderMenu ? el("div", { class: "chat-menu-popover" }, [
+          el("button", {
+            type: "button",
+            class: "chat-menu-item",
+            text: `💌 ${isEn ? "Send letter" : "Enviar carta"}`,
+            onclick: () => {
+              playSound("CARD_OPEN");
+              state.chat.showHeaderMenu = false;
+              state.modal = { type: "letter_picker" };
+              renderModal();
+              render();
+            }
+          }),
+          el("button", {
+            type: "button",
+            class: "chat-menu-item",
+            text: `🫂 ${isEn ? "Send virtual hug" : "Enviar abrazo virtual"}`,
+            onclick: async () => {
+              state.chat.showHeaderMenu = false;
+              render();
+              await sendVirtualHugWithReply();
+            }
+          }),
+          el("button", {
+            type: "button",
+            class: "chat-menu-item",
+            text: `👤 ${state.chat.showBubbleAvatars ? (isEn ? "Hide avatars" : "Ocultar avatares") : (isEn ? "Show avatars" : "Mostrar avatares")}`,
+            onclick: () => {
+              playSound("SWITCH_TOGGLE");
+              state.chat.showBubbleAvatars = !state.chat.showBubbleAvatars;
+              state.chat.showHeaderMenu = false;
+              render();
+            }
+          }),
+          el("button", {
+            type: "button",
+            class: "chat-menu-item",
+            text: `${state.prefs.readReceiptsEnabled ? "✓✓" : "○"} ${isEn ? "Read receipts" : "Confirmación de lectura"}: ${state.prefs.readReceiptsEnabled ? (isEn ? "On" : "Activa") : (isEn ? "Off" : "Oculta")}`,
+            onclick: () => {
+              state.chat.showHeaderMenu = false;
+              setReadReceiptsEnabled(!state.prefs.readReceiptsEnabled);
+            }
+          })
+        ]) : null
+      ]),
+
+      !state.online ? el("div", {
+        class: "chat-banner-strip offline",
+        text: isEn ? "Offline · Messages will sync when back online" : "Sin conexión · Tus mensajes se enviarán al volver la red"
+      }) : null,
+
+      state.chat.voiceError ? el("div", { class: "chat-banner-strip error" }, [
+        el("span", { text: state.chat.voiceError }),
+        el("button", {
+          type: "button",
+          class: "chat-mini-act",
+          "aria-label": isEn ? "Dismiss" : "Cerrar",
+          text: "✕",
+          onclick: () => { state.chat.voiceError = ""; render(); }
+        })
+      ]) : null,
+
+      el("div", { class: "chat-messages-wrap" }, [
+        messagesBox,
+        el("button", {
+          id: "chat-scroll-bottom-btn",
+          type: "button",
+          class: "chat-scroll-bottom-btn",
+          style: { display: (!state.chat.isNearBottom && state.messages.length > 0) ? "inline-flex" : "none" },
+          "data-testid": "chat_scroll_to_bottom_button",
+          onclick: () => {
+            playSound("NAV_TAB");
+            state.chat.unreadWhileScrolledUp = 0;
+            scrollChatToBottom(true);
+            const btn = document.getElementById("chat-scroll-bottom-btn");
+            if (btn) btn.style.display = "none";
+          }
+        }, [
+          el("span", { text: "↓" }),
+          state.chat.unreadWhileScrolledUp > 0
+            ? el("span", { class: "chat-unread-pill", text: state.chat.unreadWhileScrolledUp > 99 ? "99+" : String(state.chat.unreadWhileScrolledUp) })
+            : el("span", { text: isEn ? "Latest" : "Nuevos" })
+        ])
+      ]),
+
+      state.chat.replyingTo ? el("div", { class: "chat-reply-banner" }, [
+        el("span", { style: { color: "var(--primary)", fontWeight: "800" }, text: "↩" }),
+        el("div", { class: "chat-reply-banner-body" }, [
+          el("div", { class: "chat-reply-banner-title", text: isEn ? `Replying to ${state.chat.replyingTo.senderName || ""}` : `Respondiendo a ${state.chat.replyingTo.senderName || ""}` }),
+          el("div", { class: "chat-reply-banner-text", text: buildReplyPreview(state.chat.replyingTo, state.lang) })
         ]),
         el("button", {
           type: "button",
-          class: "btn btn-ghost btn-sm",
-          text: `↻ ${t(state.lang, "chatRetry")}`,
-          onclick: retrySync
+          class: "chat-mini-act",
+          "aria-label": isEn ? "Cancel reply" : "Cancelar respuesta",
+          text: "✕",
+          onclick: () => {
+            playSound("TAP");
+            state.chat.replyingTo = null;
+            render();
+          }
         })
-      ]),
-      el("div", { id: "chat-messages-box", class: "chat-messages" }, msgNodes),
+      ]) : null,
+
       el("div", { class: "chat-quick-bar" }, stickers.map((stk) =>
         el("button", {
           type: "button",
           class: "chat-sticker-btn",
           text: stk,
-          onclick: () => sendChatMessage("", stk)
+          onclick: () => sendChatMessage({ text: "", stickerEmoji: stk, msgType: "sticker" })
         })
       )),
-      el("div", { class: "chat-composer" }, [
-        msgInput,
+
+      el("div", { class: "chat-composer-v2" }, [
+        state.chat.isRecording
+          ? el("button", {
+              type: "button",
+              class: "chat-icon-btn",
+              "aria-label": isEn ? "Cancel recording" : "Cancelar grabación",
+              onclick: handleVoiceCancelClick
+            }, [el("span", { text: "✕" })])
+          : el("button", {
+              type: "button",
+              class: "chat-icon-btn",
+              "aria-label": "NoteIt",
+              title: isEn ? "Draw NoteIt" : "Dibujar NoteIt",
+              "data-testid": "chat_noteit_button",
+              onclick: () => {
+                if (!window.AmorDibujo?.open?.()) {
+                  playSound("ERROR");
+                  showToast(isEn ? "Sign in and link your partner first to draw NoteIt." : "Inicia sesión y vincula tu pareja primero para dibujar NoteIt.");
+                }
+              }
+            }, [el("span", { text: "🎨" })]),
+
+        state.chat.isRecording
+          ? el("div", { class: "chat-recording-bar" }, [
+              el("span", { class: "chat-rec-dot" }),
+              el("span", { id: "chat-rec-timer", text: `${isEn ? "Recording…" : "Grabando…"} ${state.chat.recordingSec}s / 15s` })
+            ])
+          : msgInput,
+
         el("button", {
+          id: "chat-send-mic-btn",
           type: "button",
-          class: "btn btn-primary",
-          text: t(state.lang, "chatSend"),
+          class: `chat-fab-btn${state.chat.isRecording ? " is-rec" : (hasDraft ? " is-send" : "")}`,
+          "aria-label": state.chat.isRecording
+            ? (isEn ? "Stop and send voice note" : "Detener y enviar nota de voz")
+            : hasDraft
+              ? t(state.lang, "chatSend")
+              : (isEn ? "Record voice note" : "Grabar nota de voz"),
+          "data-testid": "chat_send_button",
+          text: state.chat.isRecording ? "■" : (hasDraft ? "➤" : "🎙️"),
           onclick: async () => {
-            const val = msgInput.value;
-            msgInput.value = "";
-            await sendChatMessage(val);
+            if (state.chat.isRecording) {
+              await handleVoiceToggleClick();
+            } else if (state.chat.draft.trim().length > 0) {
+              const val = state.chat.draft;
+              state.chat.draft = "";
+              await sendChatMessage({ text: val });
+            } else {
+              await handleVoiceToggleClick();
+            }
           }
         })
       ])
@@ -4101,6 +5105,27 @@ function renderSettingsView() {
         el("label", { class: "switch" }, [animationsToggle, el("span", { class: "slider" })])
       ]),
 
+      el("div", { class: "toggle-row" }, [
+        el("div", {}, [
+          el("div", { style: { fontWeight: "700" }, text: state.lang === "en" ? "Read receipts (Seen ✓✓)" : "Confirmación de lectura (Visto ✓✓)" }),
+          el("div", {
+            style: { fontSize: "0.8rem", color: "var(--text-muted)" },
+            text: state.prefs.readReceiptsEnabled
+              ? (state.lang === "en" ? "Active · Shows when both read messages" : "Activa · Muestra cuando ambos leen los mensajes")
+              : (state.lang === "en" ? "Hidden · Read messages without sending seen receipts" : "Oculta · Navega y lee sin enviar marca de visto")
+          })
+        ]),
+        el("label", { class: "switch" }, [
+          el("input", {
+            type: "checkbox",
+            checked: state.prefs.readReceiptsEnabled,
+            "data-testid": "settings_read_receipts_switch",
+            onchange: (e) => setReadReceiptsEnabled(e.target.checked)
+          }),
+          el("span", { class: "slider" })
+        ])
+      ]),
+
       el("div", { class: "toggle-row", style: { flexDirection: "column", alignItems: "stretch" } }, [
         el("div", {}, [
           el("div", { style: { fontWeight: "700" }, text: `🎄 ${t(state.lang, "settingsTreeVis")}` }),
@@ -4260,6 +5285,7 @@ function renderModal() {
   else if (state.modal.type === "open_gift") panel = buildOpenGiftModal(state.modal.payload);
   else if (state.modal.type === "new_capsule") panel = buildNewCapsuleModal();
   else if (state.modal.type === "view_capsule") panel = buildViewCapsuleModal(state.modal.payload);
+  else if (state.modal.type === "letter_picker") panel = buildLetterPickerModal();
   else return closeModal();
 
   const backdrop = el("div", {
@@ -4463,6 +5489,36 @@ function buildViewCapsuleModal(cap) {
   ]);
 }
 
+function buildLetterPickerModal() {
+  const isEn = state.lang === "en";
+  const partnerName = getChatPartnerName();
+  const myName = state.user?.displayName || state.profile?.boyfriendName || (isEn ? "You" : "Tú");
+  return el("div", { class: "modal-panel stack-md", role: "dialog", "aria-modal": "true" }, [
+    el("div", { class: "modal-header", style: { marginBottom: "0" } }, [
+      el("h3", { class: "modal-title", text: isEn ? "Pick a Letter to Send 💌" : "Elige una Carta para Enviar 💌" }),
+      el("button", { type: "button", class: "icon-close", "aria-label": isEn ? "Close" : "Cerrar", text: "✕", onclick: closeModal })
+    ]),
+    el("div", { class: "chat-letter-list" }, LOVE_LETTERS_CATALOG.map((item) => {
+      const body = formatLoveText(item.text, partnerName, myName);
+      return el("button", {
+        type: "button",
+        class: "chat-letter-item",
+        onclick: async () => {
+          closeModal();
+          await sendChatMessage({
+            text: `[CARTA_ROMANTICA]: ${item.emoji} ${item.title}\n\n${body}`,
+            stickerEmoji: item.emoji,
+            msgType: "letter"
+          });
+        }
+      }, [
+        el("div", { class: "chat-letter-item-title", text: `${item.emoji} ${item.title}` }),
+        el("div", { class: "chat-letter-item-body", text: body })
+      ]);
+    }))
+  ]);
+}
+
 // ---------------------------------------------------------------------------
 // Main Render
 // ---------------------------------------------------------------------------
@@ -4473,7 +5529,7 @@ function syncSnowState() {
 
 function render() {
   const activeEl = document.activeElement;
-  const preserveIds = new Set(["pair-username-input", "pair-displayname-input", "pair-search-input", "home-mood-note-input"]);
+  const preserveIds = new Set(["pair-username-input", "pair-displayname-input", "pair-search-input", "home-mood-note-input", "chat-message-input"]);
   const focusId = activeEl && preserveIds.has(activeEl.id) ? activeEl.id : null;
   const selStart = focusId && typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : null;
   const selEnd = focusId && typeof activeEl.selectionEnd === "number" ? activeEl.selectionEnd : null;
@@ -4502,7 +5558,7 @@ function render() {
     }
   }
   syncSnowState();
-  if (state.tab === "chat") scrollChatToBottom();
+  ensureChatPresenceTimer();
 }
 
 // ---------------------------------------------------------------------------
@@ -4517,8 +5573,26 @@ runEntrySplash(state.themePrefs.themePreset, "v8.0.8");
 playSound("WELCOME");
 render();
 
-window.addEventListener("online", () => { state.online = true; render(); });
+window.addEventListener("online", () => {
+  state.online = true;
+  updateMyPresence({ onlineNow: true, lastActiveAtMillis: Date.now() });
+  render();
+});
 window.addEventListener("offline", () => { state.online = false; render(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    setTypingActive(false);
+    updateMyPresence({ onlineNow: false, lastActiveAtMillis: Date.now(), typingUntilMillis: 0 });
+  } else {
+    updateMyPresence({ onlineNow: true, lastActiveAtMillis: Date.now() });
+    if (state.tab === "chat") markLatestPartnerMessagesRead();
+  }
+});
+window.addEventListener("pagehide", () => {
+  voiceRecorder.stopSilently();
+  voicePlayer.stop();
+  updateMyPresence({ onlineNow: false, lastActiveAtMillis: Date.now(), typingUntilMillis: 0 });
+});
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   state.installPromptEvent = e;
