@@ -22,7 +22,9 @@ const btn = (text, fn, variant = "") => {
   return b;
 };
 
-const open = btn("🎨 Dibujar", () => { panel.style.display = "flex"; clear(); }, "ghost");
+const sfx = (key) => window.AmorEffects?.playSound?.(key);
+const pulse = () => window.AmorEffects?.triggerHeartPulse?.();
+const open = btn("🎨 Dibujar", () => { sfx("CARD_OPEN"); panel.style.display = "flex"; clear(); }, "ghost");
 open.style.display = "none";
 const panel = make(
   "div",
@@ -80,11 +82,13 @@ async function send() {
       heartReaction: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
     });
     clear();
+    sfx("MSG_SENT");
+    pulse();
     alert("Dibujo enviado 💗");
-  } catch (e) { console.warn(e); alert("No se pudo enviar: " + (e?.code ? `[${e.code}] ` : "") + (e?.message || e)); }
+  } catch (e) { console.warn(e); sfx("ERROR"); alert("No se pudo enviar: " + (e?.code ? `[${e.code}] ` : "") + (e?.message || e)); }
 }
 
-row.append(color, btn("Borrar", clear, "ghost"), btn("Enviar", send), btn("Cerrar", () => { panel.style.display = "none"; }, "ghost"));
+row.append(color, btn("Borrar", () => { sfx("TAP"); clear(); }, "ghost"), btn("Enviar", send), btn("Cerrar", () => { sfx("TAP"); panel.style.display = "none"; }, "ghost"));
 card.append(heading, canvas, row, galleryTitle, gallery);
 panel.append(card);
 const dockItems = document.getElementById("dock-items");

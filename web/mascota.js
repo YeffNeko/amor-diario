@@ -129,7 +129,21 @@ const mkBtn = (text, fn, variant = "primary") => {
   return b;
 };
 
+const sfx = (key) => window.AmorEffects?.playSound?.(key);
+const pulse = () => window.AmorEffects?.triggerHeartPulse?.();
+let hopTimer = 0;
+function triggerHop() {
+  const el = card.querySelector(".amor-pet-face");
+  if (!el) return;
+  el.classList.remove("is-hop");
+  void el.offsetWidth;
+  el.classList.add("is-hop");
+  if (hopTimer) clearTimeout(hopTimer);
+  hopTimer = setTimeout(() => el.classList.remove("is-hop"), 440);
+}
+
 const open = mkBtn("🐾 Mascota", () => {
+  sfx("CARD_OPEN");
   panel.style.display = "flex";
   notice = null;
   renderPanel();
@@ -160,7 +174,7 @@ function showNotice(kind, text) {
   renderPanel();
 }
 
-async function care(changes, stamp, okMsg) {
+async function care(changes, stamp, okMsg, effectKey = "SUCCESS") {
   if (!ref || busy || !pet) return;
   busy = true;
   renderPanel();
@@ -170,9 +184,13 @@ async function care(changes, stamp, okMsg) {
       [stamp]: Date.now(),
       updatedAt: serverTimestamp()
     });
+    sfx(effectKey);
+    pulse();
     if (okMsg) showNotice("ok", okMsg);
+    requestAnimationFrame(triggerHop);
   } catch (e) {
     console.warn("No se pudo cuidar a la mascota:", e);
+    sfx("ERROR");
     showNotice("err", `No se pudo cuidar a la mascota: ${e?.message || "Error de conexión."}`);
   } finally {
     busy = false;
@@ -208,9 +226,13 @@ async function adoptNewPet(speciesKey, rawName, outfitKey) {
     });
     adoptOpen = false;
     draftInitialized = false;
+    sfx("SUCCESS");
+    pulse();
     showNotice("ok", `¡Adoptaron de nuevo a ${cleanName} con todo su amor! 🥚💖`);
+    requestAnimationFrame(triggerHop);
   } catch (e) {
     console.warn("No se pudo adoptar la mascota:", e);
+    sfx("ERROR");
     showNotice("err", `No se pudo adoptar: ${e?.message || "Error de conexión."}`);
   } finally {
     busy = false;
@@ -270,6 +292,7 @@ function renderAdoptForm(computed) {
     chip.type = "button";
     chip.append(make("span", "font-size:1.35rem", sp.emoji), make("span", "", sp.name));
     chip.onclick = () => {
+      sfx("CHIP_SELECT");
       draftSpecies = sp.key;
       renderPanel();
     };
@@ -290,6 +313,7 @@ function renderAdoptForm(computed) {
     );
     chip.type = "button";
     chip.onclick = () => {
+      sfx("CHIP_SELECT");
       draftOutfit = o.key;
       renderPanel();
     };
@@ -324,9 +348,15 @@ function renderPanel() {
   const faceWrap = make("div", "position:relative;display:inline-flex;align-items:center;justify-content:center");
   const face = make(
     "div",
-    `font-size:96px;line-height:1.15;${c.status === "deceased" ? "filter:grayscale(1) opacity(0.72);" : ""}`,
-    c.species.emoji
+    "font-size:96px;line-height:1.15;cursor:pointer",
+    c.species.emoji,
+    `amor-pet-face${c.status === "deceased" ? " is-deceased" : ""}`
   );
+  face.onclick = () => {
+    if (c.status === "deceased") return;
+    sfx("TAP");
+    triggerHop();
+  };
   const badge = make(
     "span",
     "position:absolute;top:-4px;right:-14px;font-size:1.85rem",
@@ -444,7 +474,8 @@ function renderPanel() {
           petStatus: "active"
         },
         "petLastFedAtMillis",
-        c.status === "runaway" ? `¡Rescataron a ${c.petName}! 🐾💖` : `¡${c.petName} comió feliz! 🍓`
+        c.status === "runaway" ? `¡Rescataron a ${c.petName}! 🐾💖` : `¡${c.petName} comió feliz! 🍓`,
+        "SUCCESS"
       ),
       "primary"
     );
@@ -456,7 +487,8 @@ function renderPanel() {
           petStatus: c.status === "hungry" ? "hungry" : "active"
         },
         "petLastCaredAtMillis",
-        `${c.petName} está feliz con tu cariño 💗`
+        `${c.petName} está feliz con tu cariño 💗`,
+        "HEARTBEAT"
       ),
       "soft"
     );
@@ -468,7 +500,8 @@ function renderPanel() {
           petEnergy: clamp(c.effectiveEnergy - 8, 5, 100)
         },
         "petLastCaredAtMillis",
-        `¡Jugaron juntos con ${c.petName}! 🎾`
+        `¡Jugaron juntos con ${c.petName}! 🎾`,
+        "SPIN"
       ),
       "soft"
     );
@@ -481,6 +514,7 @@ function renderPanel() {
 
   // Close button always available
   const closeBtn = mkBtn("Cerrar", () => {
+    sfx("TAP");
     panel.style.display = "none";
     adoptOpen = false;
     notice = null;

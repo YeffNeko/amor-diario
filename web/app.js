@@ -19,6 +19,18 @@ import {
   loadThemePrefs,
   saveThemePrefs
 } from "./themes.js";
+import {
+  ambientBg,
+  installAudioUnlock,
+  isAnimationsEnabled,
+  isSoundEnabled,
+  playSound,
+  runEntrySplash,
+  setAnimationsEnabled,
+  setSoundEnabled,
+  syncAnimationDataset,
+  triggerHeartPulse
+} from "./effects.js";
 
 // ---------------------------------------------------------------------------
 // Constants matching Android com.example.amordiario (v8.0.8 Build 10)
@@ -1221,9 +1233,11 @@ async function saveUsernameAtomically(rawInput, rawDisplayName) {
     state.syncError = null;
     state.lastSyncAtMs = Date.now();
     persistCache();
+    playSound("HANDLE_SAVED");
     showToast(t(state.lang, "pairUsernameSaved").replace("{u}", newUsername));
   } catch (err) {
     console.warn("saveUsernameAtomically error:", err);
+    playSound("ERROR");
     if (err?.code) {
       const desc = describeFirebaseError(err, "usernames");
       state.syncError = desc;
@@ -1371,9 +1385,11 @@ async function sendFriendshipRequest(targetDoc) {
     state.pairing.searchResult = null;
     state.pairing.searchInput = "";
     state.pairing.searchStatus = { kind: "ok", text: okMsg };
+    playSound("MSG_SENT");
     showToast(okMsg);
   } catch (err) {
     console.warn("sendFriendshipRequest error:", err);
+    playSound("ERROR");
     const msg = describeFirebaseError(err, "friendshipRequests").message;
     state.pairing.searchStatus = { kind: "err", text: msg };
     showToast(msg);
@@ -1399,6 +1415,7 @@ async function respondToFriendshipRequest(request, accept, selectedMode) {
         status: "rejected",
         updatedAt: fsMod.serverTimestamp()
       });
+      playSound("FRIEND_REJECT");
       showToast(t(state.lang, "pairReqRejected"));
       return;
     }
@@ -1475,11 +1492,14 @@ async function respondToFriendshipRequest(request, accept, selectedMode) {
       girlfriendName: String(request.fromName || "").slice(0, 60)
     };
     persistCache();
+    playSound("FRIEND_ACCEPT");
+    triggerHeartPulse();
     showToast(t(state.lang, "pairReqAccepted"));
     detachListeners();
     await loadUserProfileAndSubscribe(state.user);
   } catch (err) {
     console.warn("respondToFriendshipRequest error:", err);
+    playSound("ERROR");
     state.syncError = describeFirebaseError(err, "friendshipRequests");
     showToast(state.syncError.message);
   } finally {
@@ -1727,6 +1747,8 @@ function subscribeToCoupleRoom(coupleId, user) {
     fsMod.collection(db, "couples", docId, "messages"),
     fsMod.where("memberUids", "array-contains", user.uid)
   );
+  let msgSnapInitialized = false;
+  const knownMsgIds = new Set(state.messages.map((m) => m.id));
   state.unsubs.push(fsMod.onSnapshot(msgQ, (snap) => {
     const list = snap.docs.map((d) => {
       const data = d.data();
@@ -1737,7 +1759,15 @@ function subscribeToCoupleRoom(coupleId, user) {
       };
     });
     list.sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+    const hasNewPartnerMsg = msgSnapInitialized && list.some(
+      (m) => !knownMsgIds.has(m.id) && m.senderUid && m.senderUid !== user.uid
+    );
+    list.forEach((m) => knownMsgIds.add(m.id));
+    msgSnapInitialized = true;
     state.messages = list.slice(-200);
+    if (hasNewPartnerMsg) {
+      playSound("MSG_RECEIVED");
+    }
     persistCache();
     render();
     if (state.tab === "chat") scrollChatToBottom();
@@ -2040,6 +2070,7 @@ async function sendChatMessage(rawText, stickerEmoji = null) {
       return false;
     }
   }
+  playSound("MSG_SENT");
   showToast(t(state.lang, "chatSentToast"));
   return true;
 }
@@ -2049,6 +2080,12 @@ async function toggleChatHeart(msg) {
   const nextEmoji = nextHeart ? "❤️" : null;
   msg.heartReaction = nextHeart;
   msg.reactionEmoji = nextEmoji;
+  if (nextHeart) {
+    playSound("HEARTBEAT");
+    triggerHeartPulse();
+  } else {
+    playSound("TAP");
+  }
   persistCache();
   render();
 
@@ -2062,6 +2099,7 @@ async function toggleChatHeart(msg) {
       });
     } catch (err) {
       console.warn("React chat failed:", err);
+      playSound("ERROR");
       state.syncError = describeFirebaseError(err, "messages_react");
       showToast(state.syncError.message);
       render();
@@ -2125,11 +2163,14 @@ async function setQuickMood(mood) {
     } catch (err) {
       console.warn(err);
       state.syncError = describeFirebaseError(err, "members");
+      playSound("ERROR");
       showToast(`${state.syncError.code}: ${state.syncError.message}`);
       render();
       return;
     }
   }
+  playSound(mood.id === "kiss" ? "KISS" : (mood.id === "hug" || mood.id === "miss" || mood.id === "thinking") ? "HEARTBEAT" : "CHIP_SELECT");
+  triggerHeartPulse();
   showToast(t(state.lang, "toastMoodSaved"));
 }
 
@@ -2181,11 +2222,13 @@ async function saveMoodNote(rawNote) {
     } catch (err) {
       console.warn("saveMoodNote error:", err);
       state.syncError = describeFirebaseError(err, "members");
+      playSound("ERROR");
       showToast(`${state.syncError.code}: ${state.syncError.message}`);
       render();
       return;
     }
   }
+  playSound(cleanNote ? "SUCCESS" : "TAP");
   showToast(cleanNote ? "Nota rápida diaria guardada 💌" : "Nota rápida borrada");
 }
 
@@ -2309,6 +2352,8 @@ async function publishThinkingStatus(message, emoji = "💭", hours = 4) {
       return;
     }
   }
+  playSound("HEARTBEAT");
+  triggerHeartPulse();
   showToast(t(state.lang, "toastThinkingSaved"));
 }
 
@@ -2389,6 +2434,7 @@ async function saveTreeConfig(cfg) {
       return;
     }
   }
+  playSound("SUCCESS");
   showToast(t(state.lang, "toastTreeSaved"));
 }
 
@@ -2448,6 +2494,8 @@ async function sendGift({ hint, letter, wrap, ribbon }) {
       return false;
     }
   }
+  playSound("SUCCESS");
+  triggerHeartPulse();
   showToast(t(state.lang, "toastGiftSent"));
   return true;
 }
@@ -2534,6 +2582,7 @@ async function saveCapsule({ title, body, unlockAtMs }) {
       return false;
     }
   }
+  playSound("SUCCESS");
   showToast(t(state.lang, "toastCapsuleSaved"));
   return true;
 }
@@ -2604,6 +2653,7 @@ async function submitDecAnswer(questionId, answerText) {
       return;
     }
   }
+  playSound("SUCCESS");
   showToast(t(state.lang, "toastAnswerSaved"));
 }
 
@@ -2669,7 +2719,7 @@ function buildChristmasTreeSvg(cfg) {
     svgEl("circle", {
       cx, cy, r: 4.3,
       fill: lightPalette[idx % lightPalette.length],
-      class: `light-bulb delay-${idx % 4}`
+      class: `light-bulb tree-light-dot delay-${idx % 4}`
     })
   );
 
@@ -2753,6 +2803,7 @@ function visibleNavItems() {
 }
 
 function setTab(tabId) {
+  if (state.tab !== tabId) playSound("NAV_TAB");
   state.tab = tabId;
   render();
   if (tabId === "chat") scrollChatToBottom();
@@ -3273,7 +3324,8 @@ function renderGiftCard(gift, nowMs) {
   const fromMe = gift.authorUid === myUid();
   const metaText = `${t(state.lang, "giftFrom")}: ${fromMe ? t(state.lang, "giftYou") : t(state.lang, "weeklyPartner")}`;
 
-  return el("div", { class: `gift-card ${unlocked ? "unlocked" : ""}` }, [
+  const isReadyUnopened = unlocked && !gift.openedAtMillis;
+  return el("div", { class: `gift-card gift-under-tree ${unlocked ? "unlocked" : ""} ${isReadyUnopened ? "ready" : ""}` }, [
     el("div", { class: "gift-card-icon" }, [buildMiniGiftVisual(gift.wrap, gift.ribbon)]),
     el("div", { class: "gift-card-info" }, [
       el("div", { class: "gift-card-title", text: gift.titleHint }),
@@ -3298,6 +3350,7 @@ function renderGiftCard(gift, nowMs) {
 }
 
 function openGiftModal(gift) {
+  playSound("CARD_OPEN");
   state.giftAnimPhase = gift.openedAtMillis ? "revealed" : "idle";
   state.modal = { type: "open_gift", payload: gift };
   renderModal();
@@ -3822,7 +3875,32 @@ function renderSettingsView() {
     onchange: (e) => {
       state.prefs.snowEnabled = e.target.checked;
       savePrefs(state.prefs);
+      playSound("SWITCH_TOGGLE");
       syncSnowState();
+    }
+  });
+
+  const soundToggle = el("input", {
+    type: "checkbox",
+    checked: isSoundEnabled(),
+    "data-testid": "settings_game_sound_switch",
+    onchange: (e) => {
+      const enabled = e.target.checked;
+      setSoundEnabled(enabled);
+      if (enabled) playSound("SWITCH_TOGGLE");
+      render();
+    }
+  });
+
+  const animationsToggle = el("input", {
+    type: "checkbox",
+    checked: isAnimationsEnabled(),
+    "data-testid": "settings_bg_animations_switch",
+    onchange: (e) => {
+      setAnimationsEnabled(e.target.checked);
+      playSound("SWITCH_TOGGLE");
+      syncSnowState();
+      render();
     }
   });
 
@@ -3835,6 +3913,9 @@ function renderSettingsView() {
     state.themePrefs = { ...state.themePrefs, ...patch };
     saveThemePrefs(state.themePrefs);
     applyThemeToDocument(state.themePrefs);
+    syncAnimationDataset();
+    ambientBg.update();
+    playSound("CHIP_SELECT");
     syncUserThemeConfigToCloud(state.themePrefs);
     render();
   };
@@ -3992,6 +4073,32 @@ function renderSettingsView() {
           el("div", { style: { fontSize: "0.8rem", color: "var(--text-muted)" }, text: t(state.lang, "settingsSnowSub") })
         ]),
         el("label", { class: "switch" }, [snowToggle, el("span", { class: "slider" })])
+      ]),
+
+      el("div", { class: "toggle-row" }, [
+        el("div", {}, [
+          el("div", { style: { fontWeight: "700" }, text: isSoundEnabled() ? "🔊 Sonidos dentro de la App" : "🔇 Sonidos dentro de la App" }),
+          el("div", {
+            style: { fontSize: "0.8rem", color: "var(--text-muted)" },
+            text: isSoundEnabled()
+              ? "Efectos interactivos, bienvenida y latidos activos · En iPhone Safari se activan tras el primer toque"
+              : "Silenciado por completo en botones, juegos y chat"
+          })
+        ]),
+        el("label", { class: "switch" }, [soundToggle, el("span", { class: "slider" })])
+      ]),
+
+      el("div", { class: "toggle-row" }, [
+        el("div", {}, [
+          el("div", { style: { fontWeight: "700" }, text: "✨ Animaciones ambientales de fondo" }),
+          el("div", {
+            style: { fontSize: "0.8rem", color: "var(--text-muted)" },
+            text: isAnimationsEnabled()
+              ? "Activas · Destellos y movimiento suave acorde al tema"
+              : "Pausadas · Fondo estático minimalista de máximo ahorro"
+          })
+        ]),
+        el("label", { class: "switch" }, [animationsToggle, el("span", { class: "slider" })])
       ]),
 
       el("div", { class: "toggle-row", style: { flexDirection: "column", alignItems: "stretch" } }, [
@@ -4262,10 +4369,13 @@ function buildOpenGiftModal(gift) {
 
   const triggerUnwrap = async () => {
     if (!unlocked || state.giftAnimPhase === "shaking") return;
+    playSound("SPIN");
     state.giftAnimPhase = "shaking";
     renderModal();
-    await new Promise((r) => setTimeout(r, 620));
+    await new Promise((r) => setTimeout(r, isAnimationsEnabled() ? 620 : 120));
     state.giftAnimPhase = "revealed";
+    playSound("SUCCESS");
+    triggerHeartPulse();
     await markMemoryOpened(gift.id);
     gift.openedAtMillis = gift.openedAtMillis || Date.now();
     renderModal();
@@ -4357,7 +4467,7 @@ function buildViewCapsuleModal(cap) {
 // Main Render
 // ---------------------------------------------------------------------------
 function syncSnowState() {
-  const showSnow = state.prefs.snowEnabled && (state.tab === "home" || state.tab === "tree");
+  const showSnow = isAnimationsEnabled() && state.prefs.snowEnabled && (state.tab === "home" || state.tab === "tree");
   snowController.sync(showSnow);
 }
 
@@ -4400,6 +4510,11 @@ function render() {
 // ---------------------------------------------------------------------------
 document.documentElement.lang = state.lang;
 applyThemeToDocument(state.themePrefs);
+syncAnimationDataset();
+installAudioUnlock();
+ambientBg.start();
+runEntrySplash(state.themePrefs.themePreset, "v8.0.8");
+playSound("WELCOME");
 render();
 
 window.addEventListener("online", () => { state.online = true; render(); });
