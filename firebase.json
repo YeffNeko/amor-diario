@@ -5,6 +5,36 @@
       "rules": "firestore.rules"
     }
   ],
+  "hosting": {
+    "public": "web",
+    "ignore": [
+      "firebase.json",
+      "firebase-1.json",
+      "vercel.json",
+      "vercel-1.json",
+      "README.md",
+      "README-1.md",
+      "**/*-1.*",
+      "**/.*"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ],
+    "headers": [
+      {
+        "source": "/sw.js",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      }
+    ]
+  },
   "emulators": {
     "firestore": {
       "host": "127.0.0.1",

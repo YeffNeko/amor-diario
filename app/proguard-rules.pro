@@ -8,10 +8,21 @@
 -keep class com.google.android.recaptcha.** { *; }
 -keep class com.google.android.play.core.integrity.** { *; }
 
-# Keep @Keep Firestore / Call models and Kotlin serialization metadata
+# Keep Firestore / PairCode / Call models & reflection constructors
 -keep @androidx.annotation.Keep class com.example.amordiario.data.** { *; }
 -keep @androidx.annotation.Keep class com.example.amordiario.call.** { *; }
+-keep class com.example.amordiario.data.PairCodeDoc { *; }
+-keepclassmembers class com.example.amordiario.data.** {
+    public <init>(...);
+}
+
+# Keep Wear Data Layer service and WebRTC native bindings
+-keep class com.example.amordiario.wear.PhoneWearListenerService { *; }
+-keep class com.google.android.gms.wearable.** { *; }
+-keep class org.webrtc.** { *; }
+
+# Kotlin metadata & serialization
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 -keepclassmembers class kotlinx.serialization.json.** { *; }
 -dontwarn com.google.errorprone.annotations.**
-
+-dontwarn javax.annotation.**

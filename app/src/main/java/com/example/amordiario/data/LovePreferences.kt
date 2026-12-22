@@ -76,6 +76,12 @@ class LovePreferences(private val context: Context) {
         val WEEKLY_GOAL_CACHE = stringPreferencesKey("weekly_goal_cache")
         val CAPSULES_CACHE = stringPreferencesKey("capsules_cache")
         val TREE_TAB_VISIBILITY = stringPreferencesKey("tree_tab_visibility")
+        val ACTIVE_PAIR_CODE = stringPreferencesKey("active_pair_code")
+        val ACTIVE_PAIR_CODE_COUPLE_ID = stringPreferencesKey("active_pair_code_couple_id")
+        val ACTIVE_PAIR_CODE_EXPIRES_MS = longPreferencesKey("active_pair_code_expires_ms")
+        val LAST_PAIRED_COUPLE_ID = stringPreferencesKey("last_paired_couple_id")
+        val PARTNER_AVATAR_BASE64 = stringPreferencesKey("partner_avatar_base64")
+        val PARTNER_PHOTO_URL = stringPreferencesKey("partner_photo_url")
     }
 
     val themePresetFlow: Flow<AmorThemePreset> = context.loveDataStore.data.map { prefs ->
@@ -501,6 +507,62 @@ class LovePreferences(private val context: Context) {
     suspend fun cacheWeeklyGoal(summary: WeeklyGoalSummary) {
         context.loveDataStore.edit {
             it[Keys.WEEKLY_GOAL_CACHE] = summary.encodeCompact()
+        }
+    }
+
+    val activePairCodeFlow: Flow<ActivePairCodeState?> = context.loveDataStore.data.map { prefs ->
+        val code = prefs[Keys.ACTIVE_PAIR_CODE].orEmpty()
+        val coupleId = prefs[Keys.ACTIVE_PAIR_CODE_COUPLE_ID].orEmpty()
+        val expiresMs = prefs[Keys.ACTIVE_PAIR_CODE_EXPIRES_MS] ?: 0L
+        if (PairCodeHelper.isValidCode(code) && expiresMs > 0L) {
+            ActivePairCodeState(code = code, coupleId = coupleId, expiresAtMillis = expiresMs, used = false)
+        } else {
+            null
+        }
+    }
+
+    val lastPairedCoupleIdFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.LAST_PAIRED_COUPLE_ID].orEmpty()
+    }
+
+    suspend fun saveActivePairCode(code: String, coupleId: String, expiresAtMillis: Long) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_PAIR_CODE] = PairCodeHelper.sanitizeInput(code)
+            prefs[Keys.ACTIVE_PAIR_CODE_COUPLE_ID] = coupleId.trim()
+            prefs[Keys.ACTIVE_PAIR_CODE_EXPIRES_MS] = expiresAtMillis
+        }
+    }
+
+    suspend fun clearActivePairCode() {
+        context.loveDataStore.edit { prefs ->
+            prefs.remove(Keys.ACTIVE_PAIR_CODE)
+            prefs.remove(Keys.ACTIVE_PAIR_CODE_COUPLE_ID)
+            prefs.remove(Keys.ACTIVE_PAIR_CODE_EXPIRES_MS)
+        }
+    }
+
+    suspend fun saveLastPairedCoupleId(coupleId: String) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.LAST_PAIRED_COUPLE_ID] = coupleId.trim()
+        }
+    }
+
+    val cachedPartnerAvatarBase64Flow: Flow<String?> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.PARTNER_AVATAR_BASE64]?.takeIf { it.isNotBlank() }
+    }
+
+    val cachedPartnerPhotoUrlFlow: Flow<String?> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.PARTNER_PHOTO_URL]?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun cachePartnerAvatar(avatarBase64: String?, photoUrl: String?) {
+        context.loveDataStore.edit { prefs ->
+            val safeB64 = avatarBase64?.take(120_000)?.ifBlank { null }
+            val safeUrl = photoUrl?.trim()?.take(500)?.ifBlank { null }
+            if (safeB64 != null) prefs[Keys.PARTNER_AVATAR_BASE64] = safeB64
+            else prefs.remove(Keys.PARTNER_AVATAR_BASE64)
+            if (safeUrl != null) prefs[Keys.PARTNER_PHOTO_URL] = safeUrl
+            else prefs.remove(Keys.PARTNER_PHOTO_URL)
         }
     }
 

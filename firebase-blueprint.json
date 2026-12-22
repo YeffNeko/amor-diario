@@ -83,6 +83,23 @@
       },
       "required": ["ownerUid", "displayName", "coupleId", "createdAt", "updatedAt"]
     },
+    "PairCode": {
+      "title": "PairCode",
+      "description": "Single-use 6-digit numeric pairing code valid for 5 minutes across Android, Wear OS, and Web.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "pattern": "^[0-9]{6}$" },
+        "ownerUid": { "type": "string" },
+        "ownerHandle": { "type": "string" },
+        "coupleId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "used": { "type": "boolean" },
+        "usedByUid": { "type": "string" },
+        "usedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ownerUid", "ownerHandle", "coupleId", "createdAt", "expiresAt", "used"]
+    },
     "CoupleRoom": {
       "title": "CoupleRoom",
       "description": "Shared couple space storing member UIDs, relationship mode (distance/nearby), shared pet state, reunion date, and tastes.",
@@ -358,6 +375,10 @@
     "/loveCodes/{loveCode}": {
       "schema": { "$ref": "#/entities/LoveCodeIndex" },
       "description": "Legacy couple ID index."
+    },
+    "/pairCodes/{code}": {
+      "schema": { "$ref": "#/entities/PairCode" },
+      "description": "Single-use 6-digit pairing codes with 5-minute expiration."
     },
     "/couples/{coupleId}": {
       "schema": { "$ref": "#/entities/CoupleRoom" },

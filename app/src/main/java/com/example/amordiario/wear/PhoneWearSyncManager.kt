@@ -2,6 +2,7 @@ package com.example.amordiario.wear
 
 import android.content.Context
 import android.util.Log
+import com.example.amordiario.BuildConfig
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
@@ -34,7 +35,7 @@ data class WearSummaryPayload(
     val myQuestionAnswered: Boolean = false,
     val partnerQuestionAnswered: Boolean = false,
     val recentMessagesCompact: String = "",
-    val appVersion: String = "7.4",
+    val appVersion: String = BuildConfig.VERSION_NAME,
     val bondMode: String = "couple",
     val mySleepSummary: String = "",
     val partnerSleepSummary: String = "",
@@ -72,6 +73,7 @@ object PhoneWearSyncManager {
     private const val TAG = "PhoneWearSync"
     const val PATH_SUMMARY = "/amor_summary"
     const val PATH_WEAR_ACTION = "/amor_wear_action"
+    const val PATH_PAIR_RESULT = "/amor_pair_result"
 
     suspend fun pushSummaryToWatch(context: Context, payload: WearSummaryPayload): Boolean {
         return try {
@@ -125,8 +127,32 @@ object PhoneWearSyncManager {
             }
             saved
         } catch (e: Throwable) {
-            Log.d(TAG, "Wear OS sync skipped (Wear API unavailable): ${e.message}")
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "Wear OS sync skipped (Wear API unavailable): ${e.message}")
+            }
             false
+        }
+    }
+
+    fun sendPairResultToWatch(context: Context, ok: Boolean, message: String, coupleId: String) {
+        try {
+            val cleanMsg = message.replace("|", " ").take(90)
+            val cleanId = coupleId.replace("|", "").take(64)
+            val payload = "${if (ok) "ok" else "err"}|$cleanMsg|$cleanId".toByteArray(Charsets.UTF_8)
+            val appCtx = context.applicationContext
+            val messageClient = Wearable.getMessageClient(appCtx)
+            Wearable.getNodeClient(appCtx).connectedNodes
+                .addOnSuccessListener { nodes ->
+                    nodes.forEach { node ->
+                        runCatching {
+                            messageClient.sendMessage(node.id, PATH_PAIR_RESULT, payload)
+                        }
+                    }
+                }
+        } catch (e: Throwable) {
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "Wear pair result skipped: ${e.message}")
+            }
         }
     }
 
@@ -143,7 +169,9 @@ object PhoneWearSyncManager {
                     }
                 }
                 .addOnFailureListener { err ->
-                    Log.d(TAG, "No connected Wear nodes to ping: ${err.message}")
+                    if (BuildConfig.DEBUG) {
+                        Log.d(TAG, "No connected Wear nodes to ping: ${err.message}")
+                    }
                 }
         } catch (_: Throwable) {
             // Disconnected or Wear API missing: DataItem will still sync on reconnect
@@ -157,7 +185,9 @@ object PhoneWearSyncManager {
                     if (cont.isActive) cont.resume(true)
                 }
                 .addOnFailureListener { err ->
-                    Log.d(TAG, "Wear DataItem failed: ${err.message}")
+                    if (BuildConfig.DEBUG) {
+                        Log.d(TAG, "Wear DataItem failed: ${err.message}")
+                    }
                     if (cont.isActive) cont.resume(false)
                 }
         }

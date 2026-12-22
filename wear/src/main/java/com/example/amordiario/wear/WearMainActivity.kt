@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material.icons.filled.Pets
@@ -79,7 +80,8 @@ private enum class WearSection {
     CHAT,
     MOODS,
     DAILY_QUESTION,
-    SLEEP
+    SLEEP,
+    PAIR_CODE
 }
 
 class WearMainActivity : ComponentActivity() {
@@ -192,62 +194,194 @@ class WearMainActivity : ComponentActivity() {
             "MOODS" -> WearSection.MOODS
             "DAILY_QUESTION" -> WearSection.DAILY_QUESTION
             "SLEEP" -> WearSection.SLEEP
+            "PAIR_CODE" -> WearSection.PAIR_CODE
             else -> WearSection.SUMMARY
         }
     }
 }
 
 private fun wearColorSchemeForTheme(themeKey: String): ColorScheme {
+    // Normalized 20-preset palette mirror (dark AMOLED-optimized contrast for Wear OS)
     return when (themeKey) {
+        "starry_night" -> ColorScheme(
+            primary = Color(0xFFFF80AB),
+            onPrimary = Color(0xFF5E002B),
+            primaryContainer = Color(0xFF860040),
+            onPrimaryContainer = Color(0xFFFFD9E2),
+            secondary = Color(0xFFFFB3B4),
+            surfaceContainer = Color(0xFF261C3B),
+            onSurface = Color(0xFFF5E6EC),
+            onSurfaceVariant = Color(0xFFD6C2C9)
+        )
+        "lavender" -> ColorScheme(
+            primary = Color(0xFFD0A8FF),
+            onPrimary = Color(0xFF320066),
+            primaryContainer = Color(0xFF4F2487),
+            onPrimaryContainer = Color(0xFFEFDBFF),
+            secondary = Color(0xFFF2B3DC),
+            surfaceContainer = Color(0xFF221A30),
+            onSurface = Color(0xFFF3ECFF),
+            onSurfaceVariant = Color(0xFFCBBCD9)
+        )
+        "sunset" -> ColorScheme(
+            primary = Color(0xFFFFAD87),
+            onPrimary = Color(0xFF4F1800),
+            primaryContainer = Color(0xFF782C0B),
+            onPrimaryContainer = Color(0xFFFFDAD2),
+            secondary = Color(0xFFFFCE78),
+            surfaceContainer = Color(0xFF2B1C19),
+            onSurface = Color(0xFFFFF0EB),
+            onSurfaceVariant = Color(0xFFD9C0B8)
+        )
+        "mint" -> ColorScheme(
+            primary = Color(0xFF6EE7C8),
+            onPrimary = Color(0xFF00382C),
+            primaryContainer = Color(0xFF0B5A49),
+            onPrimaryContainer = Color(0xFFA9F2DF),
+            secondary = Color(0xFF9AD9C6),
+            surfaceContainer = Color(0xFF132622),
+            onSurface = Color(0xFFE7F9F4),
+            onSurfaceVariant = Color(0xFFB3CEC6)
+        )
         "fallout_vault3" -> ColorScheme(
-            primary = Color(0xFF4AF626),
-            onPrimary = Color(0xFF062100),
-            primaryContainer = Color(0xFF134B07),
-            onPrimaryContainer = Color(0xFFAAFF8C),
-            secondary = Color(0xFF9DF07A),
-            surfaceContainer = Color(0xFF102010),
-            onSurface = Color(0xFFD6FFD0),
-            onSurfaceVariant = Color(0xFF8ECC84)
+            primary = Color(0xFF39FF14),
+            onPrimary = Color(0xFF021A03),
+            primaryContainer = Color(0xFF0E3814),
+            onPrimaryContainer = Color(0xFFC5FFBA),
+            secondary = Color(0xFF8CFF66),
+            surfaceContainer = Color(0xFF0F2114),
+            onSurface = Color(0xFFD2FFD0),
+            onSurfaceVariant = Color(0xFF8AE688)
         )
         "pokedex_trainer" -> ColorScheme(
             primary = Color(0xFFFF3B4E),
             onPrimary = Color(0xFFFFFFFF),
-            primaryContainer = Color(0xFF42101A),
-            onPrimaryContainer = Color(0xFFFFD6DC),
+            primaryContainer = Color(0xFF6B0F1B),
+            onPrimaryContainer = Color(0xFFFFDCE0),
             secondary = Color(0xFF00E5FF),
-            surfaceContainer = Color(0xFF121926),
+            surfaceContainer = Color(0xFF1D273A),
             onSurface = Color(0xFFF3F7FF),
-            onSurfaceVariant = Color(0xFF9AC8E2)
+            onSurfaceVariant = Color(0xFFA9C3DE)
         )
         "fallout_vault4" -> ColorScheme(
-            primary = Color(0xFFF6C62A),
-            onPrimary = Color(0xFF2B2100),
-            primaryContainer = Color(0xFF124170),
-            onPrimaryContainer = Color(0xFFD8ECFF),
-            secondary = Color(0xFF6BB7FF),
-            surfaceContainer = Color(0xFF10253A),
-            onSurface = Color(0xFFEFF6FF),
-            onSurfaceVariant = Color(0xFFB3CCE6)
+            primary = Color(0xFF5DAEFF),
+            onPrimary = Color(0xFF002247),
+            primaryContainer = Color(0xFF164A88),
+            onPrimaryContainer = Color(0xFFD7E9FF),
+            secondary = Color(0xFFF6C945),
+            surfaceContainer = Color(0xFF223045),
+            onSurface = Color(0xFFE5EDF8),
+            onSurfaceVariant = Color(0xFFB4C3D8)
         )
         "minecraft_craft" -> ColorScheme(
-            primary = Color(0xFF5EC95E),
-            onPrimary = Color(0xFF072B07),
-            primaryContainer = Color(0xFF1C4E22),
-            onPrimaryContainer = Color(0xFFC2FFC2),
+            primary = Color(0xFF6CD65A),
+            onPrimary = Color(0xFF0A2E04),
+            primaryContainer = Color(0xFF1F4E17),
+            onPrimaryContainer = Color(0xFFCDEFC2),
             secondary = Color(0xFF56E0E8),
             surfaceContainer = Color(0xFF1B2B1E),
             onSurface = Color(0xFFEAF7EB),
             onSurfaceVariant = Color(0xFFA9D0AC)
         )
         "fortnite_pulse" -> ColorScheme(
-            primary = Color(0xFFFF49B8),
-            onPrimary = Color(0xFF330021),
-            primaryContainer = Color(0xFF3E1978),
-            onPrimaryContainer = Color(0xFFF3D9FF),
-            secondary = Color(0xFF33F2FF),
-            surfaceContainer = Color(0xFF1E133D),
-            onSurface = Color(0xFFF7F2FF),
-            onSurfaceVariant = Color(0xFFC5B4EA)
+            primary = Color(0xFFB975FF),
+            onPrimary = Color(0xFF280054),
+            primaryContainer = Color(0xFF56189A),
+            onPrimaryContainer = Color(0xFFF0DBFF),
+            secondary = Color(0xFF00E5FF),
+            surfaceContainer = Color(0xFF291D4D),
+            onSurface = Color(0xFFF2EBFF),
+            onSurfaceVariant = Color(0xFFC8BBE8)
+        )
+        "champagne_wedding" -> ColorScheme(
+            primary = Color(0xFFEBC68B),
+            onPrimary = Color(0xFF332004),
+            primaryContainer = Color(0xFF5C421C),
+            onPrimaryContainer = Color(0xFFF7E4C7),
+            secondary = Color(0xFFF3A6BA),
+            surfaceContainer = Color(0xFF29221A),
+            onSurface = Color(0xFFF8F0E5),
+            onSurfaceVariant = Color(0xFFD4C4B2)
+        )
+        "vintage_letters" -> ColorScheme(
+            primary = Color(0xFFF08FA4),
+            onPrimary = Color(0xFF450718),
+            primaryContainer = Color(0xFF6B1E32),
+            onPrimaryContainer = Color(0xFFFAD8DF),
+            secondary = Color(0xFFDEC0A0),
+            surfaceContainer = Color(0xFF2C201B),
+            onSurface = Color(0xFFF7ECE1),
+            onSurfaceVariant = Color(0xFFD2BEB0)
+        )
+        "pastel_kitties" -> ColorScheme(
+            primary = Color(0xFFFF9DB9),
+            onPrimary = Color(0xFF45041B),
+            primaryContainer = Color(0xFF70243C),
+            onPrimaryContainer = Color(0xFFFFDCE5),
+            secondary = Color(0xFFFFBE94),
+            surfaceContainer = Color(0xFF2B1F22),
+            onSurface = Color(0xFFFFF0EC),
+            onSurfaceVariant = Color(0xFFD9C0C3)
+        )
+        "cotton_bunnies" -> ColorScheme(
+            primary = Color(0xFF9AC0FF),
+            onPrimary = Color(0xFF0A2151),
+            primaryContainer = Color(0xFF224280),
+            onPrimaryContainer = Color(0xFFD9E5FF),
+            secondary = Color(0xFFFFA6CA),
+            surfaceContainer = Color(0xFF1D2333),
+            onSurface = Color(0xFFECF2FF),
+            onSurfaceVariant = Color(0xFFB8C4DB)
+        )
+        "honey_bears" -> ColorScheme(
+            primary = Color(0xFFF5B773),
+            onPrimary = Color(0xFF361900),
+            primaryContainer = Color(0xFF633A0D),
+            onPrimaryContainer = Color(0xFFFFDFC0),
+            secondary = Color(0xFFD9B694),
+            surfaceContainer = Color(0xFF2A2016),
+            onSurface = Color(0xFFFBF0E3),
+            onSurfaceVariant = Color(0xFFD4C1AB)
+        )
+        "beach_sunset" -> ColorScheme(
+            primary = Color(0xFF56DCF0),
+            onPrimary = Color(0xFF00242A),
+            primaryContainer = Color(0xFF06515E),
+            onPrimaryContainer = Color(0xFFB8F0F8),
+            secondary = Color(0xFFFFA98A),
+            surfaceContainer = Color(0xFF13262B),
+            onSurface = Color(0xFFEAF7FA),
+            onSurfaceVariant = Color(0xFFAECBD1)
+        )
+        "aurora_borealis" -> ColorScheme(
+            primary = Color(0xFF38F2B0),
+            onPrimary = Color(0xFF002B1C),
+            primaryContainer = Color(0xFF0B523B),
+            onPrimaryContainer = Color(0xFFB6FFE2),
+            secondary = Color(0xFF7B9DFF),
+            surfaceContainer = Color(0xFF192E45),
+            onSurface = Color(0xFFE0F4F5),
+            onSurfaceVariant = Color(0xFFA2C2CF)
+        )
+        "cherry_garden" -> ColorScheme(
+            primary = Color(0xFFFF98BE),
+            onPrimary = Color(0xFF45001E),
+            primaryContainer = Color(0xFF6E1E3D),
+            onPrimaryContainer = Color(0xFFFFD8E6),
+            secondary = Color(0xFF9CD4AC),
+            surfaceContainer = Color(0xFF291D23),
+            onSurface = Color(0xFFFCEEF3),
+            onSurfaceVariant = Color(0xFFD9BFC9)
+        )
+        "mountain_cabin" -> ColorScheme(
+            primary = Color(0xFFFF984F),
+            onPrimary = Color(0xFF3D1700),
+            primaryContainer = Color(0xFF6B320B),
+            onPrimaryContainer = Color(0xFFFFDFCB),
+            secondary = Color(0xFF7FD19C),
+            surfaceContainer = Color(0xFF302821),
+            onSurface = Color(0xFFF4ECE5),
+            onSurfaceVariant = Color(0xFFD0C2B5)
         )
         "liquid_glass" -> ColorScheme(
             primary = Color(0xFF56CCF2),
@@ -259,7 +393,7 @@ private fun wearColorSchemeForTheme(themeKey: String): ColorScheme {
             onSurface = Color(0xFFEAF7FF),
             onSurfaceVariant = Color(0xFFAAD2EB)
         )
-        else -> ColorScheme(
+        else -> ColorScheme( // rose_classic default
             primary = Color(0xFFFF7AA2),
             onPrimary = Color(0xFF3E001A),
             primaryContainer = Color(0xFF6B1538),
@@ -1017,8 +1151,28 @@ private fun WearAmorWatchApp(
                         }
 
                         item {
+                            FilledTonalButton(
+                                onClick = {
+                                    WearStateStore.clearPairResult()
+                                    currentSection = WearSection.PAIR_CODE
+                                },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                icon = { Icon(Icons.Default.Key, contentDescription = null) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.wear_pair_code_btn),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        item {
                             Text(
-                                text = "Amor Diario v${snapshot.appVersion.ifBlank { "7.4" }}",
+                                text = "Amor Diario v${snapshot.appVersion.ifBlank { "8.0.9" }}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -1589,8 +1743,149 @@ private fun WearAmorWatchApp(
                             }
                         }
                     }
+
+                    WearSection.PAIR_CODE -> {
+                        item {
+                            ListHeader(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.wear_pair_code_title),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+
+                        item {
+                            WearPairCodeSection(
+                                onClearFeedback = { WearStateStore.clearPairResult() }
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WearPairCodeSection(onClearFeedback: () -> Unit) {
+    val context = LocalContext.current
+    val pairResult by WearStateStore.pairResult.collectAsStateWithLifecycle()
+    var code by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var localNote by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose { onClearFeedback() }
+    }
+
+    LaunchedEffect(pairResult) {
+        if (pairResult != null) {
+            sending = false
+            localNote = pairResult?.message
+        }
+    }
+
+    val formatted = code.padEnd(6, '•').let { "${it.substring(0, 3)} ${it.substring(3, 6)}" }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.wear_pair_code_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Card(
+            onClick = {},
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = formatted,
+                style = MaterialTheme.typography.titleMedium.copy(letterSpacing = 2.sp),
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        val rows = listOf(
+            listOf("1", "2", "3"),
+            listOf("4", "5", "6"),
+            listOf("7", "8", "9"),
+            listOf("C", "0", "⌫")
+        )
+        rows.forEach { rowKeys ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                rowKeys.forEach { keyLabel ->
+                    FilledTonalButton(
+                        onClick = {
+                            WearHaptics.performSoftTap(context)
+                            when (keyLabel) {
+                                "C" -> {
+                                    code = ""
+                                    localNote = null
+                                    onClearFeedback()
+                                }
+                                "⌫" -> {
+                                    if (code.isNotEmpty()) code = code.dropLast(1)
+                                }
+                                else -> {
+                                    if (code.length < 6) code += keyLabel
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 38.dp)
+                    ) {
+                        Text(keyLabel, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        Button(
+            enabled = !sending && code.length == 6,
+            onClick = {
+                WearHaptics.performHeartbeatPulse(context)
+                sending = true
+                localNote = context.getString(R.string.wear_pair_code_sending)
+                WearStateStore.sendPairCodeToPhone(context, code) { dispatched ->
+                    if (!dispatched) {
+                        sending = false
+                        localNote = context.getString(R.string.wear_pair_code_offline)
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.wear_pair_code_submit), fontWeight = FontWeight.Bold)
+        }
+
+        if (!localNote.isNullOrBlank()) {
+            Text(
+                text = localNote.orEmpty(),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (pairResult?.ok == true) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.secondary
+                },
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
     }
 }

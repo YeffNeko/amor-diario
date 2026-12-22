@@ -99,6 +99,26 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidPairCodeId(code) {
+      return code is string && code.size() == 6 && code.matches('^[0-9]{6}$');
+    }
+
+    function isValidPairCodeCreate(data, code) {
+      return data.code == code &&
+             isValidPairCodeId(data.code) &&
+             data.ownerUid is string && data.ownerUid == request.auth.uid &&
+             data.ownerHandle is string && data.ownerHandle.size() >= 1 && data.ownerHandle.size() <= 40 &&
+             data.coupleId is string && data.coupleId.size() >= 4 && data.coupleId.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.expiresAt is timestamp &&
+             data.expiresAt > data.createdAt &&
+             data.expiresAt > request.time &&
+             data.expiresAt <= data.createdAt + duration.value(6, 'm') &&
+             data.used is bool && data.used == false &&
+             (!('usedByUid' in data) || data.usedByUid == null) &&
+             (!('usedAt' in data) || data.usedAt == null);
+    }
+
     function isValidCoupleRoom(data) {
       return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
              isValidMemberList(data.memberUids) &&
@@ -462,6 +482,37 @@ service cloud.firestore {
                        isValidLoveCode(incoming()) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'coupleId', 'updatedAt']);
       allow delete: if isSignedIn() && isValidId(loveCode) && existing().ownerUid == request.auth.uid;
+    }
+
+    // 4b. Short-lived single-use 6-digit pairing codes (5-minute TTL)
+    match /pairCodes/{code} {
+      allow get: if isSignedIn() && isValidPairCodeId(code);
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isSignedIn() &&
+                       isValidPairCodeId(code) &&
+                       incoming().keys().hasAll(['code', 'ownerUid', 'ownerHandle', 'coupleId', 'createdAt', 'expiresAt', 'used']) &&
+                       incoming().keys().hasOnly(['code', 'ownerUid', 'ownerHandle', 'coupleId', 'createdAt', 'expiresAt', 'used', 'usedByUid', 'usedAt']) &&
+                       isValidPairCodeCreate(incoming(), code);
+      allow update: if isSignedIn() &&
+                       isValidPairCodeId(code) &&
+                       existing().used == false &&
+                       request.time < existing().expiresAt &&
+                       request.auth.uid != existing().ownerUid &&
+                       incoming().used == true &&
+                       incoming().usedByUid is string &&
+                       incoming().usedByUid == request.auth.uid &&
+                       incoming().usedAt is timestamp &&
+                       incoming().usedAt <= request.time &&
+                       incoming().code == existing().code &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().ownerHandle == existing().ownerHandle &&
+                       incoming().coupleId == existing().coupleId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().expiresAt == existing().expiresAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['used', 'usedByUid', 'usedAt']);
+      allow delete: if isSignedIn() &&
+                       isValidPairCodeId(code) &&
+                       existing().ownerUid == request.auth.uid;
     }
 
     // 5. Shared Couple Rooms

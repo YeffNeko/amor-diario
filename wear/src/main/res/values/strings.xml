@@ -129,4 +129,12 @@
     <string name="wear_mood_hug_short_label">Abrazo</string>
     <string name="wear_mood_kiss_label">Un besito</string>
     <string name="wear_mood_sleepy_label">Con sueño</string>
+
+    <string name="wear_pair_code_btn">Código 6 dígitos</string>
+    <string name="wear_pair_code_title">Vincular con código</string>
+    <string name="wear_pair_code_hint">Escribe los 6 dígitos generados en el móvil o la web (5 min).</string>
+    <string name="wear_pair_code_submit">Vincular</string>
+    <string name="wear_pair_code_sending">Validando en el teléfono…</string>
+    <string name="wear_pair_code_offline">Sin conexión con el teléfono.</string>
+    <string name="wear_pair_code_clear">Borrar</string>
 </resources>

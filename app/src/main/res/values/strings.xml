@@ -1138,7 +1138,7 @@
     <string name="fs_err_session_inactive">Tu sesión no está activa. Inicia sesión con Google para cargar tu sala de pareja.</string>
     <string name="fs_err_username_perm">No pudimos reservar ese @usuario. Puede que ya esté ocupado o falten permisos en tu cuenta.</string>
     <string name="fs_err_perm_denied_fmt">No tienes permisos para acceder%1$s. Verifica que hayas iniciado sesión con tu cuenta correcta o vuelve a vincular tu código.</string>
-    <string name="fs_err_perm_detail_fmt"> en %1$s</string>
+    <string name="fs_err_perm_detail_fmt">" a %1$s"</string>
     <string name="fs_err_already_exists">Ese @usuario o registro ya está ocupado. Elige uno diferente.</string>
     <string name="fs_err_aborted">Hubo un cambio simultáneo en el servidor. Intenta de nuevo en un momento.</string>
     <string name="fs_err_unauthenticated">Falta iniciar sesión o tu sesión expiró. Vuelve a iniciar sesión con Google.</string>
@@ -1190,4 +1190,16 @@
     <string name="vm_err_remove_friend">No se pudo quitar la amistad.</string>
     <string name="vm_err_save_sleep">No se pudo guardar tu registro de sueño.</string>
     <string name="vm_err_delete_record">No se pudo eliminar el registro.</string>
+    <string name="pair_code_section_title">Código de 6 dígitos (5 min)</string>
+    <string name="pair_code_section_sub">Genera un código de un solo uso y cópialo/pégalo entre móvil, reloj o web.</string>
+    <string name="pair_code_btn_generate">Generar código</string>
+    <string name="pair_code_btn_regenerate">Nuevo código</string>
+    <string name="pair_code_btn_copy">Copiar</string>
+    <string name="pair_code_copied_fmt">Código %1$s copiado</string>
+    <string name="pair_code_countdown_fmt">Expira en %1$s</string>
+    <string name="pair_code_expired">Código vencido. Genera uno nuevo.</string>
+    <string name="pair_code_input_label">Pega o escribe el código (6 dígitos)</string>
+    <string name="pair_code_btn_link">Vincular</string>
+    <string name="pair_code_linked_ok">¡Vinculación exitosa con código!</string>
+    <string name="pair_code_err_invalid">Escribe los 6 dígitos numéricos.</string>
 </resources>

@@ -15,6 +15,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.nio.charset.StandardCharsets
 
+data class WearPairResult(
+    val ok: Boolean,
+    val message: String,
+    val coupleId: String = "",
+    val timestampMillis: Long = System.currentTimeMillis()
+)
+
 data class WearCoupleSnapshot(
     val coupleTitle: String = "Amor Diario",
     val daysTogether: Long = 1L,
@@ -41,7 +48,7 @@ data class WearCoupleSnapshot(
     val myQuestionAnswered: Boolean = false,
     val partnerQuestionAnswered: Boolean = false,
     val recentMessagesCompact: String = "",
-    val appVersion: String = "7.4",
+    val appVersion: String = "8.0.9",
     val bondMode: String = "couple",
     val mySleepSummary: String = "",
     val partnerSleepSummary: String = "",
@@ -124,9 +131,14 @@ object WearStateStore {
     private const val KEY_WEEKLY_GOAL_TARGET = "weekly_goal_target"
     private const val KEY_WEEKLY_ACTIVE_DAYS = "weekly_active_days"
     private const val KEY_WIND_DOWN_ACTIVE = "wind_down_active"
+    private const val KEY_LAST_PAIR_COUPLE_ID = "last_pair_couple_id"
+    private const val KEY_LAST_PAIR_STATUS = "last_pair_status"
 
     private val _snapshot = MutableStateFlow(WearCoupleSnapshot())
     val snapshot = _snapshot.asStateFlow()
+
+    private val _pairResult = MutableStateFlow<WearPairResult?>(null)
+    val pairResult = _pairResult.asStateFlow()
 
     fun load(context: Context): WearCoupleSnapshot {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -157,7 +169,7 @@ object WearStateStore {
             myQuestionAnswered = prefs.getBoolean(KEY_MY_Q_ANSWERED, false),
             partnerQuestionAnswered = prefs.getBoolean(KEY_PARTNER_Q_ANSWERED, false),
             recentMessagesCompact = prefs.getString(KEY_RECENT_MSGS, "") ?: "",
-            appVersion = prefs.getString(KEY_APP_VERSION, "7.4") ?: "7.4",
+            appVersion = prefs.getString(KEY_APP_VERSION, "8.0.9") ?: "8.0.9",
             bondMode = prefs.getString(KEY_BOND_MODE, "couple") ?: "couple",
             mySleepSummary = prefs.getString(KEY_MY_SLEEP, "") ?: "",
             partnerSleepSummary = prefs.getString(KEY_PARTNER_SLEEP, "") ?: "",
@@ -517,5 +529,44 @@ object WearStateStore {
             Log.d("WearStateStore", "Wearable API unavailable: ${e.message}")
             onResult(false)
         }
+    }
+
+    fun recordPairResult(context: Context, ok: Boolean, message: String, coupleId: String) {
+        val cleanMsg = message.trim().take(90)
+        val cleanId = coupleId.trim().take(64)
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().apply {
+            if (ok && cleanId.isNotBlank()) putString(KEY_LAST_PAIR_COUPLE_ID, cleanId)
+            putString(KEY_LAST_PAIR_STATUS, cleanMsg)
+        }.apply()
+        _pairResult.value = WearPairResult(ok = ok, message = cleanMsg, coupleId = cleanId)
+        if (ok) {
+            syncFromDataLayer(context.applicationContext)
+        }
+    }
+
+    fun clearPairResult() {
+        _pairResult.value = null
+    }
+
+    fun sendPairCodeToPhone(
+        context: Context,
+        rawCode: String,
+        onDispatched: (Boolean) -> Unit
+    ) {
+        val clean = rawCode.filter { it in '0'..'9' }.take(6)
+        if (clean.length != 6) {
+            _pairResult.value = WearPairResult(ok = false, message = "Ingresa 6 dígitos.")
+            onDispatched(false)
+            return
+        }
+        _pairResult.value = null
+        sendActionToPhone(
+            context = context,
+            type = "pair_code",
+            emojiOrValue = clean,
+            label = "PairCode",
+            onResult = onDispatched
+        )
     }
 }

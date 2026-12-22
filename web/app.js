@@ -45,12 +45,45 @@ import {
   isSameCalendarDay,
   sanitizeBase64
 } from "./chat-extras.js";
+import {
+  addLocalWeekly3DScore,
+  buildAddFitnessModal,
+  buildAddKaraokeModal,
+  buildWeeklyRecapModal,
+  categoryForWeek,
+  createInitialGamesState,
+  currentWeekKey,
+  loadLocalWeekly3DScores,
+  memoryDocIdFor3D,
+  renderGamesView,
+  stopGamesRuntime
+} from "./games.js";
+import {
+  clearCachedPairCode,
+  copyPairCodeText,
+  formatPairCodeCountdown,
+  formatPairCodeDisplay,
+  generatePairCodeInFirestore,
+  isValidPairCode,
+  loadCachedPairCode,
+  redeemPairCodeInFirestore,
+  remainingPairCodeMs,
+  sanitizePairCodeInput
+} from "./pair-code.js";
+import {
+  createInitialCoupleState,
+  encodeBondMode,
+  extractBondMode,
+  parseUnlockedOutfits,
+  renderCoupleView,
+  stopCoupleRuntime
+} from "./couple.js";
 
 const voiceRecorder = new WebVoiceRecorder();
 const voicePlayer = new WebVoicePlayer();
 
 // ---------------------------------------------------------------------------
-// Constants matching Android com.example.amordiario (v8.0.8 Build 10)
+// Constants matching Android com.example.amordiario (v8.0.9 Build 11)
 // ---------------------------------------------------------------------------
 const FIRESTORE_DB_ID = "ai-studio-android-amordiar-1a8c6604-314f-4792-bf00-a9ec158ac92f";
 const CACHE_KEY = "amor_diario_web_cache_v8";
@@ -61,6 +94,8 @@ const THEME_CATEGORY = "user_theme_config";
 const GIFT_PREFIX = "xmas_gift|";
 const TIMELOCK_PREFIX = "timelock|";
 const THINKING_CATEGORY = "thinking_now";
+const CHAT_EDIT_CATEGORY = "chat_edit";
+const PARTNER_AVATAR_CACHE_KEY = "amor_diario_partner_avatar_v1";
 const WEEKLY_TARGET = 14;
 
 const MOODS = [
@@ -324,6 +359,37 @@ function loadCache() {
   return null;
 }
 
+function loadCachedPartnerAvatar() {
+  try {
+    const raw = localStorage.getItem(PARTNER_AVATAR_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && (parsed.avatarBase64 || parsed.photoUrl)) return parsed;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function saveCachedPartnerAvatar(member) {
+  if (!member) return;
+  const avatarBase64 = member.avatarBase64 ? sanitizeBase64(member.avatarBase64).slice(0, 120000) : null;
+  const photoUrl = typeof member.photoUrl === "string" && /^https?:\/\//i.test(member.photoUrl)
+    ? member.photoUrl.trim().slice(0, 500)
+    : null;
+  if (!avatarBase64 && !photoUrl) return;
+  try {
+    localStorage.setItem(PARTNER_AVATAR_CACHE_KEY, JSON.stringify({
+      avatarBase64,
+      photoUrl,
+      name: String(member.displayName || "").slice(0, 60),
+      savedAt: Date.now()
+    }));
+  } catch {
+    // ignore quota errors
+  }
+}
+
 function persistCache() {
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify({
@@ -334,6 +400,9 @@ function persistCache() {
       memories: state.memories,
       blindQuestions: state.blindQuestions,
       messages: state.messages.slice(-150),
+      recipes: state.recipes,
+      wishlist: state.wishlist,
+      sleepLogs: state.sleepLogs.slice(-60),
       treeDraft: state.treeDraft
     }));
   } catch {
@@ -471,6 +540,12 @@ const state = {
   memories: seed.memories || [],
   blindQuestions: seed.blindQuestions || [],
   messages: seed.messages || [],
+  recipes: Array.isArray(cached?.recipes) ? cached.recipes : [],
+  wishlist: Array.isArray(cached?.wishlist) ? cached.wishlist : [],
+  sleepLogs: Array.isArray(cached?.sleepLogs) ? cached.sleepLogs : [],
+  coupleSubs: [],
+  coupleSubRoomId: "",
+  coupleTabState: createInitialCoupleState(),
   treeDraft: null,
   archiveExpanded: false,
   selectedDecQ: getTodayDecQuestionId(),
@@ -502,7 +577,13 @@ const state = {
     busy: false,
     incomingRequests: [],
     outgoingRequests: [],
-    completingIds: new Set()
+    completingIds: new Set(),
+    pairCode: {
+      active: loadCachedPairCode(),
+      input: "",
+      busy: false,
+      status: null // { kind: 'ok'|'err'|'info', text: string }
+    }
   },
   chat: {
     draft: "",
@@ -525,7 +606,9 @@ const state = {
     isSendCooldown: false,
     highlightMsgId: "",
     presenceTimerId: null
-  }
+  },
+  games: createInitialGamesState(),
+  localWeekly3DScores: loadLocalWeekly3DScores()
 };
 
 function effectiveNow() {
@@ -644,7 +727,7 @@ function computeStats() {
   }
 
   for (const mem of state.memories) {
-    if (mem.id === TREE_DOC_ID || mem.category === TREE_CATEGORY) continue;
+    if (mem.id === TREE_DOC_ID || mem.category === TREE_CATEGORY || mem.category === CHAT_EDIT_CATEGORY) continue;
     const ts = mem.createdAtMs || mem.eventTimestamp || 0;
     if (mem.category === THINKING_CATEGORY) {
       if (ts >= start && ts < end) moodsShared++;
@@ -917,7 +1000,89 @@ async function initFirebaseIfConfigured() {
   }
 }
 
+function detachCoupleTabListeners() {
+  stopCoupleRuntime();
+  while (state.coupleSubs.length) {
+    const fn = state.coupleSubs.pop();
+    try { fn(); } catch { /* ignore */ }
+  }
+  state.coupleSubRoomId = "";
+}
+
+function attachCoupleTabListeners() {
+  if (!state.fb || !state.user || !state.profile?.coupleId) return;
+  const docId = resolveCoupleDocId(state.profile.coupleId);
+  if (!docId) return;
+  if (state.coupleSubRoomId === docId && state.coupleSubs.length > 0) return;
+
+  detachCoupleTabListeners();
+  state.coupleSubRoomId = docId;
+
+  const { db, fsMod } = state.fb;
+  const uid = state.user.uid;
+  const onErr = (area) => (err) => {
+    console.warn(`Firestore listener error (${area}):`, err);
+    state.syncError = describeFirebaseError(err, area);
+    render();
+  };
+
+  const recipesQ = fsMod.query(
+    fsMod.collection(db, "couples", docId, "recipes"),
+    fsMod.where("memberUids", "array-contains", uid)
+  );
+  state.coupleSubs.push(fsMod.onSnapshot(recipesQ, (snap) => {
+    state.recipes = snap.docs
+      .map((d) => ({
+        id: d.id,
+        ...d.data(),
+        createdAtMs: tsToMillis(d.data().createdAt) || 0,
+        updatedAtMs: tsToMillis(d.data().updatedAt) || 0
+      }))
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+    persistCache();
+    render();
+  }, onErr("recipes")));
+
+  const wishQ = fsMod.query(
+    fsMod.collection(db, "couples", docId, "wishlist"),
+    fsMod.where("memberUids", "array-contains", uid)
+  );
+  state.coupleSubs.push(fsMod.onSnapshot(wishQ, (snap) => {
+    state.wishlist = snap.docs
+      .map((d) => ({
+        id: d.id,
+        ...d.data(),
+        createdAtMs: tsToMillis(d.data().createdAt) || 0,
+        updatedAtMs: tsToMillis(d.data().updatedAt) || 0
+      }))
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+    persistCache();
+    render();
+  }, onErr("wishlist")));
+
+  const sleepQ = fsMod.query(
+    fsMod.collection(db, "couples", docId, "sleepLogs"),
+    fsMod.where("memberUids", "array-contains", uid)
+  );
+  state.coupleSubs.push(fsMod.onSnapshot(sleepQ, (snap) => {
+    state.sleepLogs = snap.docs
+      .map((d) => {
+        const data = d.data() || {};
+        return {
+          id: d.id,
+          ...data,
+          loggedAtMillis: Number(data.loggedAtMillis || tsToMillis(data.createdAt) || 0),
+          createdAtMs: tsToMillis(data.createdAt) || 0
+        };
+      })
+      .sort((a, b) => (b.loggedAtMillis || 0) - (a.loggedAtMillis || 0));
+    persistCache();
+    render();
+  }, onErr("sleepLogs")));
+}
+
 function detachCoupleListeners() {
+  detachCoupleTabListeners();
   while (state.unsubs.length) {
     const fn = state.unsubs.pop();
     try { fn(); } catch { /* ignore */ }
@@ -1689,6 +1854,7 @@ function subscribeToCoupleRoom(coupleId, user) {
         state.syncError = null;
       }
       persistCache();
+      if (state.tab === "couple") attachCoupleTabListeners();
       render();
     } else {
       clearInvalidCoupleLink(docId, "not-found");
@@ -1719,6 +1885,10 @@ function subscribeToCoupleRoom(coupleId, user) {
         updatedAtMs: tsToMillis(data.updatedAt) || Number(data.lastActiveAtMillis || 0)
       };
     });
+    const partner = state.members.find((mem) => mem.userId && mem.userId !== user.uid);
+    if (partner && (partner.avatarBase64 || partner.photoUrl)) {
+      saveCachedPartnerAvatar(partner);
+    }
     persistCache();
     render();
   }, onSnapError("members")));
@@ -2426,6 +2596,144 @@ async function toggleChatHeart(msg) {
   await reactToChatMessage(msg, current === null ? "❤️" : current);
 }
 
+function getChatEditsMap() {
+  const map = new Map();
+  for (const mem of state.memories) {
+    if (mem.memoryType === "tastes" && mem.category === CHAT_EDIT_CATEGORY && mem.title) {
+      const prev = map.get(mem.title);
+      if (!prev || (mem.eventTimestamp || 0) >= (prev.eventTimestamp || 0)) {
+        map.set(mem.title, mem);
+      }
+    }
+  }
+  return map;
+}
+
+async function editChatMessage(msg, rawNewText) {
+  const uid = myUid();
+  if (!msg?.id) return false;
+  if (msg.senderUid !== uid) {
+    playSound("ERROR");
+    showToast(state.lang === "en" ? "You can only edit your own messages." : "Solo puedes editar tus propios mensajes.");
+    return false;
+  }
+  const cleanText = String(rawNewText || "").trim().slice(0, 4000);
+  if (!cleanText) {
+    playSound("ERROR");
+    showToast(state.lang === "en" ? "Message cannot be empty." : "El mensaje no puede estar vacío.");
+    return false;
+  }
+  const docId = resolveCoupleDocId(state.profile?.coupleId || "") || "preview";
+  const editDocId = `cedit_${String(msg.id).trim().slice(0, 110)}`;
+  const editedAt = Date.now();
+  const prevMem = state.memories.find((m) => m.id === editDocId) || null;
+  const optimistic = {
+    id: editDocId,
+    coupleId: docId,
+    authorUid: uid,
+    memberUids: memberUids(),
+    memoryType: "tastes",
+    title: String(msg.id).trim().slice(0, 160),
+    body: cleanText,
+    category: CHAT_EDIT_CATEGORY,
+    eventTimestamp: editedAt,
+    createdAtMs: prevMem?.createdAtMs || editedAt,
+    updatedAtMs: editedAt
+  };
+  state.memories = [...state.memories.filter((m) => m.id !== editDocId), optimistic];
+  persistCache();
+  render();
+
+  if (!isCloudReady()) {
+    playSound("SUCCESS");
+    return true;
+  }
+  try {
+    const { db, fsMod } = state.fb;
+    const ref = fsMod.doc(db, "couples", docId, "memories", editDocId);
+    const snap = await fsMod.getDoc(ref);
+    if (snap.exists()) {
+      await fsMod.updateDoc(ref, {
+        title: optimistic.title,
+        body: cleanText,
+        category: CHAT_EDIT_CATEGORY,
+        eventTimestamp: editedAt,
+        updatedAt: fsMod.serverTimestamp()
+      });
+    } else {
+      await fsMod.setDoc(ref, {
+        coupleId: docId,
+        authorUid: uid,
+        memberUids: memberUids(),
+        memoryType: "tastes",
+        title: optimistic.title,
+        body: cleanText,
+        category: CHAT_EDIT_CATEGORY,
+        eventTimestamp: editedAt,
+        createdAt: fsMod.serverTimestamp(),
+        updatedAt: fsMod.serverTimestamp()
+      });
+    }
+    state.syncError = null;
+    playSound("SUCCESS");
+    return true;
+  } catch (err) {
+    console.warn("editChatMessage failed:", err);
+    state.memories = prevMem
+      ? [...state.memories.filter((m) => m.id !== editDocId), prevMem]
+      : state.memories.filter((m) => m.id !== editDocId);
+    persistCache();
+    playSound("ERROR");
+    state.syncError = describeFirebaseError(err, "messages_edit");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+    return false;
+  }
+}
+
+async function deleteChatMessage(msg) {
+  const uid = myUid();
+  if (!msg?.id) return false;
+  if (msg.senderUid !== uid) {
+    playSound("ERROR");
+    showToast(state.lang === "en" ? "You can only delete your own messages." : "Solo puedes borrar tus propios mensajes.");
+    return false;
+  }
+  const prevMessages = state.messages;
+  const editDocId = `cedit_${String(msg.id).trim().slice(0, 110)}`;
+  const prevEdit = state.memories.find((m) => m.id === editDocId) || null;
+  state.messages = state.messages.filter((m) => m.id !== msg.id);
+  if (prevEdit) state.memories = state.memories.filter((m) => m.id !== editDocId);
+  persistCache();
+  render();
+
+  if (!isCloudReady()) {
+    playSound("CHIP_SELECT");
+    return true;
+  }
+  try {
+    const { db, fsMod } = state.fb;
+    const docId = resolveCoupleDocId(state.profile?.coupleId || "");
+    await fsMod.deleteDoc(fsMod.doc(db, "couples", docId, "messages", msg.id));
+    try {
+      await fsMod.deleteDoc(fsMod.doc(db, "couples", docId, "memories", editDocId));
+    } catch { /* ignore if no edit doc */ }
+    state.syncError = null;
+    playSound("CHIP_SELECT");
+    return true;
+  } catch (err) {
+    console.warn("deleteChatMessage failed:", err);
+    state.messages = prevMessages;
+    if (prevEdit) state.memories = [...state.memories, prevEdit];
+    persistCache();
+    playSound("ERROR");
+    state.syncError = describeFirebaseError(err, "messages_delete");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+    return false;
+  }
+}
+
 async function saveChatMemoryItem({ memoryType, title, body, emoji, imageBase64 = null }) {
   const uid = myUid();
   const coupleId = state.profile?.coupleId || "preview";
@@ -2484,6 +2792,817 @@ async function saveChatMemoryItem({ memoryType, title, body, emoji, imageBase64 
     ? (state.lang === "en" ? "NoteIt saved to gallery 🎨" : "Dibujo NoteIt guardado en galería 🎨")
     : (state.lang === "en" ? "Saved to Love Jar 💌" : "Guardado en el frasco de recuerdos 💌"));
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Section 2: Games, Arena 3D Weekly Scoreboard, Karaoke & Fitness Helpers
+// ---------------------------------------------------------------------------
+let _game3dSyncTimer = null;
+let _pendingGame3dScore = 0;
+
+async function flushWeekly3DScoreToCloud(weekKey, scoreToSave) {
+  if (!isCloudReady()) return;
+  const uid = myUid();
+  const coupleId = normalizeCoupleId(state.profile?.coupleId || "");
+  if (!coupleId || coupleId.length < 4) return;
+  const docId = memoryDocIdFor3D(weekKey, uid);
+  const myName = (state.user?.displayName || state.profile?.boyfriendName || "Tú").trim().slice(0, 60) || "Tú";
+  const safeScore = Math.max(0, Math.floor(scoreToSave || 0));
+  try {
+    const { db, fsMod } = state.fb;
+    const docRef = fsMod.doc(db, "couples", coupleId, "memories", docId);
+    const existing = await fsMod.getDoc(docRef);
+    if (existing.exists()) {
+      const prev = parseInt(String(existing.data()?.title || "0").trim(), 10) || 0;
+      const best = Math.max(prev, safeScore);
+      await fsMod.updateDoc(docRef, {
+        title: String(best),
+        body: myName,
+        eventTimestamp: Date.now(),
+        updatedAt: fsMod.serverTimestamp()
+      });
+    } else {
+      await fsMod.setDoc(docRef, {
+        coupleId,
+        authorUid: uid,
+        memberUids: memberUids(),
+        memoryType: "quiz",
+        title: String(safeScore),
+        body: myName,
+        category: categoryForWeek(weekKey),
+        emoji: "💎",
+        eventTimestamp: Date.now(),
+        createdAt: fsMod.serverTimestamp(),
+        updatedAt: fsMod.serverTimestamp()
+      });
+    }
+    state.syncError = null;
+  } catch (err) {
+    console.warn("saveWeekly3DGameScore failed:", err);
+    state.syncError = describeFirebaseError(err, "game3d_score_write");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+  }
+}
+
+function recordWeekly3DGameScore(forMe, delta, currentDisplayed) {
+  if (!delta || delta <= 0) return state.localWeekly3DScores;
+  const weekKey = currentWeekKey();
+  const next = addLocalWeekly3DScore(weekKey, forMe, delta, currentDisplayed);
+  state.localWeekly3DScores = next;
+  if (forMe && isCloudReady()) {
+    _pendingGame3dScore = Math.max(_pendingGame3dScore, next.myScore);
+    if (_game3dSyncTimer) clearTimeout(_game3dSyncTimer);
+    _game3dSyncTimer = setTimeout(() => {
+      const toSend = _pendingGame3dScore;
+      _pendingGame3dScore = 0;
+      _game3dSyncTimer = null;
+      flushWeekly3DScoreToCloud(weekKey, toSend);
+    }, 600);
+  }
+  return next;
+}
+
+async function saveGameMemory({ memoryType, title, body, category = null, emoji = "✨", mediaUrl = null, eventTimestamp = null }) {
+  const uid = myUid();
+  const coupleId = normalizeCoupleId(state.profile?.coupleId || "") || "preview";
+  const cleanTitle = String(title || "Recuerdo").trim().slice(0, 160) || "Recuerdo";
+  const cleanBody = String(body || "").trim().slice(0, 4000);
+  const memId = makeLocalId("mem");
+
+  const localItem = {
+    id: memId,
+    coupleId,
+    authorUid: uid,
+    memberUids: memberUids(),
+    memoryType,
+    title: cleanTitle,
+    body: cleanBody,
+    emoji: emoji ? String(emoji).slice(0, 16) : "✨",
+    createdAtMs: Date.now(),
+    updatedAtMs: Date.now()
+  };
+  if (category) localItem.category = String(category).slice(0, 60);
+  if (mediaUrl) localItem.mediaUrl = String(mediaUrl).slice(0, 500);
+  if (typeof eventTimestamp === "number" && Number.isFinite(eventTimestamp)) {
+    localItem.eventTimestamp = Math.floor(eventTimestamp);
+  }
+
+  state.memories = [...state.memories, localItem];
+  persistCache();
+
+  if (isCloudReady()) {
+    try {
+      const { db, fsMod } = state.fb;
+      const payload = {
+        coupleId,
+        authorUid: uid,
+        memberUids: memberUids(),
+        memoryType,
+        title: cleanTitle,
+        body: cleanBody,
+        emoji: localItem.emoji,
+        createdAt: fsMod.serverTimestamp(),
+        updatedAt: fsMod.serverTimestamp()
+      };
+      if (localItem.category) payload.category = localItem.category;
+      if (localItem.mediaUrl) payload.mediaUrl = localItem.mediaUrl;
+      if (typeof localItem.eventTimestamp === "number") payload.eventTimestamp = localItem.eventTimestamp;
+      await fsMod.setDoc(fsMod.doc(db, "couples", coupleId, "memories", memId), payload);
+      state.syncError = null;
+    } catch (err) {
+      console.warn("saveGameMemory failed:", err);
+      playSound("ERROR");
+      state.syncError = describeFirebaseError(err, "memories_write");
+      showToast(`${state.syncError.code}: ${state.syncError.message}`);
+      render();
+      return false;
+    }
+  }
+  playSound("SUCCESS");
+  render();
+  return true;
+}
+
+async function deleteSharedMemory(memId) {
+  if (!memId) return;
+  state.memories = state.memories.filter((m) => m.id !== memId);
+  persistCache();
+  if (isCloudReady()) {
+    try {
+      const { db, fsMod } = state.fb;
+      const coupleId = normalizeCoupleId(state.profile?.coupleId || "");
+      await fsMod.deleteDoc(fsMod.doc(db, "couples", coupleId, "memories", memId));
+      state.syncError = null;
+    } catch (err) {
+      console.warn("deleteSharedMemory failed:", err);
+      playSound("ERROR");
+      state.syncError = describeFirebaseError(err, "memories_delete");
+      showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    }
+  }
+  render();
+}
+
+// ---------------------------------------------------------------------------
+// Section 3: Pareja Cloud Handlers (strictly matching firestore.rules)
+// ---------------------------------------------------------------------------
+async function updateCoupleFields(patch, area = "couples_update") {
+  const clean = { ...patch };
+  state.couple = { ...(state.couple || {}), ...clean };
+  persistCache();
+  render();
+
+  if (!isCloudReady()) return true;
+  try {
+    const { db, fsMod } = state.fb;
+    const docId = resolveCoupleDocId(state.profile?.coupleId || "");
+    if (!docId) return false;
+    await fsMod.updateDoc(fsMod.doc(db, "couples", docId), {
+      ...clean,
+      updatedAt: fsMod.serverTimestamp()
+    });
+    state.syncError = null;
+    return true;
+  } catch (err) {
+    console.warn(`updateCoupleFields (${area}) failed:`, err);
+    playSound("ERROR");
+    state.syncError = describeFirebaseError(err, area);
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+    return false;
+  }
+}
+
+async function updatePetInCloud(patch) {
+  const intKeys = [
+    "petHappiness", "petEnergy", "petHunger",
+    "petLastFedAtMillis", "petLastCaredAtMillis",
+    "petStageBonusXp", "petCoins"
+  ];
+  const safe = {};
+  for (const [k, v] of Object.entries(patch || {})) {
+    if (intKeys.includes(k)) safe[k] = Math.max(0, Math.round(Number(v) || 0));
+    else if (typeof v === "string") safe[k] = v.slice(0, k === "petUnlockedOutfits" ? 1200 : 40);
+    else safe[k] = v;
+  }
+  return updateCoupleFields(safe, "pet_update");
+}
+
+async function purchaseOrEquipPetOutfitInCloud(outfit, pet) {
+  const unlocked = parseUnlockedOutfits(state.couple?.petUnlockedOutfits);
+  const already = unlocked.has(outfit.id) || outfit.price === 0;
+  if (!already && pet.coins < outfit.price) {
+    showToast("Monedas insuficientes");
+    return false;
+  }
+  const nextUnlocked = new Set(unlocked);
+  nextUnlocked.add(outfit.id);
+  const patch = {
+    petOutfit: outfit.id,
+    petUnlockedOutfits: [...nextUnlocked].join(",").slice(0, 1200)
+  };
+  if (!already) {
+    patch.petCoins = Math.max(0, Math.round(pet.coins - outfit.price));
+  }
+  return updatePetInCloud(patch);
+}
+
+async function saveCoupleTastesInCloud(rawEncoded) {
+  const mode = extractBondMode(state.couple?.coupleTastes);
+  const next = encodeBondMode(mode, rawEncoded);
+  return updateCoupleFields({ coupleTastes: next }, "couple_tastes");
+}
+
+async function setBondModeInCloud(mode) {
+  const safeMode = mode === "friends" ? "friends" : "couple";
+  const next = encodeBondMode(safeMode, state.couple?.coupleTastes || "");
+  state.profile = { ...(state.profile || {}), bondMode: safeMode };
+  return updateCoupleFields({ coupleTastes: next }, "bond_mode");
+}
+
+async function saveSpecialDatesInCloud(anniversaryMillis, reunionMillis) {
+  const annivVal = typeof anniversaryMillis === "number" && Number.isFinite(anniversaryMillis) ? Math.round(anniversaryMillis) : null;
+  const reunVal = typeof reunionMillis === "number" && Number.isFinite(reunionMillis) ? Math.round(reunionMillis) : null;
+  state.profile = { ...(state.profile || {}), anniversaryMillis: annivVal, reunionMillis: reunVal };
+  if (state.couple) state.couple = { ...state.couple, reunionMillis: reunVal };
+  persistCache();
+  render();
+
+  if (!isCloudReady()) return true;
+  try {
+    const { db, fsMod } = state.fb;
+    const uid = state.user.uid;
+    await fsMod.setDoc(fsMod.doc(db, "users", uid), {
+      anniversaryMillis: annivVal,
+      reunionMillis: reunVal,
+      updatedAt: fsMod.serverTimestamp()
+    }, { merge: true });
+    const docId = resolveCoupleDocId(state.profile?.coupleId || "");
+    if (docId) {
+      await fsMod.updateDoc(fsMod.doc(db, "couples", docId), {
+        reunionMillis: reunVal,
+        updatedAt: fsMod.serverTimestamp()
+      });
+    }
+    state.syncError = null;
+    return true;
+  } catch (err) {
+    console.warn("saveSpecialDatesInCloud failed:", err);
+    playSound("ERROR");
+    state.syncError = describeFirebaseError(err, "dates_update");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+    return false;
+  }
+}
+
+async function addRecipeInCloud({ title, ingredients, notes, emoji }) {
+  const uid = myUid();
+  const docId = resolveCoupleDocId(state.profile?.coupleId || "") || "preview";
+  const id = makeLocalId("rec");
+  const cleanTitle = String(title || "").trim().slice(0, 160);
+  if (!cleanTitle) return false;
+  const local = {
+    id,
+    coupleId: docId,
+    authorUid: uid,
+    memberUids: memberUids(),
+    title: cleanTitle,
+    ingredients: String(ingredients || "").trim().slice(0, 2000),
+    notes: String(notes || "").trim().slice(0, 2000),
+    emoji: String(emoji || "🍝").slice(0, 16),
+    status: "pending",
+    createdAtMs: Date.now(),
+    updatedAtMs: Date.now()
+  };
+  state.recipes = [local, ...state.recipes];
+  persistCache();
+  render();
+  if (!isCloudReady()) return true;
+  try {
+    const { db, fsMod } = state.fb;
+    await fsMod.setDoc(fsMod.doc(db, "couples", docId, "recipes", id), {
+      coupleId: docId,
+      authorUid: uid,
+      memberUids: memberUids(),
+      title: local.title,
+      ingredients: local.ingredients,
+      notes: local.notes,
+      emoji: local.emoji,
+      status: "pending",
+      createdAt: fsMod.serverTimestamp(),
+      updatedAt: fsMod.serverTimestamp()
+    });
+    state.syncError = null;
+    return true;
+  } catch (err) {
+    playSound("ERROR");
+    state.syncError = describeFirebaseError(err, "recipes_write");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+    return false;
+  }
+}
+
+async function toggleRecipeInCloud(recipe) {
+  if (!recipe?.id) return;
+  const nextStatus = recipe.status === "completed" ? "pending" : "completed";
+  const completedByUid = nextStatus === "completed" ? myUid() : "";
+  state.recipes = state.recipes.map((r) => (r.id === recipe.id ? { ...r, status: nextStatus, completedByUid } : r));
+  persistCache();
+  render();
+  if (!isCloudReady()) return;
+  try {
+    const { db, fsMod } = state.fb;
+    const docId = resolveCoupleDocId(state.profile?.coupleId || "");
+    await fsMod.updateDoc(fsMod.doc(db, "couples", docId, "recipes", recipe.id), {
+      status: nextStatus,
+      completedByUid,
+      updatedAt: fsMod.serverTimestamp()
+    });
+    state.syncError = null;
+  } catch (err) {
+    playSound("ERROR");
+    state.syncError = describeFirebaseError(err, "recipes_update");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+  }
+}
+
+async function deleteRecipeInCloud(recipeId) {
+  if (!recipeId) return;
+  state.recipes = state.recipes.filter((r) => r.id !== recipeId);
+  persistCache();
+  render();
+  if (!isCloudReady()) return;
+  try {
+    const { db, fsMod } = state.fb;
+    const docId = resolveCoupleDocId(state.profile?.coupleId || "");
+    await fsMod.deleteDoc(fsMod.doc(db, "couples", docId, "recipes", recipeId));
+    state.syncError = null;
+  } catch (err) {
+    playSound("ERROR");
+    state.syncError = describeFirebaseError(err, "recipes_delete");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+  }
+}
+
+async function addWishlistInCloud({ title, details, category, emoji }) {
+  const uid = myUid();
+  const docId = resolveCoupleDocId(state.profile?.coupleId || "") || "preview";
+  const id = makeLocalId("wish");
+  const cleanTitle = String(title || "").trim().slice(0, 160);
+  if (!cleanTitle) return false;
+  const local = {
+    id,
+    coupleId: docId,
+    authorUid: uid,
+    memberUids: memberUids(),
+    title: cleanTitle,
+    details: String(details || "").trim().slice(0, 1500),
+    category: String(category || "Sueños").trim().slice(0, 60),
+    emoji: String(emoji || "🌟").slice(0, 16),
+    status: "pending",
+    createdAtMs: Date.now(),
+    updatedAtMs: Date.now()
+  };
+  state.wishlist = [local, ...state.wishlist];
+  persistCache();
+  render();
+  if (!isCloudReady()) return true;
+  try {
+    const { db, fsMod } = state.fb;
+    await fsMod.setDoc(fsMod.doc(db, "couples", docId, "wishlist", id), {
+      coupleId: docId,
+      authorUid: uid,
+      memberUids: memberUids(),
+      title: local.title,
+      details: local.details,
+      category: local.category,
+      emoji: local.emoji,
+      status: "pending",
+      createdAt: fsMod.serverTimestamp(),
+      updatedAt: fsMod.serverTimestamp()
+    });
+    state.syncError = null;
+    return true;
+  } catch (err) {
+    playSound("ERROR");
+    state.syncError = describeFirebaseError(err, "wishlist_write");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+    return false;
+  }
+}
+
+async function toggleWishlistInCloud(item) {
+  if (!item?.id) return;
+  const nextStatus = item.status === "completed" ? "pending" : "completed";
+  const completedByUid = nextStatus === "completed" ? myUid() : "";
+  state.wishlist = state.wishlist.map((w) => (w.id === item.id ? { ...w, status: nextStatus, completedByUid } : w));
+  persistCache();
+  render();
+  if (!isCloudReady()) return;
+  try {
+    const { db, fsMod } = state.fb;
+    const docId = resolveCoupleDocId(state.profile?.coupleId || "");
+    await fsMod.updateDoc(fsMod.doc(db, "couples", docId, "wishlist", item.id), {
+      status: nextStatus,
+      completedByUid,
+      updatedAt: fsMod.serverTimestamp()
+    });
+    state.syncError = null;
+  } catch (err) {
+    playSound("ERROR");
+    state.syncError = describeFirebaseError(err, "wishlist_update");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+  }
+}
+
+async function deleteWishlistInCloud(itemId) {
+  if (!itemId) return;
+  state.wishlist = state.wishlist.filter((w) => w.id !== itemId);
+  persistCache();
+  render();
+  if (!isCloudReady()) return;
+  try {
+    const { db, fsMod } = state.fb;
+    const docId = resolveCoupleDocId(state.profile?.coupleId || "");
+    await fsMod.deleteDoc(fsMod.doc(db, "couples", docId, "wishlist", itemId));
+    state.syncError = null;
+  } catch (err) {
+    playSound("ERROR");
+    state.syncError = describeFirebaseError(err, "wishlist_delete");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+  }
+}
+
+async function saveNoteItGalleryInCloud(title, imageBase64) {
+  const uid = myUid();
+  const docId = resolveCoupleDocId(state.profile?.coupleId || "") || "preview";
+  const memId = makeLocalId("noteit");
+  const cleanTitle = String(title || "Dibujo NoteIt").trim().slice(0, 160);
+  const safeImg = sanitizeBase64(imageBase64).slice(0, 280000);
+  if (!safeImg) return false;
+  const local = {
+    id: memId,
+    coupleId: docId,
+    authorUid: uid,
+    memberUids: memberUids(),
+    memoryType: "noteit",
+    title: cleanTitle,
+    body: "Dibujo NoteIt",
+    imageBase64: safeImg,
+    emoji: "🎨",
+    createdAtMs: Date.now(),
+    updatedAtMs: Date.now()
+  };
+  state.memories = [local, ...state.memories];
+  persistCache();
+  render();
+  if (!isCloudReady()) return true;
+  try {
+    const { db, fsMod } = state.fb;
+    await fsMod.setDoc(fsMod.doc(db, "couples", docId, "memories", memId), {
+      coupleId: docId,
+      authorUid: uid,
+      memberUids: memberUids(),
+      memoryType: "noteit",
+      title: cleanTitle,
+      body: "Dibujo NoteIt",
+      imageBase64: safeImg,
+      emoji: "🎨",
+      createdAt: fsMod.serverTimestamp(),
+      updatedAt: fsMod.serverTimestamp()
+    });
+    state.syncError = null;
+    return true;
+  } catch (err) {
+    playSound("ERROR");
+    state.syncError = describeFirebaseError(err, "noteit_write");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+    return false;
+  }
+}
+
+async function saveWhisperInCloud({ title, tag, audioBase64, audioDurationSec }) {
+  const uid = myUid();
+  const docId = resolveCoupleDocId(state.profile?.coupleId || "") || "preview";
+  const memId = makeLocalId("whisp");
+  const safeAudio = sanitizeBase64(audioBase64).slice(0, 350000);
+  const safeDur = Math.max(1, Math.min(60, Math.round(Number(audioDurationSec) || 1)));
+  if (!safeAudio) return false;
+  const cleanTitle = String(title || "Susurro de voz").trim().slice(0, 160);
+  const cleanTag = String(tag || "Voz").trim().slice(0, 60);
+  const local = {
+    id: memId,
+    coupleId: docId,
+    authorUid: uid,
+    memberUids: memberUids(),
+    memoryType: "whisper",
+    title: cleanTitle,
+    body: cleanTag,
+    category: cleanTag,
+    emoji: "🎙️",
+    audioBase64: safeAudio,
+    audioDurationSec: safeDur,
+    createdAtMs: Date.now(),
+    updatedAtMs: Date.now()
+  };
+  state.memories = [local, ...state.memories];
+  persistCache();
+  render();
+  if (!isCloudReady()) return true;
+  try {
+    const { db, fsMod } = state.fb;
+    await fsMod.setDoc(fsMod.doc(db, "couples", docId, "memories", memId), {
+      coupleId: docId,
+      authorUid: uid,
+      memberUids: memberUids(),
+      memoryType: "whisper",
+      title: cleanTitle,
+      body: cleanTag,
+      category: cleanTag,
+      emoji: "🎙️",
+      audioBase64: safeAudio,
+      audioDurationSec: safeDur,
+      createdAt: fsMod.serverTimestamp(),
+      updatedAt: fsMod.serverTimestamp()
+    });
+    state.syncError = null;
+    return true;
+  } catch (err) {
+    playSound("ERROR");
+    state.syncError = describeFirebaseError(err, "whisper_write");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+    return false;
+  }
+}
+
+async function openSupportCapsuleInCloud(memId) {
+  if (!memId) return;
+  const now = Date.now();
+  const uid = myUid();
+  state.memories = state.memories.map((m) => (m.id === memId ? { ...m, openedAtMillis: now, openedByUid: uid } : m));
+  persistCache();
+  render();
+  if (!isCloudReady()) return;
+  try {
+    const { db, fsMod } = state.fb;
+    const docId = resolveCoupleDocId(state.profile?.coupleId || "");
+    await fsMod.updateDoc(fsMod.doc(db, "couples", docId, "memories", memId), {
+      openedAtMillis: now,
+      openedByUid: uid,
+      updatedAt: fsMod.serverTimestamp()
+    });
+    state.syncError = null;
+  } catch (err) {
+    playSound("ERROR");
+    state.syncError = describeFirebaseError(err, "capsule_open");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+  }
+}
+
+async function saveSleepLogInCloud({ bedTimeMinutes, wakeTimeMinutes, durationMinutes, qualityKey, note }) {
+  const uid = myUid();
+  const docId = resolveCoupleDocId(state.profile?.coupleId || "") || "preview";
+  const id = makeLocalId("sleep");
+  const authorName = (state.user?.displayName?.split(" ")[0] || state.profile?.boyfriendName || "Tú").trim().slice(0, 60) || "Tú";
+  const now = Date.now();
+  const dayKey = currentDayKey(now);
+  const local = {
+    id,
+    coupleId: docId,
+    userId: uid,
+    authorName,
+    memberUids: memberUids(),
+    dayKey,
+    bedTimeMinutes: Math.max(0, Math.min(1439, Math.round(bedTimeMinutes))),
+    wakeTimeMinutes: Math.max(0, Math.min(1439, Math.round(wakeTimeMinutes))),
+    durationMinutes: Math.max(15, Math.min(1440, Math.round(durationMinutes))),
+    qualityKey: ["short", "light", "full"].includes(qualityKey) ? qualityKey : "light",
+    note: String(note || "").trim().slice(0, 240),
+    loggedAtMillis: now,
+    createdAtMs: now
+  };
+  state.sleepLogs = [local, ...state.sleepLogs];
+  persistCache();
+  render();
+  if (!isCloudReady()) return true;
+  try {
+    const { db, fsMod } = state.fb;
+    await fsMod.setDoc(fsMod.doc(db, "couples", docId, "sleepLogs", id), {
+      coupleId: docId,
+      userId: uid,
+      authorName: local.authorName,
+      memberUids: memberUids(),
+      dayKey: local.dayKey,
+      bedTimeMinutes: local.bedTimeMinutes,
+      wakeTimeMinutes: local.wakeTimeMinutes,
+      durationMinutes: local.durationMinutes,
+      qualityKey: local.qualityKey,
+      note: local.note,
+      loggedAtMillis: now,
+      createdAt: fsMod.serverTimestamp(),
+      updatedAt: fsMod.serverTimestamp()
+    });
+    state.syncError = null;
+    return true;
+  } catch (err) {
+    playSound("ERROR");
+    state.syncError = describeFirebaseError(err, "sleep_write");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+    return false;
+  }
+}
+
+async function deleteSleepLogInCloud(logId) {
+  if (!logId) return;
+  state.sleepLogs = state.sleepLogs.filter((s) => s.id !== logId);
+  persistCache();
+  render();
+  if (!isCloudReady()) return;
+  try {
+    const { db, fsMod } = state.fb;
+    const docId = resolveCoupleDocId(state.profile?.coupleId || "");
+    await fsMod.deleteDoc(fsMod.doc(db, "couples", docId, "sleepLogs", logId));
+    state.syncError = null;
+  } catch (err) {
+    playSound("ERROR");
+    state.syncError = describeFirebaseError(err, "sleep_delete");
+    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    render();
+  }
+}
+
+function renderCoupleViewWrapper() {
+  const myName = state.user?.displayName?.split(" ")[0] || state.profile?.boyfriendName || (state.lang === "en" ? "You" : "Tú");
+  const partnerName = getChatPartnerName();
+  const partnerMember = getPartnerMember();
+  const annivMs = Number(state.profile?.anniversaryMillis || 0) || null;
+  const reunMs = Number(state.couple?.reunionMillis || state.profile?.reunionMillis || 0) || null;
+  const daysTogether = annivMs ? Math.max(1, Math.floor((effectiveNow() - annivMs) / 86400000) + 1) : 1;
+
+  return renderCoupleView({
+    el,
+    lang: state.lang,
+    cs: state.coupleTabState,
+    couple: state.couple,
+    profile: state.profile,
+    myUid: myUid(),
+    myName,
+    partnerName,
+    partnerHandle: partnerMember?.handle || "",
+    isLinked: Boolean(state.profile?.coupleId && state.coupleSyncConfirmed),
+    daysTogether,
+    anniversaryMillis: annivMs,
+    reunionMillis: reunMs,
+    memories: state.memories,
+    blindQuestions: state.blindQuestions,
+    recipes: state.recipes,
+    wishlist: state.wishlist,
+    sleepLogs: state.sleepLogs,
+    nowMs: effectiveNow(),
+    toast: showToast,
+    rerender: render,
+    onOpenPairing: openPairingSection,
+    onSetBondMode: setBondModeInCloud,
+    onSaveDates: saveSpecialDatesInCloud,
+    onUpdatePet: updatePetInCloud,
+    onPurchaseOrEquipOutfit: purchaseOrEquipPetOutfitInCloud,
+    onAddRecipe: addRecipeInCloud,
+    onToggleRecipe: toggleRecipeInCloud,
+    onDeleteRecipe: deleteRecipeInCloud,
+    onAddWishlist: addWishlistInCloud,
+    onToggleWishlist: toggleWishlistInCloud,
+    onDeleteWishlist: deleteWishlistInCloud,
+    onSaveMemory: saveGameMemory,
+    onDeleteMemory: deleteSharedMemory,
+    onOpenCapsule: openSupportCapsuleInCloud,
+    onSaveNoteItGallery: saveNoteItGalleryInCloud,
+    onSendNoteItToChat: async (title, imageBase64) => {
+      await sendChatMessage({ text: title, msgType: "noteit", imageBase64, skipReply: true });
+      setTab("chat");
+    },
+    onSaveTastes: saveCoupleTastesInCloud,
+    onSaveWhisper: saveWhisperInCloud,
+    onSaveSleep: saveSleepLogInCloud,
+    onDeleteSleep: deleteSleepLogInCloud,
+    onSendTextToChat: async (text, msgType = "text") => {
+      await sendChatMessage({ text, msgType, skipReply: true });
+      setTab("chat");
+    }
+  });
+}
+
+function renderGamesViewWrapper() {
+  const myName = state.user?.displayName?.split(" ")[0] || state.profile?.boyfriendName || (state.lang === "en" ? "You" : "Tú");
+  const partnerName = getChatPartnerName();
+  const partnerMember = getPartnerMember();
+  const stats = computeStats();
+  return renderGamesView({
+    el,
+    lang: state.lang,
+    gs: state.games,
+    isFriendsMode: state.profile?.bondMode === "friends",
+    myName,
+    partnerName,
+    myUid: myUid(),
+    partnerUid: partnerMember?.userId || state.profile?.partnerUid || "",
+    memories: state.memories,
+    getMemories: () => state.memories,
+    blindAnswers: state.blindQuestions,
+    chatMessages: state.messages,
+    sleepLogs: state.sleepLogs,
+    members: state.members,
+    sharedStreakDays: stats.streak || 0,
+    localWeeklyScores: state.localWeekly3DScores,
+    getLocalWeeklyScores: () => state.localWeekly3DScores,
+    themePreset: state.themePrefs.themePreset,
+    soundEnabled: isSoundEnabled(),
+    onToggleSound: () => {
+      const next = !isSoundEnabled();
+      setSoundEnabled(next);
+      state.prefs.soundEnabled = next;
+      savePrefs(state.prefs);
+      if (next) playSound("SWITCH_TOGGLE");
+      render();
+    },
+    onAddWeekly3DPoints: (forMe, delta, currentDisplayed) => recordWeekly3DGameScore(forMe, delta, currentDisplayed),
+    onShareQuizToChat: async (summary) => {
+      await sendChatMessage({ text: summary, stickerEmoji: "✨", msgType: "quiz" });
+      setTab("chat");
+    },
+    onSaveQuizToJar: async (title, body) => {
+      await saveGameMemory({ memoryType: "quiz", title, body, emoji: "🎴" });
+      showToast(state.lang === "en" ? "Saved to Love Jar 💌" : "Guardado en el frasco 💌");
+    },
+    onOpenRecap: (recap) => {
+      state.modal = { type: "weekly_recap", payload: recap };
+      renderModal();
+    },
+    onOpenCapsules: () => {
+      setTab("moments");
+    },
+    onAddKaraokeSong: async (title, playlist, body, mediaUrl) => {
+      await saveGameMemory({ memoryType: "karaoke", title, body, category: playlist, emoji: "🎤", mediaUrl });
+      showToast(state.lang === "en" ? "Song added to Karaoke 🎶" : "Canción añadida al Karaoke 🎶");
+    },
+    onDeleteMemory: (id) => deleteSharedMemory(id),
+    onSendVoiceKaraokeToChat: async (audioBase64, durationSec, songTitle) => {
+      await sendChatMessage({
+        text: `🎤 Dueto Karaoke: ${songTitle} (${durationSec}s)`,
+        stickerEmoji: "🎤",
+        msgType: "voice",
+        audioBase64,
+        audioDurationSec: Math.max(1, Math.min(60, Math.round(durationSec || 1)))
+      });
+      setTab("chat");
+    },
+    onInviteKaraokeChat: async (songTitle) => {
+      await sendChatMessage({
+        text: `🎤 ¡Te invito a cantar "${songTitle}" en nuestro Karaoke de pareja! 🎶`,
+        stickerEmoji: "🎤",
+        msgType: "karaoke"
+      });
+      setTab("chat");
+    },
+    onCompleteWorkout: async (title, summary, emoji) => {
+      await saveGameMemory({ memoryType: "fitness", title, body: summary, emoji });
+      triggerHeartPulse();
+      showToast(summary);
+    },
+    onCreateCustomWorkout: async (title, mins, desc) => {
+      await saveGameMemory({
+        memoryType: "fitness",
+        title,
+        body: desc,
+        category: "custom",
+        emoji: "🏋️",
+        eventTimestamp: mins
+      });
+    },
+    onOpenAddKaraokeModal: () => {
+      state.modal = { type: "add_karaoke" };
+      renderModal();
+    },
+    onOpenAddFitnessModal: () => {
+      state.modal = { type: "add_fitness" };
+      renderModal();
+    },
+    voiceRecorder,
+    playSound,
+    triggerHeartPulse,
+    isAnimationsEnabled,
+    rerender: () => render()
+  });
 }
 
 async function saveChatLetterToJar(msg) {
@@ -3318,12 +4437,24 @@ function visibleNavItems() {
     items.push({ id: "tree", icon: "🎄", label: t(state.lang, "navTree") });
   }
   items.push({ id: "moments", icon: "💌", label: t(state.lang, "navMoments"), short: t(state.lang, "navMomentsShort") });
+  items.push({ id: "games", icon: "🎮", label: t(state.lang, "navGames") });
+  items.push({ id: "couple", icon: "💞", label: t(state.lang, "navCouple") });
   items.push({ id: "chat", icon: "💬", label: t(state.lang, "navChat") });
   items.push({ id: "settings", icon: "⚙️", label: t(state.lang, "navSettings") });
   return items;
 }
 
 function setTab(tabId) {
+  if (state.tab === "games" && tabId !== "games") {
+    stopGamesRuntime();
+    state.games.karaokePlaying = false;
+    state.games.fitnessRunning = false;
+    if (state.games.karaokeRecording) {
+      voiceRecorder.stopSilently();
+      state.games.karaokeRecording = false;
+      state.games.karaokeRecSec = 0;
+    }
+  }
   if (state.tab === "chat" && tabId !== "chat") {
     setTypingActive(false);
     voicePlayer.stop();
@@ -3336,8 +4467,14 @@ function setTab(tabId) {
     state.chat.showHeaderMenu = false;
     state.chat.activeReactionPickerId = null;
   }
+  if (state.tab === "couple" && tabId !== "couple") {
+    detachCoupleTabListeners();
+  }
   if (state.tab !== tabId) playSound("NAV_TAB");
   state.tab = tabId;
+  if (tabId === "couple") {
+    attachCoupleTabListeners();
+  }
   ensureChatPresenceTimer();
   render();
   if (tabId === "chat") {
@@ -3436,7 +4573,7 @@ function renderSidebar() {
         el("span", { class: "pill-dot" }),
         el("span", { text: badge.text })
       ]),
-      el("span", { text: "com.example.amordiario · v8.0.8" })
+      el("span", { text: "com.example.amordiario · v8.0.9" })
     ])
   );
 }
@@ -4038,7 +5175,7 @@ function renderChatAvatar(name, avatarBase64, photoUrl, small = false) {
   const safeB64 = avatarBase64 ? sanitizeBase64(avatarBase64) : "";
   const hasPhoto = !safeB64 && typeof photoUrl === "string" && /^https?:\/\//i.test(photoUrl);
   const img = safeB64
-    ? el("img", { src: `data:image/jpeg;base64,${safeB64}`, alt: `Avatar de ${name || ""}` })
+    ? el("img", { src: `data:image/jpeg;base64,${safeB64}`, alt: `Avatar de ${name || ""}`, onerror: (e) => { e.target.replaceWith(document.createTextNode(initial)); } })
     : hasPhoto
       ? el("img", { src: photoUrl, alt: `Avatar de ${name || ""}`, onerror: (e) => { e.target.replaceWith(document.createTextNode(initial)); } })
       : el("span", { text: initial });
@@ -4051,6 +5188,10 @@ function renderChatView() {
   const uid = myUid();
   const selfStatus = getSelfMemberStatus();
   const partnerStatus = getPartnerMemberStatus();
+  const cachedPartnerAvatar = loadCachedPartnerAvatar();
+  const resolvedPartnerB64 = partnerStatus?.avatarBase64 || cachedPartnerAvatar?.avatarBase64 || null;
+  const resolvedPartnerUrl = partnerStatus?.photoUrl || cachedPartnerAvatar?.photoUrl || null;
+  const chatEditsMap = getChatEditsMap();
   const partnerName = getChatPartnerName();
   const presence = getChatPresenceInfo();
   const canShowReadReceipt = Boolean(
@@ -4112,14 +5253,22 @@ function renderChatView() {
 
       const mine = m.senderUid === uid;
       const msgKey = m.id || `${index}_${m.senderUid}`;
-      const isSpecialLetter = m.msgType === "letter" || String(m.messageText || "").startsWith("[CARTA_ROMANTICA]:");
-      const isQuizDuel = m.msgType === "quiz" || String(m.messageText || "").startsWith("[DUELO_PREGUNTAS]:");
+      const editDoc = chatEditsMap.get(m.id);
+      const validEdit = editDoc && editDoc.authorUid === m.senderUid && editDoc.body ? editDoc : null;
+      const effectiveMessageText = validEdit ? validEdit.body : m.messageText;
+      const editedTimeText = validEdit?.eventTimestamp
+        ? new Date(validEdit.eventTimestamp).toLocaleTimeString(state.lang, { hour: "2-digit", minute: "2-digit" })
+        : "";
+      const isSpecialLetter = m.msgType === "letter" || String(effectiveMessageText || "").startsWith("[CARTA_ROMANTICA]:");
+      const isQuizDuel = m.msgType === "quiz" || String(effectiveMessageText || "").startsWith("[DUELO_PREGUNTAS]:");
       const isVoice = m.msgType === "voice" && Boolean(m.audioBase64);
       const isNoteIt = Boolean(m.imageBase64);
       const isHug = m.msgType === "hug";
       const isVideoCall = m.msgType === "video_call";
       const isVoiceCall = m.msgType === "voice_call" || m.msgType === "call_invite";
       const isStickerOnly = m.msgType === "sticker" && Boolean(m.stickerEmoji);
+      const canEditMsg = mine && !isVoice && !isNoteIt && !isStickerOnly && !isVideoCall && !isVoiceCall && Boolean(m.id);
+      const canDeleteMsg = mine && Boolean(m.id);
       const isSpecialBubble = isSpecialLetter || isQuizDuel || isVideoCall || isVoiceCall;
       const activeReaction = (m.reactionEmoji && String(m.reactionEmoji).trim()) || (m.heartReaction ? "❤️" : null);
       const showPicker = state.chat.activeReactionPickerId === msgKey;
@@ -4157,7 +5306,7 @@ function renderChatView() {
           el("span", { class: "chat-hug-emoji", text: "🫂" }),
           el("div", {}, [
             el("div", { class: "chat-hug-title", text: isEn ? "Virtual hug" : "Abrazo virtual" }),
-            el("div", { class: "chat-body-text", text: m.messageText || (isEn ? "I sent you a virtual hug and heartbeat!" : "¡Te mandé un abrazo virtual y latido de corazón!") })
+            el("div", { class: "chat-body-text", text: effectiveMessageText || (isEn ? "I sent you a virtual hug and heartbeat!" : "¡Te mandé un abrazo virtual y latido de corazón!") })
           ])
         ]));
         if (!mine) {
@@ -4223,7 +5372,7 @@ function renderChatView() {
           ])
         ]));
       } else {
-        const displayBody = String(m.messageText || "")
+        const displayBody = String(effectiveMessageText || "")
           .replace(/^\[CARTA_ROMANTICA\]:/, "")
           .replace(/^\[DUELO_PREGUNTAS\]:/, "")
           .trim();
@@ -4242,6 +5391,10 @@ function renderChatView() {
       contentNodes.push(el("div", { class: "chat-bubble-footer" }, [
         el("div", { class: "chat-footer-left" }, [
           el("span", { text: timeText }),
+          editedTimeText ? el("span", {
+            class: "chat-edited-label",
+            text: `${isEn ? "edited" : "editado"} · ${editedTimeText}`
+          }) : null,
           mine ? el("span", {
             class: `chat-seen-tick${isSeenByPartner ? " is-seen" : ""}`,
             "aria-label": isSeenByPartner ? (isEn ? "Seen" : "Visto") : (isEn ? "Sent" : "Enviado"),
@@ -4286,6 +5439,34 @@ function renderChatView() {
               saveChatLetterToJar(m);
             }
           }) : null,
+          canEditMsg ? el("button", {
+            type: "button",
+            class: "chat-mini-act",
+            "aria-label": isEn ? "Edit message" : "Editar mensaje",
+            title: isEn ? "Edit" : "Editar",
+            "data-testid": "chat_edit_msg_btn",
+            text: "✏️",
+            onclick: (e) => {
+              e.stopPropagation();
+              playSound("TAP");
+              state.chat.activeReactionPickerId = null;
+              openModal("edit_chat_msg", { msg: m, initialText: effectiveMessageText });
+            }
+          }) : null,
+          canDeleteMsg ? el("button", {
+            type: "button",
+            class: "chat-mini-act",
+            "aria-label": isEn ? "Delete message" : "Borrar mensaje",
+            title: isEn ? "Delete" : "Borrar",
+            "data-testid": "chat_delete_msg_btn",
+            text: "🗑️",
+            onclick: (e) => {
+              e.stopPropagation();
+              playSound("TAP");
+              state.chat.activeReactionPickerId = null;
+              openModal("delete_chat_msg", { msg: m });
+            }
+          }) : null,
           el("button", {
             type: "button",
             class: "chat-mini-act",
@@ -4327,7 +5508,7 @@ function renderChatView() {
         reactionPicker,
         el("div", { class: "chat-msg-line" }, [
           (!mine && state.chat.showBubbleAvatars)
-            ? renderChatAvatar(m.senderName || partnerName, partnerStatus?.avatarBase64, partnerStatus?.photoUrl, true)
+            ? renderChatAvatar(m.senderName || partnerName, resolvedPartnerB64, resolvedPartnerUrl, true)
             : null,
           el("div", {
             class: `chat-bubble-v2${isHug ? " is-hug" : ""}${isSpecialBubble ? " is-special" : ""}`,
@@ -4392,7 +5573,7 @@ function renderChatView() {
       el("div", { class: "chat-header-android" }, [
         el("div", { class: "chat-header-left" }, [
           el("div", { class: "chat-avatar-wrap" }, [
-            renderChatAvatar(partnerName, partnerStatus?.avatarBase64, partnerStatus?.photoUrl, false),
+            renderChatAvatar(partnerName, resolvedPartnerB64, resolvedPartnerUrl, false),
             el("span", {
               id: "chat-partner-online-dot",
               class: "chat-online-dot",
@@ -4599,8 +5780,200 @@ function renderChatView() {
 }
 
 // ---------------------------------------------------------------------------
-// Task 1 UI: @usuario Pairing Card (inside Ajustes)
+// Task 1 UI: @usuario Pairing Card + 6-digit single-use code (inside Ajustes)
 // ---------------------------------------------------------------------------
+let _pairCodeTimer = null;
+function ensurePairCodeCountdownTimer() {
+  if (_pairCodeTimer) {
+    clearInterval(_pairCodeTimer);
+    _pairCodeTimer = null;
+  }
+  const active = state.pairing.pairCode?.active;
+  if (!active || !active.expiresAtMs || remainingPairCodeMs(active.expiresAtMs) <= 0) return;
+  _pairCodeTimer = setInterval(() => {
+    const cur = state.pairing.pairCode?.active;
+    const labelEl = document.getElementById("pair-code-countdown");
+    if (!cur || !labelEl) {
+      if (_pairCodeTimer) {
+        clearInterval(_pairCodeTimer);
+        _pairCodeTimer = null;
+      }
+      return;
+    }
+    const rem = remainingPairCodeMs(cur.expiresAtMs);
+    if (rem <= 0) {
+      clearInterval(_pairCodeTimer);
+      _pairCodeTimer = null;
+      render();
+      return;
+    }
+    labelEl.textContent = `Expira en ${formatPairCodeCountdown(rem)}`;
+  }, 1000);
+}
+
+async function handleGeneratePairCode() {
+  if (!state.fb || !state.user || state.pairing.pairCode.busy) return;
+  const pc = state.pairing.pairCode;
+  pc.busy = true;
+  pc.status = null;
+  render();
+  try {
+    const rec = await generatePairCodeInFirestore({
+      fsMod: state.fb.fsMod,
+      db: state.fb.db,
+      uid: state.user.uid,
+      myHandle: getMyActiveHandle() || "@amor",
+      myName: state.profile?.boyfriendName || state.user.displayName || "Tú",
+      existingCoupleId: state.profile?.coupleId || "",
+      relationshipMode: state.pairing.relationshipMode || "distance",
+      previousCode: pc.active?.code || ""
+    });
+    pc.active = rec;
+    pc.status = { kind: "ok", text: "Código generado. Compártelo antes de que expiren los 5 minutos." };
+    playSound("HANDLE_SAVED");
+    ensurePairCodeCountdownTimer();
+  } catch (err) {
+    pc.status = { kind: "err", text: err?.message || "No se pudo generar el código." };
+    playSound("ERROR");
+  } finally {
+    pc.busy = false;
+    render();
+  }
+}
+
+async function handleRedeemPairCode(rawCode) {
+  if (!state.fb || !state.user) return;
+  const pc = state.pairing.pairCode;
+  const clean = sanitizePairCodeInput(rawCode);
+  if (!isValidPairCode(clean)) {
+    pc.status = { kind: "err", text: "Ingresa los 6 dígitos numéricos." };
+    playSound("ERROR");
+    render();
+    return;
+  }
+  if (pc.busy) return;
+  pc.busy = true;
+  pc.status = null;
+  render();
+  try {
+    const linkedCoupleId = await redeemPairCodeInFirestore({
+      fsMod: state.fb.fsMod,
+      db: state.fb.db,
+      uid: state.user.uid,
+      rawCode: clean,
+      myName: state.profile?.boyfriendName || state.user.displayName || "Tú"
+    });
+    pc.input = "";
+    pc.active = null;
+    clearCachedPairCode();
+    pc.status = { kind: "ok", text: `¡Vinculados con éxito! Sala: ${linkedCoupleId}` };
+    playSound("FRIEND_ACCEPT");
+    triggerHeartPulse();
+    showToast("¡Vinculación exitosa con código!");
+  } catch (err) {
+    pc.status = { kind: "err", text: err?.message || "Código inválido, usado o vencido." };
+    playSound("ERROR");
+  } finally {
+    pc.busy = false;
+    render();
+  }
+}
+
+function renderPairCodeBox() {
+  const pc = state.pairing.pairCode;
+  const active = pc.active;
+  const remMs = active ? remainingPairCodeMs(active.expiresAtMs) : 0;
+  const isActive = Boolean(active && !active.used && remMs > 0);
+  if (isActive) {
+    queueMicrotask(ensurePairCodeCountdownTimer);
+  }
+
+  const codeInput = el("input", {
+    id: "pair-code-input",
+    type: "text",
+    inputmode: "numeric",
+    autocomplete: "one-time-code",
+    class: "input pair-code-input",
+    maxlength: 7,
+    value: pc.input,
+    placeholder: "000000",
+    oninput: (e) => {
+      const clean = sanitizePairCodeInput(e.target.value);
+      if (e.target.value !== clean) e.target.value = clean;
+      pc.input = clean;
+      const btn = document.getElementById("pair-code-submit-btn");
+      if (btn) btn.disabled = pc.busy || !isValidPairCode(clean);
+    },
+    onkeydown: (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        handleRedeemPairCode(pc.input);
+      }
+    }
+  });
+
+  return el("div", { class: "pairing-box pair-code-box" }, [
+    el("div", { class: "pairing-req-head" }, [
+      el("strong", { text: "🔑 Código de 6 dígitos (5 min)" }),
+      el("span", {
+        class: `pairing-pill ${isActive ? "accepted" : "pending"}`,
+        text: isActive ? "Un solo uso" : "Copiar / Pegar"
+      })
+    ]),
+    el("div", {
+      style: { fontSize: "0.78rem", color: "var(--text-muted)" },
+      text: "Genera un código y cópialo/pégalo entre móvil, reloj Wear OS o esta web."
+    }),
+    active ? el("div", { class: "pair-code-display-row" }, [
+      el("div", { style: { minWidth: "0" } }, [
+        el("div", {
+          class: `pair-code-digits ${isActive ? "" : "expired"}`,
+          text: formatPairCodeDisplay(active.code)
+        }),
+        el("div", {
+          id: "pair-code-countdown",
+          class: `pair-code-timer ${isActive ? "" : "expired"}`,
+          text: isActive ? `Expira en ${formatPairCodeCountdown(remMs)}` : "Código vencido. Genera uno nuevo."
+        })
+      ]),
+      el("button", {
+        type: "button",
+        class: "btn btn-ghost btn-sm",
+        disabled: !isActive,
+        text: "Copiar",
+        onclick: async () => {
+          const ok = await copyPairCodeText(active.code);
+          playSound(ok ? "COPY_LINK" : "ERROR");
+          showToast(ok ? `Código ${active.code} copiado` : "No se pudo copiar; selecciónalo manualmente.");
+        }
+      })
+    ]) : null,
+    el("button", {
+      id: "pair-code-generate-btn",
+      type: "button",
+      class: "btn btn-primary btn-sm",
+      disabled: pc.busy,
+      text: pc.busy && !active ? "Generando…" : (active ? "Nuevo código" : "Generar código"),
+      onclick: handleGeneratePairCode
+    }),
+    el("div", { class: "pair-code-divider" }),
+    el("div", { class: "row-gap" }, [
+      codeInput,
+      el("button", {
+        id: "pair-code-submit-btn",
+        type: "button",
+        class: "btn btn-gold btn-sm",
+        disabled: pc.busy || !isValidPairCode(pc.input),
+        text: pc.busy ? "Validando…" : "Vincular",
+        onclick: () => handleRedeemPairCode(pc.input)
+      })
+    ]),
+    pc.status
+      ? el("div", { class: `pairing-status ${pc.status.kind}`, text: pc.status.text })
+      : null
+  ]);
+}
+
 function renderPairingCard() {
   const myHandle = getMyActiveHandle();
   const coupleId = (state.profile?.coupleId || "").trim();
@@ -4697,6 +6070,9 @@ function renderPairingCard() {
       ]),
       el("span", { class: "pairing-pill linked", text: coupleId })
     ]) : null,
+
+    // 6-digit single-use pairing code (5 min) shared across App, Wear OS & Web
+    renderPairCodeBox(),
 
     // Step 1: Create / update @usuario
     el("div", { class: "pairing-box" }, [
@@ -5265,10 +6641,72 @@ function renderSettingsView() {
 // ---------------------------------------------------------------------------
 // Modals (Send Gift, Open Gift with Animation, New/View Capsule)
 // ---------------------------------------------------------------------------
+function openModal(type, payload = null) {
+  state.modal = { type, payload };
+  renderModal();
+}
+
 function closeModal() {
   state.modal = null;
   document.body.classList.remove("modal-open");
   document.getElementById("modal-root").replaceChildren();
+}
+
+function buildEditChatMsgModal(payload) {
+  const isEn = state.lang === "en";
+  let draft = String(payload?.initialText || "");
+  const ta = el("textarea", {
+    id: "edit-chat-msg-input",
+    class: "input couple-textarea",
+    maxlength: 4000,
+    text: draft,
+    oninput: (e) => { draft = e.target.value; }
+  });
+  return el("div", { class: "modal-panel card" }, [
+    el("h3", { class: "card-title", text: isEn ? "Edit message" : "Editar mensaje" }),
+    ta,
+    el("div", { class: "row-gap", style: { justifyContent: "flex-end", marginTop: "12px" } }, [
+      el("button", { type: "button", class: "btn btn-soft", text: isEn ? "Cancel" : "Cancelar", onclick: closeModal }),
+      el("button", {
+        type: "button",
+        class: "btn btn-primary",
+        "data-testid": "confirm_edit_chat_msg_btn",
+        text: isEn ? "Save" : "Guardar",
+        onclick: async () => {
+          const next = draft.trim();
+          if (!next) return;
+          closeModal();
+          await editChatMessage(payload.msg, next);
+        }
+      })
+    ])
+  ]);
+}
+
+function buildDeleteChatMsgModal(payload) {
+  const isEn = state.lang === "en";
+  return el("div", { class: "modal-panel card" }, [
+    el("h3", { class: "card-title", text: isEn ? "Delete message" : "Borrar mensaje" }),
+    el("p", {
+      class: "card-subtitle",
+      text: isEn
+        ? "This message will be deleted for you and your partner. This cannot be undone."
+        : "Este mensaje se eliminará para ti y tu pareja. Esta acción no se puede deshacer."
+    }),
+    el("div", { class: "row-gap", style: { justifyContent: "flex-end", marginTop: "12px" } }, [
+      el("button", { type: "button", class: "btn btn-soft", text: isEn ? "Cancel" : "Cancelar", onclick: closeModal }),
+      el("button", {
+        type: "button",
+        class: "btn btn-danger",
+        "data-testid": "confirm_delete_chat_msg_btn",
+        text: isEn ? "Delete" : "Borrar",
+        onclick: async () => {
+          closeModal();
+          await deleteChatMessage(payload.msg);
+        }
+      })
+    ])
+  ]);
 }
 
 function renderModal() {
@@ -5286,6 +6724,45 @@ function renderModal() {
   else if (state.modal.type === "new_capsule") panel = buildNewCapsuleModal();
   else if (state.modal.type === "view_capsule") panel = buildViewCapsuleModal(state.modal.payload);
   else if (state.modal.type === "letter_picker") panel = buildLetterPickerModal();
+  else if (state.modal.type === "weekly_recap") {
+    panel = buildWeeklyRecapModal({
+      el,
+      lang: state.lang,
+      recap: state.modal.payload,
+      myName: state.user?.displayName?.split(" ")[0] || state.profile?.boyfriendName || (state.lang === "en" ? "You" : "Tú"),
+      partnerName: getChatPartnerName(),
+      onOpenCapsules: () => setTab("moments"),
+      onClose: closeModal,
+      playSound
+    });
+  } else if (state.modal.type === "add_karaoke") {
+    panel = buildAddKaraokeModal({
+      el,
+      lang: state.lang,
+      onSave: async (title, playlist, body, mediaUrl) => {
+        await saveGameMemory({ memoryType: "karaoke", title, body, category: playlist, emoji: "🎤", mediaUrl });
+      },
+      onClose: closeModal,
+      playSound
+    });
+  } else if (state.modal.type === "add_fitness") {
+    panel = buildAddFitnessModal({
+      el,
+      lang: state.lang,
+      onSave: async (title, mins, desc) => {
+        await saveGameMemory({ memoryType: "fitness", title, body: desc, category: "custom", emoji: "🏋️", eventTimestamp: mins });
+        state.games.fitnessTotalSec = mins * 60;
+        state.games.fitnessRemSec = mins * 60;
+        state.games.fitnessRunning = false;
+      },
+      onClose: closeModal,
+      playSound
+    });
+  } else if (state.modal.type === "edit_chat_msg") {
+    panel = buildEditChatMsgModal(state.modal.payload);
+  } else if (state.modal.type === "delete_chat_msg") {
+    panel = buildDeleteChatMsgModal(state.modal.payload);
+  }
   else return closeModal();
 
   const backdrop = el("div", {
@@ -5529,7 +7006,15 @@ function syncSnowState() {
 
 function render() {
   const activeEl = document.activeElement;
-  const preserveIds = new Set(["pair-username-input", "pair-displayname-input", "pair-search-input", "home-mood-note-input", "chat-message-input"]);
+  const preserveIds = new Set([
+    "pair-username-input", "pair-displayname-input", "pair-search-input",
+    "home-mood-note-input", "chat-message-input",
+    "couple-pet-name-input", "couple-recipe-title", "couple-recipe-ingredients",
+    "couple-recipe-notes", "couple-wish-title", "couple-wish-details",
+    "couple-noteit-title", "couple-whisper-title", "couple-capsule-title",
+    "couple-capsule-body", "couple-jar-title", "couple-jar-body",
+    "couple-story-title", "couple-story-body", "couple-sleep-note"
+  ]);
   const focusId = activeEl && preserveIds.has(activeEl.id) ? activeEl.id : null;
   const selStart = focusId && typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : null;
   const selEnd = focusId && typeof activeEl.selectionEnd === "number" ? activeEl.selectionEnd : null;
@@ -5543,6 +7028,8 @@ function render() {
   let view;
   if (state.tab === "tree") view = renderTreeView();
   else if (state.tab === "moments") view = renderMomentsView();
+  else if (state.tab === "games") view = renderGamesViewWrapper();
+  else if (state.tab === "couple") view = renderCoupleViewWrapper();
   else if (state.tab === "chat") view = renderChatView();
   else if (state.tab === "settings") view = renderSettingsView();
   else view = renderHomeView();
@@ -5569,7 +7056,7 @@ applyThemeToDocument(state.themePrefs);
 syncAnimationDataset();
 installAudioUnlock();
 ambientBg.start();
-runEntrySplash(state.themePrefs.themePreset, "v8.0.8");
+runEntrySplash(state.themePrefs.themePreset, "v8.0.9");
 playSound("WELCOME");
 render();
 

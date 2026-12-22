@@ -641,6 +641,17 @@ function hexToRgba(hex, alpha) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+function mixHex(hexA, hexB, ratio = 0.5) {
+  const a = String(hexA || "#000000").replace("#", "");
+  const b = String(hexB || "#000000").replace("#", "");
+  if (a.length !== 6 || b.length !== 6) return hexA || hexB || "#000000";
+  const t = Math.max(0, Math.min(1, ratio));
+  const r = Math.round(parseInt(a.slice(0, 2), 16) * (1 - t) + parseInt(b.slice(0, 2), 16) * t);
+  const g = Math.round(parseInt(a.slice(2, 4), 16) * (1 - t) + parseInt(b.slice(2, 4), 16) * t);
+  const bl = Math.round(parseInt(a.slice(4, 6), 16) * (1 - t) + parseInt(b.slice(4, 6), 16) * t);
+  return `#${[r, g, bl].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
 export function loadThemePrefs() {
   try {
     const presetKey = localStorage.getItem(THEME_PREF_KEYS.themePreset) || "rose_classic";
@@ -805,6 +816,50 @@ export function applyThemeToDocument(prefs) {
     "--dock-shadow": isDark
       ? "0 8px 24px rgba(0, 0, 0, 0.55)"
       : `0 8px 22px ${hexToRgba(palette.primary, 0.24)}`,
+
+    // Bottom navigation dock tokens (tinted with active preset — never stark white)
+    "--bnav-bg": preset.key === "fallout_vault3"
+      ? hexToRgba(palette.surface, 0.96)
+      : preset.key === "pokedex_trainer"
+        ? hexToRgba(palette.surface, 0.95)
+        : isGlass
+          ? hexToRgba(palette.primaryContainer, 0.48)
+          : isDark
+            ? hexToRgba(mixHex(palette.surface, palette.surfaceVariant, 0.72), 0.94)
+            : hexToRgba(mixHex(palette.surfaceVariant, palette.primaryContainer, 0.34), 0.93),
+    "--bnav-border": isGlass
+      ? "rgba(255, 255, 255, 0.58)"
+      : preset.key === "fallout_vault3" || preset.key === "pokedex_trainer"
+        ? palette.outline
+        : hexToRgba(mixHex(palette.outline, palette.primary, 0.32), isDark ? 0.48 : 0.36),
+    "--bnav-active-bg": preset.key === "fallout_vault3"
+      ? palette.primary
+      : preset.key === "pokedex_trainer"
+        ? hexToRgba(palette.primary, 0.24)
+        : isGlass
+          ? hexToRgba(palette.primaryContainer, 0.88)
+          : mixHex(palette.primaryContainer, palette.primary, isDark ? 0.16 : 0.12),
+    "--bnav-active-fg": preset.key === "fallout_vault3"
+      ? palette.onPrimary
+      : preset.key === "pokedex_trainer"
+        ? palette.secondary
+        : isDark
+          ? palette.onPrimaryContainer
+          : palette.primary,
+    "--bnav-active-border": preset.key === "fallout_vault3"
+      ? palette.primary
+      : preset.key === "pokedex_trainer"
+        ? hexToRgba(palette.secondary, 0.85)
+        : isGlass
+          ? "rgba(255, 255, 255, 0.82)"
+          : hexToRgba(palette.primary, isDark ? 0.40 : 0.28),
+    "--bnav-inactive-fg": preset.key === "fallout_vault3"
+      ? hexToRgba(palette.primary, 0.72)
+      : preset.key === "pokedex_trainer"
+        ? "#9DB5D1"
+        : isGlass
+          ? hexToRgba(palette.onPrimaryContainer, 0.82)
+          : hexToRgba(palette.onSurfaceVariant, isDark ? 0.86 : 0.80),
 
     "--radius-sm": `${shapes.sm}px`,
     "--radius-md": `${shapes.md}px`,

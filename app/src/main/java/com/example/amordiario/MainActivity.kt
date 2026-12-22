@@ -91,6 +91,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -549,6 +550,14 @@ private fun AuthenticatedAmorApp(
     val coupleRoom by viewModel.coupleRoom.collectAsStateWithLifecycle()
     val coupleMembers by viewModel.coupleMembers.collectAsStateWithLifecycle()
     val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
+    val cachedPartnerAvatarBase64 by viewModel.cachedPartnerAvatarBase64.collectAsStateWithLifecycle()
+    val cachedPartnerPhotoUrl by viewModel.cachedPartnerPhotoUrl.collectAsStateWithLifecycle()
+    val chatEdits by viewModel.chatEdits.collectAsStateWithLifecycle()
+    val pendingDeletedMessageIds by viewModel.pendingDeletedMessageIds.collectAsStateWithLifecycle()
+    val visibleChatMessages = remember(chatMessages, pendingDeletedMessageIds) {
+        if (pendingDeletedMessageIds.isEmpty()) chatMessages
+        else chatMessages.filter { it.id !in pendingDeletedMessageIds }
+    }
     val memories by viewModel.memories.collectAsStateWithLifecycle()
     val recipes by viewModel.recipes.collectAsStateWithLifecycle()
     val wishlistItems by viewModel.wishlistItems.collectAsStateWithLifecycle()
@@ -558,6 +567,10 @@ private fun AuthenticatedAmorApp(
     val searchHandleResult by viewModel.searchHandleResult.collectAsStateWithLifecycle()
     val searchHandleLoading by viewModel.searchHandleLoading.collectAsStateWithLifecycle()
     val searchHandleError by viewModel.searchHandleError.collectAsStateWithLifecycle()
+    val activePairCode by viewModel.activePairCode.collectAsStateWithLifecycle()
+    val pairCodeBusy by viewModel.pairCodeBusy.collectAsStateWithLifecycle()
+    val pairCodeError by viewModel.pairCodeError.collectAsStateWithLifecycle()
+    val pairCodeSuccess by viewModel.pairCodeSuccess.collectAsStateWithLifecycle()
     val soundMuted by viewModel.soundMuted.collectAsStateWithLifecycle()
     val featuredMessage by viewModel.featuredMessage.collectAsStateWithLifecycle()
     val currentQuestion by viewModel.currentQuestion.collectAsStateWithLifecycle()
@@ -1104,6 +1117,7 @@ private fun AuthenticatedAmorApp(
                         PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
                     }
                 }
+                "pair_code" -> viewModel.redeemPairCodeFromWatch(action.emojiOrValue)
                 "thinking" -> viewModel.publishThinkingStatus(
                     message = action.label.ifBlank { context.getString(R.string.thinking_preset_miss) },
                     emoji = action.emojiOrValue.ifBlank { "💭" }
@@ -1196,11 +1210,21 @@ private fun AuthenticatedAmorApp(
     val isGlassTheme = themePreset == AmorThemePreset.LIQUID_GLASS
     val isPipBoyTheme = themePreset == AmorThemePreset.FALLOUT_VAULT3
     val isPokedexTheme = themePreset == AmorThemePreset.POKEDEX_TRAINER
+    val isDarkTheme = themePreset.isDark || colorAccent == ColorAccentPreset.NIGHT_TRANQUIL
     val navChromeColor = when {
-        isGlassTheme -> Color.White.copy(alpha = 0.64f)
-        isPipBoyTheme -> Color(0xFF040E06).copy(alpha = 0.98f)
-        isPokedexTheme -> Color(0xFF101723).copy(alpha = 0.98f)
-        else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.98f)
+        isPipBoyTheme -> MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+        isPokedexTheme -> MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
+        isGlassTheme -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.44f)
+        isDarkTheme -> lerp(
+            MaterialTheme.colorScheme.surface,
+            MaterialTheme.colorScheme.surfaceVariant,
+            0.72f
+        ).copy(alpha = 0.94f)
+        else -> lerp(
+            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.primaryContainer,
+            0.34f
+        ).copy(alpha = 0.93f)
     }
 
     RomanticBackground(
@@ -1222,6 +1246,7 @@ private fun AuthenticatedAmorApp(
                             destinations = visibleNavDestinations,
                             currentTab = currentTab,
                             bondMode = bondMode,
+                            isDarkTheme = isDarkTheme,
                             isGlassTheme = isGlassTheme,
                             isPipBoyTheme = isPipBoyTheme,
                             isPokedexTheme = isPokedexTheme,
@@ -1561,9 +1586,12 @@ private fun AuthenticatedAmorApp(
                                 NavDestination.CHAT -> CoupleChatScreen(
                                     currentUserId = user.uid,
                                     profile = profile,
-                                    messages = chatMessages,
+                                    messages = visibleChatMessages,
                                     partnerStatus = partnerStatus,
                                     selfStatus = selfStatus,
+                                    cachedPartnerAvatarBase64 = cachedPartnerAvatarBase64,
+                                    cachedPartnerPhotoUrl = cachedPartnerPhotoUrl,
+                                    chatEdits = chatEdits,
                                     readReceiptsEnabled = readReceiptsEnabled,
                                     onSendMessage = { text, sticker, type, audioB64, audioSec, imageB64, mediaUrl, replyToId, replyToSender, replyToPreview ->
                                         viewModel.sendChatMessage(
@@ -1583,6 +1611,8 @@ private fun AuthenticatedAmorApp(
                                     onMarkChatRead = { latestTs -> viewModel.markChatAsRead(latestTs) },
                                     onToggleHeart = { msg -> viewModel.toggleMessageHeart(msg) },
                                     onReactMessage = { msg, emoji -> viewModel.reactToChatMessage(msg, emoji) },
+                                    onEditMessage = { msg, nextText -> viewModel.editChatMessage(msg, nextText) },
+                                    onDeleteMessage = { msg -> viewModel.deleteChatMessage(msg) },
                                     onSaveLetterToJar = { title, body ->
                                         viewModel.saveMemory("note", title, body, emoji = "💌")
                                     },
@@ -2063,10 +2093,17 @@ private fun AuthenticatedAmorApp(
             onDismiss = {
                 showFriendRequests = false
                 viewModel.clearHandleSearch()
+                viewModel.clearPairCodeFeedback()
             },
             isAccountLoading = isInitializingAccount,
             accountErrorMessage = roomErrorMessage,
-            onRetryAccountSetup = { viewModel.retryAccountAndRoomSetup() }
+            onRetryAccountSetup = { viewModel.retryAccountAndRoomSetup() },
+            activePairCode = activePairCode,
+            pairCodeBusy = pairCodeBusy,
+            pairCodeError = pairCodeError,
+            pairCodeSuccess = pairCodeSuccess,
+            onGeneratePairCode = { viewModel.generatePairCode() },
+            onRedeemPairCode = { code -> viewModel.redeemPairCode(code) }
         )
     }
 
@@ -2278,6 +2315,7 @@ private fun CoreLinkBottomDock(
     destinations: List<NavDestination>,
     currentTab: NavDestination,
     bondMode: BondMode,
+    isDarkTheme: Boolean,
     isGlassTheme: Boolean,
     isPipBoyTheme: Boolean,
     isPokedexTheme: Boolean = false,
@@ -2301,10 +2339,19 @@ private fun CoreLinkBottomDock(
     }
 
     val dockContainerColor = when {
-        isPipBoyTheme -> Color(0xFF040D06).copy(alpha = 0.98f)
-        isPokedexTheme -> Color(0xFF101723).copy(alpha = 0.97f)
-        isGlassTheme -> Color.White.copy(alpha = 0.62f)
-        else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.98f)
+        isPipBoyTheme -> MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+        isPokedexTheme -> MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
+        isGlassTheme -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.44f)
+        isDarkTheme -> lerp(
+            MaterialTheme.colorScheme.surface,
+            MaterialTheme.colorScheme.surfaceVariant,
+            0.72f
+        ).copy(alpha = 0.94f)
+        else -> lerp(
+            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.primaryContainer,
+            0.34f
+        ).copy(alpha = 0.93f)
     }
     val dockBorder = when {
         isPipBoyTheme -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.88f))
@@ -2312,8 +2359,15 @@ private fun CoreLinkBottomDock(
             1.5.dp,
             Brush.horizontalGradient(listOf(Color(0xFFFF3B4E), Color(0xFF00E5FF)))
         )
-        isGlassTheme -> liquidGlassSpecularBorder(1f)
-        else -> BorderStroke(0.9.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+        isGlassTheme -> liquidGlassSpecularBorder(0.95f)
+        else -> BorderStroke(
+            1.dp,
+            lerp(
+                MaterialTheme.colorScheme.outline,
+                MaterialTheme.colorScheme.primary,
+                0.32f
+            ).copy(alpha = if (isDarkTheme) 0.48f else 0.36f)
+        )
     }
 
     Box(modifier = outerModifier) {
@@ -2321,7 +2375,7 @@ private fun CoreLinkBottomDock(
             shape = dockShape,
             color = dockContainerColor,
             border = dockBorder,
-            shadowElevation = if (isPipBoyTheme) 0.dp else if (isGlassTheme) 6.dp else 8.dp,
+            shadowElevation = if (isPipBoyTheme) 0.dp else if (isDarkTheme) 6.dp else 4.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Box {
@@ -2377,20 +2431,30 @@ private fun CoreLinkBottomDock(
                         }
                         val pillBg = when {
                             selected && isPipBoyTheme -> MaterialTheme.colorScheme.primary
-                            selected && isPokedexTheme -> Color(0xFFFF3B4E).copy(alpha = 0.22f)
-                            selected && isGlassTheme -> Color.White.copy(alpha = 0.88f)
-                            selected -> MaterialTheme.colorScheme.primaryContainer
+                            selected && isPokedexTheme -> Color(0xFFFF3B4E).copy(alpha = 0.24f)
+                            selected && isGlassTheme -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f)
+                            selected -> lerp(
+                                MaterialTheme.colorScheme.primaryContainer,
+                                MaterialTheme.colorScheme.primary,
+                                if (isDarkTheme) 0.16f else 0.12f
+                            )
                             else -> Color.Transparent
                         }
                         val tintColor = when {
                             selected && isPipBoyTheme -> MaterialTheme.colorScheme.onPrimary
                             selected && isPokedexTheme -> Color(0xFF00E5FF)
                             selected && isGlassTheme -> MaterialTheme.colorScheme.primary
-                            selected -> MaterialTheme.colorScheme.primary
+                            selected -> if (isDarkTheme) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
                             isPipBoyTheme -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
                             isPokedexTheme -> Color(0xFF9DB5D1)
-                            isGlassTheme -> Color(0xFF1E3A5F)
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            isGlassTheme -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                alpha = if (isDarkTheme) 0.86f else 0.80f
+                            )
                         }
 
                         Column(
@@ -2405,7 +2469,7 @@ private fun CoreLinkBottomDock(
                                 .then(
                                     if (selected && isGlassTheme) {
                                         Modifier.border(
-                                            BorderStroke(1.dp, Color.White.copy(alpha = 0.95f)),
+                                            BorderStroke(1.dp, Color.White.copy(alpha = 0.85f)),
                                             itemShape
                                         )
                                     } else if (selected && isPipBoyTheme) {
@@ -2416,6 +2480,14 @@ private fun CoreLinkBottomDock(
                                     } else if (selected && isPokedexTheme) {
                                         Modifier.border(
                                             BorderStroke(1.1.dp, Color(0xFF00E5FF).copy(alpha = 0.85f)),
+                                            itemShape
+                                        )
+                                    } else if (selected) {
+                                        Modifier.border(
+                                            BorderStroke(
+                                                1.dp,
+                                                MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkTheme) 0.40f else 0.28f)
+                                            ),
                                             itemShape
                                         )
                                     } else {

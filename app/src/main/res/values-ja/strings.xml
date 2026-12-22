@@ -1138,7 +1138,7 @@
     <string name="fs_err_session_inactive">セッションが無効です。Googleでサインインして共有ルームを読み込んでください。</string>
     <string name="fs_err_username_perm">その@IDを予約できませんでした。既に使用中か権限が不足しています。</string>
     <string name="fs_err_perm_denied_fmt">アクセス権限がありません%1$s。サインイン中のアカウントを確認するか、コードを再連携してください。</string>
-    <string name="fs_err_perm_detail_fmt"> (%1$s)</string>
+    <string name="fs_err_perm_detail_fmt">" (%1$s)"</string>
     <string name="fs_err_already_exists">その@IDまたは記録は既に使用されています。別のものを選んでください。</string>
     <string name="fs_err_aborted">サーバー上で同時変更が発生しました。しばらくしてから再試行してください。</string>
     <string name="fs_err_unauthenticated">サインインが必要かセッションが切れました。Googleで再度サインインしてください。</string>

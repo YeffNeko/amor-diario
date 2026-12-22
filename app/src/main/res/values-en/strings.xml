@@ -1138,7 +1138,7 @@
     <string name="fs_err_session_inactive">Your session is inactive. Sign in with Google to load your couple room.</string>
     <string name="fs_err_username_perm">We couldn\'t reserve that @handle. It may already be taken or your account lacks permission.</string>
     <string name="fs_err_perm_denied_fmt">You don\'t have permission to access%1$s. Check your signed-in account or re-link your code.</string>
-    <string name="fs_err_perm_detail_fmt"> %1$s</string>
+    <string name="fs_err_perm_detail_fmt">" %1$s"</string>
     <string name="fs_err_already_exists">That @handle or record already exists. Pick a different one.</string>
     <string name="fs_err_aborted">A simultaneous change happened on the server. Please try again shortly.</string>
     <string name="fs_err_unauthenticated">Sign-in is required or your session expired. Please sign in with Google again.</string>
@@ -1190,4 +1190,16 @@
     <string name="vm_err_remove_friend">Couldn\'t remove friend.</string>
     <string name="vm_err_save_sleep">Couldn\'t save your sleep record.</string>
     <string name="vm_err_delete_record">Couldn\'t delete record.</string>
+    <string name="pair_code_section_title">6-digit code (5 min)</string>
+    <string name="pair_code_section_sub">Generate a single-use code to copy and paste across phone, watch, or web.</string>
+    <string name="pair_code_btn_generate">Generate code</string>
+    <string name="pair_code_btn_regenerate">New code</string>
+    <string name="pair_code_btn_copy">Copy</string>
+    <string name="pair_code_copied_fmt">Code %1$s copied</string>
+    <string name="pair_code_countdown_fmt">Expires in %1$s</string>
+    <string name="pair_code_expired">Code expired. Generate a new one.</string>
+    <string name="pair_code_input_label">Paste or type the 6-digit code</string>
+    <string name="pair_code_btn_link">Link</string>
+    <string name="pair_code_linked_ok">Linked successfully with code!</string>
+    <string name="pair_code_err_invalid">Enter all 6 numeric digits.</string>
 </resources>

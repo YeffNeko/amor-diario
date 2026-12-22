@@ -108,9 +108,14 @@ fun formatFirestoreErrorForUser(
                     "No pudimos reservar ese @usuario. Puede que ya esté ocupado o falten permisos en tu cuenta."
                 )
             } else {
-                val detail = if (!resolvedLabel.isNullOrBlank()) {
-                    s(R.string.fs_err_perm_detail_fmt, " en $resolvedLabel", resolvedLabel)
+                val rawDetail = if (!resolvedLabel.isNullOrBlank()) {
+                    s(R.string.fs_err_perm_detail_fmt, " a $resolvedLabel", resolvedLabel)
                 } else ""
+                val detail = when {
+                    rawDetail.isBlank() -> ""
+                    rawDetail.first().isWhitespace() -> rawDetail
+                    else -> " $rawDetail"
+                }
                 s(
                     R.string.fs_err_perm_denied_fmt,
                     "No tienes permisos para acceder$detail. Verifica que hayas iniciado sesión con tu cuenta correcta o vuelve a vincular tu código.",

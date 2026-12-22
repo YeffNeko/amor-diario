@@ -1,4 +1,4 @@
-const CACHE_NAME = "amor-diario-web-v8-0-8";
+const CACHE_NAME = "amor-diario-web-v8-0-9-chat";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -6,7 +6,10 @@ const APP_SHELL = [
   "./tema.css",
   "./themes.js",
   "./effects.js",
+  "./pair-code.js",
   "./chat-extras.js",
+  "./games.js",
+  "./couple.js",
   "./app.js",
   "./i18n.js",
   "./firebase-config.js",

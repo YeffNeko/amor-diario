@@ -2,6 +2,7 @@ package com.example.amordiario.data
 
 import android.content.Context
 import android.util.Log
+import com.example.amordiario.BuildConfig
 import com.example.amordiario.R
 import com.example.amordiario.call.CallIceCandidateDoc
 import com.example.amordiario.call.CallStatus
@@ -11,6 +12,7 @@ import com.example.amordiario.wear.PhoneWearSyncManager
 import com.example.amordiario.wear.WearSummaryPayload
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -30,6 +32,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Date
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.atan2
@@ -1070,6 +1073,271 @@ class LoveRepository(
         }
     }
 
+    /**
+     * Generates a random single-use 6-digit pairing code (preserving leading zeros)
+     * backed by Firestore at `pairCodes/{code}` with a 5-minute TTL.
+     */
+    suspend fun generatePairCode(
+        existingCoupleId: String?,
+        myHandle: String,
+        myDisplayName: String,
+        relationshipMode: String = "distance",
+        previousCode: String? = null
+    ): Result<ActivePairCodeState> = withContext(Dispatchers.IO) {
+        var path = "pairCodes"
+        var currentOp = OperationType.CREATE
+        try {
+            val uid = requireUserId()
+            val safeMode = if (relationshipMode == "nearby") "nearby" else "distance"
+            val nowMs = System.currentTimeMillis()
+            val cleanHandle = myHandle.trim().take(40).ifBlank { "@amor" }
+            val cleanName = myDisplayName.trim().take(60).ifBlank { "Tú" }
+
+            // Reuse existing 1-member room when valid; otherwise create a fresh room.
+            var targetCoupleId = existingCoupleId.orEmpty().trim()
+            var reusable = false
+            if (targetCoupleId.length >= 4) {
+                val roomSnap = runCatching {
+                    db.collection("couples").document(targetCoupleId).get().await()
+                }.getOrNull()
+                if (roomSnap != null && roomSnap.exists()) {
+                    val owner = roomSnap.getString("ownerUid").orEmpty()
+                    val members = (roomSnap.get("memberUids") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+                    reusable = (owner == uid && members.size == 1 && members.contains(uid))
+                }
+            }
+
+            if (!reusable) {
+                targetCoupleId = "PAREJA-${UUID.randomUUID().toString().replace("-", "").take(10).uppercase()}"
+                val coupleRef = db.collection("couples").document(targetCoupleId)
+                path = coupleRef.path
+                currentOp = OperationType.CREATE
+                coupleRef.set(
+                    mapOf(
+                        "ownerUid" to uid,
+                        "memberUids" to listOf(uid),
+                        "relationshipMode" to safeMode,
+                        "petSpecies" to "chick",
+                        "petName" to "Pío",
+                        "petOutfit" to "crown",
+                        "petHappiness" to 92L,
+                        "petEnergy" to 92L,
+                        "petHunger" to 90L,
+                        "petLastFedAtMillis" to nowMs,
+                        "petLastCaredAtMillis" to nowMs,
+                        "petStageBonusXp" to 10L,
+                        "petStatus" to "active",
+                        "petCoins" to 120L,
+                        "petUnlockedOutfits" to "crown,bow",
+                        "reunionMillis" to (nowMs + 86_400_000L * 14L),
+                        "coupleTastes" to "",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+
+                val memberRef = coupleRef.collection("members").document(uid)
+                memberRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "memberUids" to listOf(uid),
+                        "displayName" to cleanName,
+                        "moodEmoji" to "💌",
+                        "moodLabel" to "Esperando código",
+                        "locationShared" to false,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+
+                val userRef = db.collection("users").document(uid)
+                runCatching {
+                    userRef.update(
+                        mapOf(
+                            "coupleId" to targetCoupleId,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
+
+            // Delete previous unused code generated by this user (best effort)
+            val prevClean = PairCodeHelper.sanitizeInput(previousCode.orEmpty())
+            if (PairCodeHelper.isValidCode(prevClean)) {
+                runCatching { db.collection("pairCodes").document(prevClean).delete().await() }
+            }
+
+            // Pick an unused 6-digit code (retry up to 6 times on collision)
+            var lastErr: Exception? = null
+            repeat(6) {
+                val candidate = PairCodeHelper.generateCode()
+                val docRef = db.collection("pairCodes").document(candidate)
+                path = docRef.path
+                currentOp = OperationType.CREATE
+                val expiresAtMs = System.currentTimeMillis() + PairCodeHelper.EXPIRES_WRITE_MILLIS
+                try {
+                    val created = db.runTransaction { tx ->
+                        val snap = tx.get(docRef)
+                        if (snap.exists()) {
+                            return@runTransaction false
+                        }
+                        tx.set(
+                            docRef,
+                            mapOf(
+                                "code" to candidate,
+                                "ownerUid" to uid,
+                                "ownerHandle" to cleanHandle,
+                                "coupleId" to targetCoupleId,
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "expiresAt" to Timestamp(Date(expiresAtMs)),
+                                "used" to false
+                            )
+                        )
+                        true
+                    }.await()
+                    if (created) {
+                        return@withContext Result.success(
+                            ActivePairCodeState(
+                                code = candidate,
+                                coupleId = targetCoupleId,
+                                expiresAtMillis = expiresAtMs,
+                                used = false
+                            )
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastErr = e
+                }
+            }
+            Result.failure(lastErr ?: IllegalStateException("No se pudo generar un código único. Reintenta."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, currentOp, path)
+            Result.failure(FirestoreOperationException(currentOp, path, e))
+        }
+    }
+
+    /**
+     * Atomically redeems a 6-digit pairing code (single-use, 5-minute TTL).
+     * Validates existence, `used == false`, not expired, and non-self owner.
+     */
+    suspend fun redeemPairCode(
+        rawCode: String,
+        myDisplayName: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val code = PairCodeHelper.sanitizeInput(rawCode)
+        if (!PairCodeHelper.isValidCode(code)) {
+            return@withContext Result.failure(IllegalArgumentException("Ingresa un código válido de 6 dígitos."))
+        }
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return@withContext Result.failure(e)
+        }
+        val codeRef = db.collection("pairCodes").document(code)
+        val cleanName = myDisplayName.trim().take(60).ifBlank { "Tú" }
+        var path = codeRef.path
+        var currentOp = OperationType.UPDATE
+        try {
+            // Transaction atomically validates code, marks used=true, joins couple room, and writes member doc.
+            val redeemedInfo = db.runTransaction { tx ->
+                val snap = tx.get(codeRef)
+                if (!snap.exists()) {
+                    throw IllegalStateException("Código no encontrado. Verifica los 6 dígitos e intenta de nuevo.")
+                }
+                val doc = snap.toObject(PairCodeDoc::class.java)
+                    ?: throw IllegalStateException("Código inválido.")
+                if (doc.ownerUid.isBlank() || doc.coupleId.isBlank()) {
+                    throw IllegalStateException("Código incompleto o corrupto.")
+                }
+                if (doc.ownerUid == uid) {
+                    throw IllegalStateException("No puedes canjear tu propio código. Compártelo con tu pareja.")
+                }
+                if (doc.used) {
+                    throw IllegalStateException("Este código ya fue utilizado. Pide uno nuevo.")
+                }
+                val expiresMs = doc.expiresAt?.toDate()?.time ?: 0L
+                if (expiresMs <= System.currentTimeMillis()) {
+                    throw IllegalStateException("Este código venció (dura 5 minutos). Genera uno nuevo.")
+                }
+
+                tx.update(
+                    codeRef,
+                    mapOf(
+                        "used" to true,
+                        "usedByUid" to uid,
+                        "usedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                val coupleRef = db.collection("couples").document(doc.coupleId)
+                tx.update(
+                    coupleRef,
+                    mapOf(
+                        "memberUids" to FieldValue.arrayUnion(uid),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                val memberRef = coupleRef.collection("members").document(uid)
+                tx.set(
+                    memberRef,
+                    mapOf(
+                        "userId" to uid,
+                        "memberUids" to listOf(doc.ownerUid, uid),
+                        "displayName" to cleanName,
+                        "moodEmoji" to "💞",
+                        "moodLabel" to "¡Recién vinculados!",
+                        "locationShared" to false,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ),
+                    SetOptions.merge()
+                )
+
+                Pair(doc.coupleId, doc)
+            }.await()
+
+            val coupleId = redeemedInfo.first
+            val codeDoc = redeemedInfo.second
+            path = "users/$uid"
+            currentOp = OperationType.UPDATE
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "coupleId" to coupleId,
+                    "partnerUid" to codeDoc.ownerUid,
+                    "partnerHandle" to codeDoc.ownerHandle,
+                    "partnerLoveId" to codeDoc.ownerHandle,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            Result.success(coupleId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IllegalStateException) {
+            Result.failure(e)
+        } catch (e: FirebaseFirestoreException) {
+            val friendly = when (e.code) {
+                FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                    "El código venció, ya se usó o la sala ya está completa."
+                FirebaseFirestoreException.Code.NOT_FOUND ->
+                    "Código o sala no encontrada. Genera un código nuevo."
+                FirebaseFirestoreException.Code.UNAVAILABLE ->
+                    "Sin conexión. Verifica internet e intenta de nuevo."
+                else -> e.localizedMessage ?: "No se pudo validar el código (${e.code.name})."
+            }
+            handleFirestoreError(e, currentOp, path)
+            Result.failure(IllegalStateException(friendly, e))
+        } catch (e: Exception) {
+            handleFirestoreError(e, currentOp, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun cancelOutgoingRequest(requestId: String): Result<Unit> {
         val path = "friendshipRequests/$requestId"
         return try {
@@ -1804,6 +2072,82 @@ class LoveRepository(
         }
     }
 
+    suspend fun editChatMessage(
+        coupleId: String,
+        memberUids: List<String>,
+        messageId: String,
+        newText: String,
+        editedAtMillis: Long
+    ): Result<Unit> {
+        val editDocId = "cedit_${messageId.trim().take(110)}"
+        val path = "couples/$coupleId/memories/$editDocId"
+        return try {
+            val uid = requireUserId()
+            val cleanText = newText.trim().take(4000)
+            require(cleanText.isNotBlank()) { "El mensaje no puede estar vacío." }
+            val ref = db.collection("couples").document(coupleId)
+                .collection("memories").document(editDocId)
+            val snap = ref.get().await()
+            if (snap.exists()) {
+                require(snap.getString("authorUid") == uid) { "Solo puedes editar tus propios mensajes." }
+                ref.update(
+                    mapOf(
+                        "title" to messageId.trim().take(160),
+                        "body" to cleanText,
+                        "category" to "chat_edit",
+                        "eventTimestamp" to editedAtMillis.coerceAtLeast(0L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val payload = mapOf(
+                    "coupleId" to coupleId,
+                    "authorUid" to uid,
+                    "memberUids" to memberUids.ifEmpty { listOf(uid) }.take(2),
+                    "memoryType" to "tastes",
+                    "title" to messageId.trim().take(160),
+                    "body" to cleanText,
+                    "category" to "chat_edit",
+                    "eventTimestamp" to editedAtMillis.coerceAtLeast(0L),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                ref.set(payload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(FirestoreOperationException(OperationType.UPDATE, path, e))
+        }
+    }
+
+    suspend fun deleteChatMessage(
+        coupleId: String,
+        messageId: String
+    ): Result<Unit> {
+        val path = "couples/$coupleId/messages/$messageId"
+        return try {
+            requireUserId()
+            db.collection("couples").document(coupleId)
+                .collection("messages").document(messageId)
+                .delete().await()
+            runCatching {
+                val editDocId = "cedit_${messageId.trim().take(110)}"
+                db.collection("couples").document(coupleId)
+                    .collection("memories").document(editDocId)
+                    .delete().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(FirestoreOperationException(OperationType.DELETE, path, e))
+        }
+    }
+
     suspend fun awardPetCoins(coupleId: String, delta: Long): Result<Unit> {
         if (delta <= 0L) return Result.success(Unit)
         val path = "couples/$coupleId"
@@ -2530,6 +2874,45 @@ class LoveRepository(
             ?: return Result.failure(IllegalStateException("Sin sesión"))
         return try {
             val userSnap = db.collection("users").document(uid).get().await()
+            val displayName = userSnap.getString("boyfriendName")
+                ?.trim()?.take(60)?.ifBlank { null }
+                ?: auth.currentUser?.displayName?.trim()?.take(60)?.ifBlank { null }
+                ?: "Tú"
+
+            if (type == "pair_code") {
+                val res = redeemPairCode(emojiOrValue, displayName)
+                val ctx = context?.applicationContext
+                if (res.isSuccess) {
+                    val linkedId = res.getOrDefault("")
+                    if (ctx != null) {
+                        LovePreferences(ctx).saveLastPairedCoupleId(linkedId)
+                        PhoneWearSyncManager.sendPairResultToWatch(
+                            context = ctx,
+                            ok = true,
+                            message = "¡Vinculados!",
+                            coupleId = linkedId
+                        )
+                        val refreshedUser = db.collection("users").document(uid).get().await()
+                        val refreshedRoom = db.collection("couples").document(linkedId).get().await()
+                        if (refreshedRoom.exists()) {
+                            pushWearSummaryFromFirestore(ctx, uid, linkedId, refreshedUser, refreshedRoom)
+                        }
+                    }
+                    return Result.success(Unit)
+                } else {
+                    val errMsg = res.exceptionOrNull()?.localizedMessage ?: "Código inválido o vencido."
+                    if (ctx != null) {
+                        PhoneWearSyncManager.sendPairResultToWatch(
+                            context = ctx,
+                            ok = false,
+                            message = errMsg.take(80),
+                            coupleId = ""
+                        )
+                    }
+                    return Result.failure(res.exceptionOrNull() ?: IllegalStateException(errMsg))
+                }
+            }
+
             val coupleId = userSnap.getString("coupleId").orEmpty().trim()
             if (coupleId.isBlank()) {
                 return Result.failure(IllegalStateException("Sin sala vinculada"))
@@ -2543,10 +2926,6 @@ class LoveRepository(
                 ?.take(2)
                 .orEmpty()
                 .ifEmpty { listOf(uid) }
-            val displayName = userSnap.getString("boyfriendName")
-                ?.trim()?.take(60)?.ifBlank { null }
-                ?: auth.currentUser?.displayName?.trim()?.take(60)?.ifBlank { null }
-                ?: "Tú"
 
             when (type) {
                 "sync_now" -> {
@@ -2755,7 +3134,7 @@ class LoveRepository(
             myQuestionAnswered = todayAnswers.any { it.authorUid == uid },
             partnerQuestionAnswered = todayAnswers.any { it.authorUid != uid },
             recentMessagesCompact = compactMsgs,
-            appVersion = "7.4",
+            appVersion = BuildConfig.VERSION_NAME,
             bondMode = userSnap.getString("bondMode").orEmpty().ifBlank { "couple" },
             sharedStreak = sharedStreak.sharedDaysStreak,
             thinkingText = partnerThinking?.let { "${it.emoji} ${it.message}" }.orEmpty(),

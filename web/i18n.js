@@ -16,6 +16,8 @@ export const I18N = {
     navTree: "Árbol",
     navMoments: "Preguntas y Cápsulas",
     navMomentsShort: "Cápsulas",
+    navGames: "Juegos",
+    navCouple: "Pareja",
     navChat: "Chat",
     navSettings: "Ajustes",
 
@@ -315,6 +317,8 @@ export const I18N = {
     navTree: "Tree",
     navMoments: "Questions & Capsules",
     navMomentsShort: "Capsules",
+    navGames: "Games",
+    navCouple: "Couple",
     navChat: "Chat",
     navSettings: "Settings",
 
@@ -614,6 +618,8 @@ export const I18N = {
     navTree: "ツリー",
     navMoments: "質問とカプセル",
     navMomentsShort: "カプセル",
+    navGames: "ゲーム",
+    navCouple: "ふたり",
     navChat: "チャット",
     navSettings: "設定",
 
@@ -913,6 +919,8 @@ export const I18N = {
     navTree: "트리",
     navMoments: "질문과 캡슐",
     navMomentsShort: "캡슐",
+    navGames: "게임",
+    navCouple: "우리",
     navChat: "채팅",
     navSettings: "설정",
 
@@ -1212,6 +1220,8 @@ export const I18N = {
     navTree: "पेड़",
     navMoments: "सवाल और कैप्सूल",
     navMomentsShort: "कैप्सूल",
+    navGames: "खेल",
+    navCouple: "हम",
     navChat: "चैट",
     navSettings: "सेटिंग्स",
 

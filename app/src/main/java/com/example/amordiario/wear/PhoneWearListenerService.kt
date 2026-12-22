@@ -22,7 +22,9 @@ class PhoneWearListenerService : WearableListenerService() {
         val raw = String(messageEvent.data, StandardCharsets.UTF_8)
         val parts = raw.split("|", limit = 3)
         if (parts.size < 3) {
-            Log.w("PhoneWearListener", "Ignored malformed wear action: $raw")
+            if (com.example.amordiario.BuildConfig.DEBUG) {
+                Log.w("PhoneWearListener", "Ignored malformed wear action: $raw")
+            }
             return
         }
         val action = WearIncomingAction(

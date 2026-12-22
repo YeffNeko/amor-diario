@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.amordiario"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "8.0.8"
+        versionCode = 11
+        versionName = "8.0.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -72,7 +72,7 @@ dependencies {
     implementation(libs.firebase.auth)
     implementation(libs.firebase.ai)
     implementation(libs.firebase.messaging)
-    implementation(libs.firebase.appcheck.debug)
+    debugImplementation(libs.firebase.appcheck.debug)
     implementation(libs.firebase.appcheck.recaptcha)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services)

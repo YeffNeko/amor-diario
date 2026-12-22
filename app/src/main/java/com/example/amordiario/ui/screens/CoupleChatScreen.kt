@@ -45,8 +45,10 @@ import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -110,6 +112,7 @@ import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
+import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.UserProfileDoc
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
@@ -144,6 +147,9 @@ fun CoupleChatScreen(
     messages: List<CoupleChatMessageDoc>,
     partnerStatus: CoupleMemberStatusDoc? = null,
     selfStatus: CoupleMemberStatusDoc? = null,
+    cachedPartnerAvatarBase64: String? = null,
+    cachedPartnerPhotoUrl: String? = null,
+    chatEdits: Map<String, CoupleMemoryDoc> = emptyMap(),
     readReceiptsEnabled: Boolean = true,
     onSendMessage: (
         text: String,
@@ -161,6 +167,8 @@ fun CoupleChatScreen(
     onMarkChatRead: (Long) -> Unit = {},
     onToggleHeart: (CoupleChatMessageDoc) -> Unit,
     onReactMessage: (CoupleChatMessageDoc, String) -> Unit = { _, _ -> },
+    onEditMessage: (CoupleChatMessageDoc, String) -> Unit = { _, _ -> },
+    onDeleteMessage: (CoupleChatMessageDoc) -> Unit = {},
     onSaveLetterToJar: (title: String, body: String) -> Unit,
     onSaveNoteItToGallery: (title: String, imageBase64: String) -> Unit,
     onPinNoteItWidget: (String) -> Unit,
@@ -292,8 +300,15 @@ fun CoupleChatScreen(
     val myName = profile?.boyfriendName ?: stringResource(R.string.common_you)
     var showBubbleAvatars by remember { mutableStateOf(true) }
     var activeReactionPickerMsgId by remember { mutableStateOf<String?>(null) }
-    val partnerAvatarBitmap = remember(partnerStatus?.avatarBase64) {
-        ImageAndDrawingCodec.decodeBase64ToBitmap(partnerStatus?.avatarBase64)?.asImageBitmap()
+    var editingMessage by remember { mutableStateOf<CoupleChatMessageDoc?>(null) }
+    var editingDraft by remember { mutableStateOf("") }
+    var deletingMessage by remember { mutableStateOf<CoupleChatMessageDoc?>(null) }
+    val resolvedPartnerAvatarBase64 = partnerStatus?.avatarBase64?.takeIf { it.isNotBlank() }
+        ?: cachedPartnerAvatarBase64?.takeIf { it.isNotBlank() }
+    val resolvedPartnerPhotoUrl = partnerStatus?.photoUrl?.takeIf { it.isNotBlank() }
+        ?: cachedPartnerPhotoUrl?.takeIf { it.isNotBlank() }
+    val partnerAvatarBitmap = remember(resolvedPartnerAvatarBase64) {
+        ImageAndDrawingCodec.decodeBase64ToBitmap(resolvedPartnerAvatarBase64)?.asImageBitmap()
     }
     val isGlass = isLiquidGlassTheme()
     val isPipBoy = isPipBoyTerminalTheme()
@@ -400,7 +415,7 @@ fun CoupleChatScreen(
                             CoupleAvatarCircle(
                                 displayName = partnerName,
                                 avatarBitmap = partnerAvatarBitmap,
-                                photoUrl = partnerStatus?.photoUrl,
+                                photoUrl = resolvedPartnerPhotoUrl,
                                 size = if (isLandscape) 36.dp else 44.dp
                             )
                             if (isPartnerOnline || isPartnerTyping) {
@@ -625,9 +640,26 @@ fun CoupleChatScreen(
                         msgMillis > 0L &&
                         (partnerStatus?.lastReadChatMillis ?: 0L) >= msgMillis
 
+                    val editDoc = chatEdits[msg.id]?.takeIf {
+                        it.memoryType == "tastes" &&
+                            it.category == "chat_edit" &&
+                            it.authorUid == msg.senderUid &&
+                            it.body.isNotBlank()
+                    }
+                    val effectiveText = editDoc?.body ?: msg.messageText
+                    val editedAtMillis = editDoc?.eventTimestamp ?: 0L
+                    val canEditMsg = isMine &&
+                        msg.msgType !in setOf("voice", "sticker", "video_call", "voice_call", "call_invite") &&
+                        msg.imageBase64.isNullOrBlank() &&
+                        msg.audioBase64.isNullOrBlank()
+
                     ChatMessageBubble(
                         msg = msg,
+                        displayMessageText = effectiveText,
+                        editedAtMillis = editedAtMillis,
                         isMine = isMine,
+                        canEdit = canEditMsg,
+                        canDelete = isMine,
                         isSeenByPartner = isSeenByPartner,
                         isPlayingVoice = playingMessageId == msg.id,
                         isWideLayout = isWideLayout,
@@ -635,7 +667,7 @@ fun CoupleChatScreen(
                         showAvatar = showBubbleAvatars && !isMine,
                         partnerName = partnerName,
                         partnerAvatarBitmap = partnerAvatarBitmap,
-                        partnerPhotoUrl = partnerStatus?.photoUrl,
+                        partnerPhotoUrl = resolvedPartnerPhotoUrl,
                         showReactionPicker = activeReactionPickerMsgId == msgKey,
                         onToggleReactionPicker = {
                             playSound(AppSoundEffect.CARD_OPEN)
@@ -650,6 +682,17 @@ fun CoupleChatScreen(
                             playSound(AppSoundEffect.TAP)
                             activeReactionPickerMsgId = null
                             replyingToMessage = msg
+                        },
+                        onEditClick = {
+                            playSound(AppSoundEffect.TAP)
+                            activeReactionPickerMsgId = null
+                            editingMessage = msg
+                            editingDraft = effectiveText
+                        },
+                        onDeleteClick = {
+                            playSound(AppSoundEffect.TAP)
+                            activeReactionPickerMsgId = null
+                            deletingMessage = msg
                         },
                         onToggleHeart = {
                             playSound(AppSoundEffect.HEARTBEAT)
@@ -1037,6 +1080,66 @@ fun CoupleChatScreen(
             }
         )
     }
+
+    editingMessage?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editingMessage = null },
+            title = { Text("Editar mensaje", fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = editingDraft,
+                    onValueChange = { if (it.length <= 4000) editingDraft = it },
+                    placeholder = { Text("Escribe el nuevo texto…") },
+                    singleLine = false,
+                    minLines = 2,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth().testTag("edit_chat_message_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = editingDraft.trim().isNotBlank(),
+                    onClick = {
+                        val nextText = editingDraft.trim()
+                        editingMessage = null
+                        onEditMessage(target, nextText)
+                    },
+                    modifier = Modifier.testTag("confirm_edit_chat_message_btn")
+                ) {
+                    Text("Guardar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingMessage = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    deletingMessage?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingMessage = null },
+            title = { Text("Borrar mensaje", fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.Bold) },
+            text = { Text("Este mensaje se eliminará para ti y tu pareja. Esta acción no se puede deshacer.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        deletingMessage = null
+                        onDeleteMessage(target)
+                    },
+                    modifier = Modifier.testTag("confirm_delete_chat_message_btn")
+                ) {
+                    Text("Borrar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingMessage = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
 }
 
 private fun buildReplyPreview(context: android.content.Context, msg: CoupleChatMessageDoc): String {
@@ -1137,7 +1240,11 @@ private fun CoupleAvatarCircle(
 @Composable
 private fun ChatMessageBubble(
     msg: CoupleChatMessageDoc,
+    displayMessageText: String = msg.messageText,
+    editedAtMillis: Long = 0L,
     isMine: Boolean,
+    canEdit: Boolean = false,
+    canDelete: Boolean = false,
     isSeenByPartner: Boolean,
     isPlayingVoice: Boolean,
     isWideLayout: Boolean,
@@ -1150,6 +1257,8 @@ private fun ChatMessageBubble(
     onToggleReactionPicker: () -> Unit,
     onSelectReaction: (String) -> Unit,
     onReplyClick: () -> Unit,
+    onEditClick: () -> Unit = {},
+    onDeleteClick: () -> Unit = {},
     onToggleHeart: () -> Unit,
     onReturnHug: () -> Unit,
     onPlayVoice: () -> Unit,
@@ -1162,8 +1271,11 @@ private fun ChatMessageBubble(
     val activeLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
     val timeFormatter = remember(activeLocale) { SimpleDateFormat("HH:mm", activeLocale) }
     val timeText = msg.createdAt?.toDate()?.let { timeFormatter.format(it) } ?: stringResource(R.string.chat_now)
-    val isSpecialLetter = msg.msgType == "letter" || msg.messageText.startsWith("[CARTA_ROMANTICA]:")
-    val isQuizDuel = msg.msgType == "quiz" || msg.messageText.startsWith("[DUELO_PREGUNTAS]:")
+    val editedTimeText = remember(editedAtMillis, activeLocale) {
+        if (editedAtMillis > 0L) timeFormatter.format(Date(editedAtMillis)) else null
+    }
+    val isSpecialLetter = msg.msgType == "letter" || displayMessageText.startsWith("[CARTA_ROMANTICA]:")
+    val isQuizDuel = msg.msgType == "quiz" || displayMessageText.startsWith("[DUELO_PREGUNTAS]:")
     val isVoice = msg.msgType == "voice" && !msg.audioBase64.isNullOrBlank()
     val isNoteIt = !msg.imageBase64.isNullOrBlank()
     val isVideoCall = msg.msgType == "video_call"
@@ -1499,7 +1611,7 @@ private fun ChatMessageBubble(
                             }
                         }
                     } else {
-                        val displayBody = msg.messageText
+                        val displayBody = displayMessageText
                             .removePrefix("[CARTA_ROMANTICA]:")
                             .removePrefix("[DUELO_PREGUNTAS]:")
                             .trim()
@@ -1559,6 +1671,14 @@ private fun ChatMessageBubble(
                                 fontFamily = AmorMetaSnasmFont,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (editedTimeText != null) {
+                                Text(
+                                    text = "editado · $editedTimeText",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = AmorMetaSnasmFont,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                )
+                            }
                             if (isMine) {
                                 val msgCreated = msg.createdAt != null
                                 Icon(
@@ -1613,6 +1733,32 @@ private fun ChatMessageBubble(
                                         contentDescription = stringResource(R.string.chat_save_jar_desc),
                                         modifier = Modifier.size(18.dp),
                                         tint = MaterialTheme.colorScheme.tertiary
+                                    )
+                                }
+                            }
+                            if (canEdit) {
+                                IconButton(
+                                    onClick = onEditClick,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Edit,
+                                        contentDescription = "Editar mensaje",
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            if (canDelete) {
+                                IconButton(
+                                    onClick = onDeleteClick,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "Borrar mensaje",
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
                                     )
                                 }
                             }
