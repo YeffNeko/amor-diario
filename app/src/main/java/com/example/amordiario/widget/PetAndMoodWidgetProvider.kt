@@ -37,7 +37,7 @@ class PetAndMoodWidgetProvider : AppWidgetProvider() {
             val petTitle = prefs.getString(AmorWidgetProvider.KEY_PET_TITLE, "Pío · Bebé Tierno") ?: "Pío · Bebé Tierno"
             val petBars = prefs.getString(AmorWidgetProvider.KEY_PET_BARS, "🍓 Pancita 80% · 💖 Amor 85%")
                 ?: "🍓 Pancita 80% · 💖 Amor 85%"
-            val reunionBadge = prefs.getString(AmorWidgetProvider.KEY_REUNION_BADGE, "✈️ 14d") ?: "✈️ 14d"
+            val reunionBadge = prefs.getString(AmorWidgetProvider.KEY_REUNION_BADGE, "✈️ —") ?: "✈️ —"
             val bothMoods = prefs.getString(AmorWidgetProvider.KEY_BOTH_MOODS, "🥰 Conectados hoy") ?: "🥰 Conectados hoy"
             val weatherText = prefs.getString(AmorWidgetProvider.KEY_WEATHER, "🌤️ Clima real sincronizado")
                 ?: "🌤️ Clima real sincronizado"

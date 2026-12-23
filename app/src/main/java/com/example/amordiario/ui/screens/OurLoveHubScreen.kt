@@ -195,11 +195,14 @@ fun OurLoveHubScreen(
 
     val daysTogether = remember(profile?.anniversaryMillis) {
         val start = profile?.anniversaryMillis ?: System.currentTimeMillis()
-        max(1L, TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - start))
+        com.example.amordiario.data.CalendarDateHelper.daysTogether(start)
     }
 
     val jarNotes = remember(memories) {
-        memories.filter { it.memoryType in setOf("note", "quiz", "milestone") }
+        memories.filter {
+            it.memoryType in setOf("note", "quiz", "milestone") &&
+                !com.example.amordiario.data.TurnGameSync.isTurnGameMemory(it)
+        }
     }
     val storyMilestones = remember(memories) {
         memories.filter { it.memoryType == "story" }

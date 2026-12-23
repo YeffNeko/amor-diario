@@ -155,8 +155,8 @@ fun LongDistanceScreen(
     }
 
     val daysToReunion = remember(coupleRoom?.reunionMillis, profile?.reunionMillis) {
-        val target = coupleRoom?.reunionMillis ?: profile?.reunionMillis ?: System.currentTimeMillis()
-        max(0L, TimeUnit.MILLISECONDS.toDays(target - System.currentTimeMillis()))
+        val target = coupleRoom?.reunionMillis ?: profile?.reunionMillis
+        com.example.amordiario.data.CalendarDateHelper.daysUntilReunion(target)
     }
 
     fun triggerGpsRead() {

@@ -10,35 +10,40 @@ import { getThemePreset } from "./themes.js";
 export const EFFECT_PREF_KEYS = {
   soundEnabled: "sound_enabled",
   soundMuted: "sound_muted",
+  soundVolume: "sound_volume",
+  christmasMusicEnabled: "christmas_music_enabled",
   bgAnimationsEnabled: "bg_animations_enabled"
 };
 
-// Exact AppSoundEffect enum from SoundManager.kt
+// Unified, soft AppSoundEffect levels matching Android SoundManager.kt
 export const SOUND_EFFECTS = {
-  WELCOME: { src: "./sounds/sfx_welcome.wav", volume: 0.92 },
-  TAP: { src: "./sounds/sfx_tap.wav", volume: 0.72 },
-  NAV_TAB: { src: "./sounds/sfx_nav.wav", volume: 0.76 },
-  SWITCH_TOGGLE: { src: "./sounds/sfx_switch.wav", volume: 0.76 },
-  CHIP_SELECT: { src: "./sounds/sfx_chip.wav", volume: 0.74 },
-  CARD_OPEN: { src: "./sounds/sfx_card.wav", volume: 0.74 },
-  FLIP: { src: "./sounds/sfx_flip.wav", volume: 0.80 },
-  SPIN: { src: "./sounds/sfx_spin.wav", volume: 0.80 },
-  SUCCESS: { src: "./sounds/sfx_success.wav", volume: 0.88 },
-  ERROR: { src: "./sounds/sfx_error.wav", volume: 0.84 },
-  ALERT: { src: "./sounds/sfx_alert.wav", volume: 0.86 },
-  KISS: { src: "./sounds/sfx_kiss.wav", volume: 0.84 },
-  MSG_SENT: { src: "./sounds/sfx_msg_sent.wav", volume: 0.78 },
-  MSG_RECEIVED: { src: "./sounds/sfx_msg_recv.wav", volume: 0.84 },
-  WHISPER: { src: "./sounds/sfx_whisper.wav", volume: 0.78 },
-  HEARTBEAT: { src: "./sounds/sfx_heartbeat.wav", volume: 0.88 },
-  HANDLE_SAVED: { src: "./sounds/sfx_handle_saved.wav", volume: 0.88 },
-  COPY_LINK: { src: "./sounds/sfx_copy_link.wav", volume: 0.80 },
-  OPEN_LINK: { src: "./sounds/sfx_open_link.wav", volume: 0.88 },
-  FRIEND_ACCEPT: { src: "./sounds/sfx_friend_accept.wav", volume: 0.88 },
-  FRIEND_REJECT: { src: "./sounds/sfx_friend_reject.wav", volume: 0.76 },
-  AI_START: { src: "./sounds/sfx_ai_start.wav", volume: 0.80 },
-  AI_READY: { src: "./sounds/sfx_ai_ready.wav", volume: 0.88 },
-  SLEEP_LOG: { src: "./sounds/sfx_sleep_log.wav", volume: 0.86 }
+  WELCOME: { src: "./sounds/sfx_welcome.wav", volume: 0.72 },
+  TAP: { src: "./sounds/sfx_tap.wav", volume: 0.46 },
+  NAV_TAB: { src: "./sounds/sfx_nav.wav", volume: 0.48 },
+  SWITCH_TOGGLE: { src: "./sounds/sfx_switch.wav", volume: 0.50 },
+  CHIP_SELECT: { src: "./sounds/sfx_chip.wav", volume: 0.46 },
+  CARD_OPEN: { src: "./sounds/sfx_card.wav", volume: 0.48 },
+  FLIP: { src: "./sounds/sfx_flip.wav", volume: 0.56 },
+  SPIN: { src: "./sounds/sfx_spin.wav", volume: 0.56 },
+  SUCCESS: { src: "./sounds/sfx_success.wav", volume: 0.66 },
+  ERROR: { src: "./sounds/sfx_error.wav", volume: 0.60 },
+  ALERT: { src: "./sounds/sfx_alert.wav", volume: 0.64 },
+  KISS: { src: "./sounds/sfx_kiss.wav", volume: 0.62 },
+  MSG_SENT: { src: "./sounds/sfx_msg_sent.wav", volume: 0.54 },
+  MSG_RECEIVED: { src: "./sounds/sfx_msg_recv.wav", volume: 0.62 },
+  WHISPER: { src: "./sounds/sfx_whisper.wav", volume: 0.52 },
+  HEARTBEAT: { src: "./sounds/sfx_heartbeat.wav", volume: 0.68 },
+  HANDLE_SAVED: { src: "./sounds/sfx_handle_saved.wav", volume: 0.66 },
+  COPY_LINK: { src: "./sounds/sfx_copy_link.wav", volume: 0.56 },
+  OPEN_LINK: { src: "./sounds/sfx_open_link.wav", volume: 0.64 },
+  FRIEND_ACCEPT: { src: "./sounds/sfx_friend_accept.wav", volume: 0.66 },
+  FRIEND_REJECT: { src: "./sounds/sfx_friend_reject.wav", volume: 0.54 },
+  AI_START: { src: "./sounds/sfx_ai_start.wav", volume: 0.54 },
+  AI_READY: { src: "./sounds/sfx_ai_ready.wav", volume: 0.66 },
+  SLEEP_LOG: { src: "./sounds/sfx_sleep_log.wav", volume: 0.62 },
+  CHAT_REACTION: { src: "./sounds/sfx_chip.wav", volume: 0.50 },
+  LETTER_SENT: { src: "./sounds/sfx_open_link.wav", volume: 0.62 },
+  LETTER_RECEIVED: { src: "./sounds/sfx_ai_ready.wav", volume: 0.66 }
 };
 
 function readBoolPref(key, fallback) {
@@ -66,6 +71,18 @@ let soundEnabled = (() => {
   return !readBoolPref(EFFECT_PREF_KEYS.soundMuted, false);
 })();
 
+let soundVolume = (() => {
+  try {
+    const raw = Number(localStorage.getItem(EFFECT_PREF_KEYS.soundVolume));
+    if (Number.isFinite(raw)) return Math.min(1, Math.max(0, raw));
+  } catch {
+    // ignore
+  }
+  return 0.75;
+})();
+
+let christmasMusicEnabled = readBoolPref(EFFECT_PREF_KEYS.christmasMusicEnabled, false);
+
 let animationsEnabled = readBoolPref(EFFECT_PREF_KEYS.bgAnimationsEnabled, true);
 
 export function isSoundEnabled() {
@@ -77,8 +94,49 @@ export function setSoundEnabled(enabled) {
   writeBoolPref(EFFECT_PREF_KEYS.soundEnabled, soundEnabled);
   writeBoolPref(EFFECT_PREF_KEYS.soundMuted, !soundEnabled);
   if (!soundEnabled) {
+    stopAllActiveSfx();
     pendingPlays.length = 0;
   }
+  syncChristmasMusicState();
+}
+
+export function getSoundVolume() {
+  return soundVolume;
+}
+
+export function setSoundVolume(vol) {
+  const num = Number(vol);
+  soundVolume = Number.isFinite(num) ? Math.min(1, Math.max(0, num)) : 0.75;
+  try {
+    localStorage.setItem(EFFECT_PREF_KEYS.soundVolume, String(soundVolume));
+  } catch {
+    // ignore
+  }
+  if (soundVolume <= 0.01) {
+    stopAllActiveSfx();
+    pendingPlays.length = 0;
+  }
+  if (musicGainNode && audioCtx) {
+    try {
+      musicGainNode.gain.setTargetAtTime(soundVolume * CHRISTMAS_MUSIC_GAIN, audioCtx.currentTime, 0.06);
+    } catch {
+      // ignore
+    }
+  }
+  syncChristmasMusicState();
+}
+
+export function isChristmasMusicEnabled() {
+  return christmasMusicEnabled;
+}
+
+export function setChristmasMusicEnabled(enabled) {
+  christmasMusicEnabled = Boolean(enabled);
+  writeBoolPref(EFFECT_PREF_KEYS.christmasMusicEnabled, christmasMusicEnabled);
+  if (christmasMusicEnabled) {
+    unlockAudioOnGesture();
+  }
+  syncChristmasMusicState();
 }
 
 export function isAnimationsEnabled() {
@@ -109,8 +167,76 @@ let preloadStarted = false;
 const decodedBuffers = new Map();
 const loadingPromises = new Map();
 const pendingPlays = [];
+const activeSources = new Set();
+const lastPlayAtMs = new Map();
+const variantCounters = new Map();
 const PENDING_TTL_MS = 4500;
 const PENDING_MAX = 16;
+
+const TAB_SOUND_PROFILES = {
+  home: { rate: 0.96, filterHz: 3400 },
+  chat: { rate: 1.06, filterHz: 4600 },
+  couple: { rate: 1.02, filterHz: 3900 },
+  tree: { rate: 1.11, filterHz: 4900 },
+  games: { rate: 1.15, filterHz: 5400 },
+  map: { rate: 0.93, filterHz: 3200 },
+  settings: { rate: 0.89, filterHz: 2900 }
+};
+
+const EFFECT_VARIATIONS = {
+  NAV_TAB: { cooldownMs: 95, rates: [0.95, 1.02, 1.09], filters: [3200, 4000, 4800] },
+  MSG_SENT: { cooldownMs: 75, rates: [0.97, 1.04, 1.10], filters: [3800, 4600, 5400] },
+  MSG_RECEIVED: { cooldownMs: 90, rates: [0.95, 1.01, 1.08], filters: [3600, 4400, 5200] },
+  CHAT_REACTION: { cooldownMs: 65, rates: [0.96, 1.06, 1.15], filters: [4200, 5200, 6200] },
+  HEARTBEAT: { cooldownMs: 120, rates: [0.96, 1.03], filters: [2200, 2700] },
+  LETTER_SENT: { cooldownMs: 120, rates: [0.96, 1.02], filters: [4000, 4800] },
+  LETTER_RECEIVED: { cooldownMs: 140, rates: [0.95, 1.01], filters: [4200, 5000] },
+  WHISPER: { cooldownMs: 110, rates: [0.96, 1.02, 1.07], filters: [2600, 3100, 3600] },
+  CHIP_SELECT: { cooldownMs: 55, rates: [0.97, 1.03, 1.09], filters: [4000, 4800, 5600] }
+};
+
+function resolveSoundModulation(effectKey, options = null) {
+  const profile = EFFECT_VARIATIONS[effectKey];
+  const explicitTab = options && typeof options.tabId === "string"
+    ? TAB_SOUND_PROFILES[options.tabId.toLowerCase()]
+    : null;
+  if (explicitTab) {
+    const step = (variantCounters.get(`tab_${options.tabId}`) || 0) % 3;
+    variantCounters.set(`tab_${options.tabId}`, step + 1);
+    const micro = step === 0 ? -0.015 : step === 1 ? 0 : 0.018;
+    return {
+      rate: Math.min(1.24, Math.max(0.84, explicitTab.rate + micro)),
+      filterHz: explicitTab.filterHz,
+      cooldownMs: profile?.cooldownMs || 95
+    };
+  }
+  if (!profile) {
+    return { rate: 1.0, filterHz: 0, cooldownMs: 0 };
+  }
+  const idx = (variantCounters.get(effectKey) || 0) % profile.rates.length;
+  variantCounters.set(effectKey, idx + 1);
+  return {
+    rate: options?.rate || profile.rates[idx],
+    filterHz: options?.filterHz || profile.filters[idx] || 0,
+    cooldownMs: profile.cooldownMs || 0
+  };
+}
+
+function stopAllActiveSfx() {
+  for (const src of activeSources) {
+    try {
+      src.stop(0);
+    } catch {
+      // already ended
+    }
+    try {
+      src.disconnect();
+    } catch {
+      // ignore
+    }
+  }
+  activeSources.clear();
+}
 
 function getAudioContext() {
   if (audioCtx) return audioCtx;
@@ -169,17 +295,33 @@ function preloadAllBuffers() {
   });
 }
 
-function playDecoded(effectKey, buffer, volumeMultiplier = 1) {
+function playDecoded(effectKey, buffer, volumeMultiplier = 1, modulation = null) {
   const ctx = getAudioContext();
   const spec = SOUND_EFFECTS[effectKey];
-  if (!ctx || !spec || !buffer || ctx.state !== "running") return false;
+  if (!ctx || !spec || !buffer || ctx.state !== "running" || soundVolume <= 0.01) return false;
   try {
     const src = ctx.createBufferSource();
     const gain = ctx.createGain();
     src.buffer = buffer;
-    gain.gain.value = Math.min(1, Math.max(0.05, spec.volume * volumeMultiplier));
-    src.connect(gain);
+    if (modulation && Number.isFinite(modulation.rate)) {
+      src.playbackRate.value = Math.min(1.3, Math.max(0.75, modulation.rate));
+    }
+    gain.gain.value = Math.min(0.92, Math.max(0.02, spec.volume * volumeMultiplier * soundVolume));
+    if (modulation && modulation.filterHz > 0 && typeof ctx.createBiquadFilter === "function") {
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = modulation.filterHz;
+      filter.Q.value = 0.7;
+      src.connect(filter);
+      filter.connect(gain);
+    } else {
+      src.connect(gain);
+    }
     gain.connect(ctx.destination);
+    activeSources.add(src);
+    src.onended = () => {
+      activeSources.delete(src);
+    };
     src.start(0);
     return true;
   } catch {
@@ -203,14 +345,14 @@ function drainPending(onlyKey = null) {
     const buf = decodedBuffers.get(item.effectKey);
     if (buf) {
       pendingPlays.splice(i, 1);
-      playDecoded(item.effectKey, buf, item.volumeMultiplier);
+      playDecoded(item.effectKey, buf, item.volumeMultiplier, item.modulation);
     }
   }
 }
 
-function enqueuePending(effectKey, volumeMultiplier) {
+function enqueuePending(effectKey, volumeMultiplier, modulation = null) {
   if (pendingPlays.length >= PENDING_MAX) pendingPlays.shift();
-  pendingPlays.push({ effectKey, volumeMultiplier, at: Date.now() });
+  pendingPlays.push({ effectKey, volumeMultiplier, modulation, at: Date.now() });
 }
 
 function unlockAudioOnGesture() {
@@ -231,6 +373,7 @@ function unlockAudioOnGesture() {
       // ignore
     }
     drainPending();
+    syncChristmasMusicState();
   };
 
   if (ctx.state === "running") {
@@ -266,26 +409,158 @@ export function installAudioUnlock() {
   });
 }
 
-export function playSound(effectKey, volumeMultiplier = 1.0) {
-  if (!soundEnabled) return;
+export function playSound(effectKey, volumeMultiplier = 1.0, options = null) {
+  if (!soundEnabled || soundVolume <= 0.01) return;
   if (!SOUND_EFFECTS[effectKey]) return;
   const ctx = getAudioContext();
   if (!ctx) return;
 
+  const modulation = resolveSoundModulation(effectKey, options);
+  if (modulation.cooldownMs > 0) {
+    const now = Date.now();
+    const prev = lastPlayAtMs.get(effectKey) || 0;
+    if (now - prev < modulation.cooldownMs) return;
+    lastPlayAtMs.set(effectKey, now);
+  }
+
   if (!audioUnlocked || ctx.state !== "running") {
-    enqueuePending(effectKey, volumeMultiplier);
+    enqueuePending(effectKey, volumeMultiplier, modulation);
     unlockAudioOnGesture();
     return;
   }
 
   const buffer = decodedBuffers.get(effectKey);
   if (buffer) {
-    playDecoded(effectKey, buffer, volumeMultiplier);
+    playDecoded(effectKey, buffer, volumeMultiplier, modulation);
     return;
   }
 
-  enqueuePending(effectKey, volumeMultiplier);
+  enqueuePending(effectKey, volumeMultiplier, modulation);
   loadBuffer(effectKey);
+}
+
+export function playTabSound(tabId) {
+  playSound("NAV_TAB", 1.0, { tabId: String(tabId || "home") });
+}
+
+// ---------------------------------------------------------------------------
+// Local Looping Christmas Music-Box Melody (Zero External URLs)
+// ---------------------------------------------------------------------------
+const CHRISTMAS_MUSIC_GAIN = 0.22;
+const XMAS_NOTES = [
+  [349.23, 1.5], [392.00, 0.5], [349.23, 1.0], [293.66, 3.0],
+  [349.23, 1.5], [392.00, 0.5], [349.23, 1.0], [293.66, 3.0],
+  [523.25, 2.0], [523.25, 1.0], [440.00, 3.0],
+  [466.16, 2.0], [466.16, 1.0], [349.23, 3.0],
+  [392.00, 2.0], [392.00, 1.0], [466.16, 1.5], [440.00, 0.5], [392.00, 1.0],
+  [349.23, 1.5], [392.00, 0.5], [349.23, 1.0], [293.66, 3.0],
+  [392.00, 2.0], [392.00, 1.0], [466.16, 1.5], [440.00, 0.5], [392.00, 1.0],
+  [349.23, 1.5], [392.00, 0.5], [349.23, 1.0], [293.66, 3.0],
+  [523.25, 2.0], [523.25, 1.0], [622.25, 1.5], [523.25, 0.5], [440.00, 1.0],
+  [466.16, 3.0], [587.33, 3.0],
+  [466.16, 1.5], [349.23, 0.5], [293.66, 1.0], [349.23, 1.5], [329.63, 0.5], [261.63, 1.0],
+  [233.08, 4.5], [0, 1.5]
+];
+const XMAS_BEAT_SEC = 0.44;
+let musicTimerId = 0;
+let musicNoteIndex = 0;
+let musicGainNode = null;
+let musicVisibilityBound = false;
+
+function ensureMusicGain(ctx) {
+  if (!musicGainNode) {
+    musicGainNode = ctx.createGain();
+    musicGainNode.gain.value = soundVolume * CHRISTMAS_MUSIC_GAIN;
+    musicGainNode.connect(ctx.destination);
+  }
+  return musicGainNode;
+}
+
+function stopChristmasLoop() {
+  if (musicTimerId) {
+    clearTimeout(musicTimerId);
+    musicTimerId = 0;
+  }
+}
+
+function scheduleNextChristmasNote() {
+  stopChristmasLoop();
+  if (!christmasMusicEnabled || !soundEnabled || soundVolume <= 0.01 || document.hidden) return;
+  const ctx = getAudioContext();
+  if (!ctx || !audioUnlocked || ctx.state !== "running") return;
+
+  const [freq, beats] = XMAS_NOTES[musicNoteIndex % XMAS_NOTES.length];
+  musicNoteIndex = (musicNoteIndex + 1) % XMAS_NOTES.length;
+  const durSec = beats * XMAS_BEAT_SEC;
+
+  if (freq > 0) {
+    try {
+      const now = ctx.currentTime;
+      const outGain = ensureMusicGain(ctx);
+      outGain.gain.setTargetAtTime(soundVolume * CHRISTMAS_MUSIC_GAIN, now, 0.04);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.32, now + 0.025);
+      env.gain.exponentialRampToValueAtTime(0.0008, now + Math.max(0.18, durSec * 0.96));
+      env.connect(outGain);
+
+      const osc1 = ctx.createOscillator();
+      osc1.type = "sine";
+      osc1.frequency.setValueAtTime(freq, now);
+      osc1.connect(env);
+      osc1.start(now);
+      osc1.stop(now + durSec);
+
+      const overtoneGain = ctx.createGain();
+      overtoneGain.gain.setValueAtTime(0.22, now);
+      overtoneGain.connect(env);
+      const osc2 = ctx.createOscillator();
+      osc2.type = "triangle";
+      osc2.frequency.setValueAtTime(freq * 2, now);
+      osc2.connect(overtoneGain);
+      osc2.start(now);
+      osc2.stop(now + Math.min(durSec, 0.45));
+    } catch {
+      // ignore scheduling error
+    }
+  }
+
+  musicTimerId = setTimeout(scheduleNextChristmasNote, Math.max(120, Math.round(durSec * 1000)));
+}
+
+export function syncChristmasMusicState() {
+  if (!musicVisibilityBound && typeof document !== "undefined") {
+    musicVisibilityBound = true;
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        stopChristmasLoop();
+      } else {
+        syncChristmasMusicState();
+      }
+    });
+  }
+  const shouldPlay = christmasMusicEnabled && soundEnabled && soundVolume > 0.01 && !document.hidden;
+  if (!shouldPlay) {
+    stopChristmasLoop();
+    return;
+  }
+  if (!musicTimerId) {
+    scheduleNextChristmasNote();
+  }
+}
+
+export function stopAllAudio() {
+  stopChristmasLoop();
+  stopAllActiveSfx();
+  pendingPlays.length = 0;
+  if (musicGainNode && audioCtx) {
+    try {
+      musicGainNode.gain.setValueAtTime(0, audioCtx.currentTime);
+    } catch {
+      // ignore
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -638,5 +913,10 @@ window.AmorEffects = {
   playSound,
   triggerHeartPulse,
   isSoundEnabled,
-  isAnimationsEnabled
+  getSoundVolume,
+  setSoundVolume,
+  isChristmasMusicEnabled,
+  setChristmasMusicEnabled,
+  isAnimationsEnabled,
+  stopAllAudio
 };

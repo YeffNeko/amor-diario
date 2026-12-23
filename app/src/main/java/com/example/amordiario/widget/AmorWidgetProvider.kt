@@ -139,7 +139,7 @@ class AmorWidgetProvider : AppWidgetProvider() {
             petEmoji: String = "🐥",
             petTitle: String = "Pío · Bebé Tierno",
             petBars: String = "🍓 Pancita 80% · 💖 Amor 85%",
-            reunionBadge: String = "✈️ 14d",
+            reunionBadge: String = "✈️ —",
             bothMoods: String = moodText,
             noteItCaption: String = "💖 Dibujo / Foto NoteIt",
             latestNoteItBase64: String? = null,

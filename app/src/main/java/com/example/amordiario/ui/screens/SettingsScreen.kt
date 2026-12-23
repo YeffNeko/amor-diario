@@ -84,6 +84,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -110,6 +111,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import androidx.compose.material.icons.filled.Language
@@ -162,6 +164,8 @@ fun SettingsScreen(
     profile: UserProfileDoc?,
     coupleRoom: CoupleRoomDoc? = null,
     selfStatus: CoupleMemberStatusDoc? = null,
+    cachedSelfAvatarBase64: String? = null,
+    cachedSelfPhotoUrl: String? = null,
     themePreset: AmorThemePreset,
     colorAccent: ColorAccentPreset = ColorAccentPreset.THEME_DEFAULT,
     quietModeEnabled: Boolean = false,
@@ -170,6 +174,8 @@ fun SettingsScreen(
     bondMode: BondMode = BondMode.COUPLE,
     relationshipMode: String,
     soundMuted: Boolean,
+    soundVolume: Float = 0.75f,
+    christmasMusicEnabled: Boolean = false,
     useSystemRingtone: Boolean = true,
     vibrationEnabled: Boolean = true,
     notificationSoundsEnabled: Boolean = true,
@@ -188,6 +194,8 @@ fun SettingsScreen(
     accountErrorMessage: String? = null,
     onOpenFriendRequests: () -> Unit,
     onSelectThemePreset: (AmorThemePreset) -> Unit,
+    isDarkMode: Boolean = themePreset.isDark,
+    onToggleDarkMode: (Boolean) -> Unit = {},
     onSelectColorAccent: (ColorAccentPreset) -> Unit = {},
     onToggleQuietMode: (Boolean) -> Unit = {},
     onSelectFontPreset: (AppFontPreset) -> Unit = {},
@@ -197,6 +205,8 @@ fun SettingsScreen(
     onSavePetSelection: (speciesKey: String, petName: String, outfitKey: String) -> Unit = { _, _, _ -> },
     onOpenPetHub: () -> Unit = {},
     onToggleSoundMuted: (Boolean) -> Unit,
+    onChangeSoundVolume: (Float) -> Unit = {},
+    onToggleChristmasMusic: (Boolean) -> Unit = {},
     onToggleUseSystemRingtone: (Boolean) -> Unit = {},
     onToggleVibrationEnabled: (Boolean) -> Unit = {},
     onToggleNotificationSounds: (Boolean) -> Unit = {},
@@ -235,10 +245,18 @@ fun SettingsScreen(
         mutableStateOf(profile?.girlfriendNickname ?: defaultNicknameLabel)
     }
     var anniversaryMillis by remember(profile?.anniversaryMillis) {
-        mutableLongStateOf(profile?.anniversaryMillis ?: System.currentTimeMillis())
+        mutableLongStateOf(
+            com.example.amordiario.data.CalendarDateHelper.normalizeStoredDateToLocalNoon(
+                profile?.anniversaryMillis ?: System.currentTimeMillis()
+            )
+        )
     }
     var reunionMillis by remember(profile?.reunionMillis) {
-        mutableLongStateOf(profile?.reunionMillis ?: (System.currentTimeMillis() + 86_400_000L * 14L))
+        mutableLongStateOf(
+            com.example.amordiario.data.CalendarDateHelper.normalizeStoredDateToLocalNoon(
+                profile?.reunionMillis ?: (System.currentTimeMillis() + 86_400_000L * 14L)
+            )
+        )
     }
 
     var selectedThemeCategory by remember { mutableStateOf<ThemeCategory?>(null) }
@@ -260,8 +278,12 @@ fun SettingsScreen(
     val dateFormatter = remember(activeLocale) { SimpleDateFormat("dd MMM yyyy", activeLocale) }
     val rawHandle = profile?.effectiveHandleDisplay().orEmpty().trim()
     val currentNormalizedUsername = profile?.effectiveNormalizedUsername().orEmpty()
-    val avatarBitmap = remember(selfStatus?.avatarBase64) {
-        ImageAndDrawingCodec.decodeBase64ToBitmap(selfStatus?.avatarBase64)
+    val resolvedSelfAvatarBase64 = selfStatus?.avatarBase64?.takeIf { it.isNotBlank() }
+        ?: cachedSelfAvatarBase64?.takeIf { it.isNotBlank() }
+    val resolvedSelfPhotoUrl = selfStatus?.photoUrl?.takeIf { it.isNotBlank() }
+        ?: cachedSelfPhotoUrl?.takeIf { it.isNotBlank() }
+    val avatarBitmap = remember(resolvedSelfAvatarBase64) {
+        ImageAndDrawingCodec.decodeBase64ToBitmap(resolvedSelfAvatarBase64)
     }
 
     val avatarPickerLauncher = rememberLauncherForActivityResult(
@@ -334,7 +356,28 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(22.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                        Text(
+                            text = if (isPipBoyTerminalTheme()) "SYS // PREFERENCES" else "PREFERENCIAS & V9.0",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = AmorMetaSnasmFont,
+                                letterSpacing = 1.6.sp
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = if (isGlass) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Text(
                         text = if (isPipBoyTerminalTheme()) "CONFIG // SYSTEM" else stringResource(R.string.settings_header_title),
                         style = MaterialTheme.typography.headlineMedium.copy(fontFamily = AmorDisplayLetterFont),
@@ -443,6 +486,48 @@ fun SettingsScreen(
                             }
                         }
 
+                        // Dedicated Dark Mode switch (>= 48dp touch target) preserving special themes like Pip-Boy
+                        Surface(
+                            shape = amorControlShape(),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp)
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isDarkMode) "🌙 Modo oscuro activo" else "☀️ Modo claro activo",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (themePreset == AmorThemePreset.FALLOUT_VAULT3) {
+                                            "Tema Pip-Boy conserva su estética oscura retro"
+                                        } else {
+                                            "Sincronizado localmente y sin afectar tus temas especiales"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = isDarkMode || themePreset == AmorThemePreset.FALLOUT_VAULT3,
+                                    onCheckedChange = { enabled ->
+                                        soundManager?.play(AppSoundEffect.SWITCH_TOGGLE)
+                                        onToggleDarkMode(enabled)
+                                    },
+                                    modifier = Modifier.testTag("settings_dark_mode_switch")
+                                )
+                            }
+                        }
+
                         // Quick 1-tap toggle across the core Amor Diario visual modes
                         Row(
                             modifier = Modifier
@@ -460,6 +545,7 @@ fun SettingsScreen(
                                 FilterChip(
                                     selected = active,
                                     onClick = { onSelectThemePreset(preset) },
+                                    shape = amorControlShape(),
                                     label = {
                                         Text(
                                             text = shortTitle,
@@ -468,7 +554,9 @@ fun SettingsScreen(
                                             softWrap = false
                                         )
                                     },
-                                    modifier = Modifier.testTag("theme_quick_${preset.key}")
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("theme_quick_${preset.key}")
                                 )
                             }
                         }
@@ -740,8 +828,9 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                val profilePhotoUrl = selfStatus?.photoUrl
+                                val profilePhotoUrl = resolvedSelfPhotoUrl
                                 var photoLoadFailed by remember(profilePhotoUrl) { mutableStateOf(false) }
+                                val avatarInitial = myName.trim().firstOrNull()?.uppercaseChar()?.toString()
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
@@ -766,6 +855,14 @@ fun SettingsScreen(
                                                 contentScale = ContentScale.Crop,
                                                 onError = { photoLoadFailed = true },
                                                 modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                        !avatarInitial.isNullOrBlank() -> {
+                                            Text(
+                                                text = avatarInitial,
+                                                style = MaterialTheme.typography.headlineSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
                                             )
                                         }
                                         else -> {
@@ -872,7 +969,10 @@ fun SettingsScreen(
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text(stringResource(R.string.settings_anniversary_btn), style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont))
-                                        Text(dateFormatter.format(Date(anniversaryMillis)), fontWeight = FontWeight.Bold)
+                                        Text(
+                                            com.example.amordiario.data.CalendarDateHelper.formatStoredDate(anniversaryMillis, "dd MMM yyyy", activeLocale),
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
                                 OutlinedButton(
@@ -885,7 +985,10 @@ fun SettingsScreen(
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text(stringResource(R.string.settings_reunion_btn), style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont))
-                                        Text(dateFormatter.format(Date(reunionMillis)), fontWeight = FontWeight.Bold)
+                                        Text(
+                                            com.example.amordiario.data.CalendarDateHelper.formatStoredDate(reunionMillis, "dd MMM yyyy", activeLocale),
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
                             }
@@ -904,7 +1007,7 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (specialDateMillis > 0L) {
-                                        "🎂 $specialDateLabel (${dateFormatter.format(Date(specialDateMillis))})"
+                                        "🎂 $specialDateLabel (${com.example.amordiario.data.CalendarDateHelper.formatStoredDate(specialDateMillis, "dd MMM yyyy", activeLocale)})"
                                     } else {
                                         stringResource(R.string.settings_special_date_add)
                                     },
@@ -964,6 +1067,87 @@ fun SettingsScreen(
                                     checked = !soundMuted,
                                     onCheckedChange = { enabled -> onToggleSoundMuted(!enabled) },
                                     modifier = Modifier.testTag("settings_game_sound_switch")
+                                )
+                            }
+                        }
+
+                        Card(
+                            shape = amorSubcardShape(),
+                            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                            border = amorCardBorder()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Volumen global",
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "${(soundVolume * 100f).toInt()}%",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Slider(
+                                    value = soundVolume.coerceIn(0f, 1f),
+                                    onValueChange = { next -> onChangeSoundVolume(next.coerceIn(0f, 1f)) },
+                                    enabled = !soundMuted,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("settings_sound_volume_slider")
+                                )
+                            }
+                        }
+
+                        Card(
+                            shape = amorSubcardShape(),
+                            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                            border = amorCardBorder()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(
+                                        imageVector = Icons.Default.MusicNote,
+                                        contentDescription = "Música navideña",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text("Música navideña", fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = if (christmasMusicEnabled && !soundMuted) {
+                                                "Activa · Melodía suave local en bucle"
+                                            } else if (christmasMusicEnabled) {
+                                                "En pausa mientras los sonidos estén silenciados"
+                                            } else {
+                                                "Melodía navideña suave (sin internet)"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = christmasMusicEnabled,
+                                    onCheckedChange = onToggleChristmasMusic,
+                                    modifier = Modifier.testTag("settings_christmas_music_switch")
                                 )
                             }
                         }
@@ -1527,12 +1711,16 @@ fun SettingsScreen(
     }
 
     if (showAnniversaryPicker) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = anniversaryMillis)
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = com.example.amordiario.data.CalendarDateHelper.storedMillisToUtcPickerMillis(anniversaryMillis)
+        )
         DatePickerDialog(
             onDismissRequest = { showAnniversaryPicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    state.selectedDateMillis?.let { anniversaryMillis = it }
+                    state.selectedDateMillis?.let {
+                        anniversaryMillis = com.example.amordiario.data.CalendarDateHelper.utcPickerMillisToLocalNoon(it)
+                    }
                     showAnniversaryPicker = false
                 }) { Text(stringResource(R.string.common_accept)) }
             },
@@ -1545,12 +1733,16 @@ fun SettingsScreen(
     }
 
     if (showReunionPicker) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = reunionMillis)
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = com.example.amordiario.data.CalendarDateHelper.storedMillisToUtcPickerMillis(reunionMillis)
+        )
         DatePickerDialog(
             onDismissRequest = { showReunionPicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    state.selectedDateMillis?.let { reunionMillis = it }
+                    state.selectedDateMillis?.let {
+                        reunionMillis = com.example.amordiario.data.CalendarDateHelper.utcPickerMillisToLocalNoon(it)
+                    }
                     showReunionPicker = false
                 }) { Text(stringResource(R.string.common_accept)) }
             },
@@ -1582,7 +1774,12 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                     ) {
-                        Text(stringResource(R.string.settings_special_date_pick_fmt, dateFormatter.format(Date(draftSpecialMillis))))
+                        Text(
+                            stringResource(
+                                R.string.settings_special_date_pick_fmt,
+                                com.example.amordiario.data.CalendarDateHelper.formatStoredDate(draftSpecialMillis, "dd MMM yyyy", activeLocale)
+                            )
+                        )
                     }
                 }
             },
@@ -1591,7 +1788,7 @@ fun SettingsScreen(
                     onClick = {
                         onSaveSpecialDate(
                             draftSpecialLabel.trim().ifBlank { fallbackSpecialLabel },
-                            draftSpecialMillis
+                            com.example.amordiario.data.CalendarDateHelper.normalizeStoredDateToLocalNoon(draftSpecialMillis)
                         )
                         showSpecialDateDialog = false
                     },
@@ -1607,12 +1804,16 @@ fun SettingsScreen(
     }
 
     if (showSpecialDatePicker) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = draftSpecialMillis)
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = com.example.amordiario.data.CalendarDateHelper.storedMillisToUtcPickerMillis(draftSpecialMillis)
+        )
         DatePickerDialog(
             onDismissRequest = { showSpecialDatePicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    state.selectedDateMillis?.let { draftSpecialMillis = it }
+                    state.selectedDateMillis?.let {
+                        draftSpecialMillis = com.example.amordiario.data.CalendarDateHelper.utcPickerMillisToLocalNoon(it)
+                    }
                     showSpecialDatePicker = false
                 }) { Text(stringResource(R.string.common_accept)) }
             },
@@ -2190,7 +2391,7 @@ private fun SettingsPetPickerCard(
 ) {
     val soundManager = LocalSoundManager.current
     val daysTogether = remember(anniversaryMillis) {
-        ((System.currentTimeMillis() - anniversaryMillis) / 86_400_000L).coerceAtLeast(1L)
+        com.example.amordiario.data.CalendarDateHelper.daysTogether(anniversaryMillis)
     }
     val computed = remember(coupleRoom, daysTogether) {
         PetLifecycleHelper.compute(coupleRoom, daysTogether)

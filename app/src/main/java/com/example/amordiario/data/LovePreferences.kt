@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -34,6 +35,8 @@ class LovePreferences(private val context: Context) {
         val QUIET_MODE_ENABLED = booleanPreferencesKey("quiet_mode_enabled")
         val SOUND_MUTED = booleanPreferencesKey("sound_muted")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
+        val SOUND_VOLUME = floatPreferencesKey("sound_volume")
+        val CHRISTMAS_MUSIC_ENABLED = booleanPreferencesKey("christmas_music_enabled")
         val USE_SYSTEM_RINGTONE = booleanPreferencesKey("use_system_ringtone")
         val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
         val NOTIFICATION_SOUNDS_ENABLED = booleanPreferencesKey("notification_sounds_enabled")
@@ -82,6 +85,12 @@ class LovePreferences(private val context: Context) {
         val LAST_PAIRED_COUPLE_ID = stringPreferencesKey("last_paired_couple_id")
         val PARTNER_AVATAR_BASE64 = stringPreferencesKey("partner_avatar_base64")
         val PARTNER_PHOTO_URL = stringPreferencesKey("partner_photo_url")
+        val SELF_AVATAR_BASE64 = stringPreferencesKey("self_avatar_base64")
+        val SELF_PHOTO_URL = stringPreferencesKey("self_photo_url")
+        val CHAT_BG_PATH = stringPreferencesKey("chat_bg_path")
+        val CHAT_BG_PRESET = stringPreferencesKey("chat_bg_preset")
+        val CHAT_BG_UPDATED_AT_MS = longPreferencesKey("chat_bg_updated_at_ms")
+        val CHAT_BG_AUTHOR_NAME = stringPreferencesKey("chat_bg_author_name")
     }
 
     val themePresetFlow: Flow<AmorThemePreset> = context.loveDataStore.data.map { prefs ->
@@ -105,6 +114,14 @@ class LovePreferences(private val context: Context) {
     }
 
     val soundMutedFlow: Flow<Boolean> = soundEnabledFlow.map { !it }
+
+    val soundVolumeFlow: Flow<Float> = context.loveDataStore.data.map { prefs ->
+        (prefs[Keys.SOUND_VOLUME] ?: 0.75f).coerceIn(0f, 1f)
+    }
+
+    val christmasMusicEnabledFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.CHRISTMAS_MUSIC_ENABLED] ?: false
+    }
 
     val useSystemRingtoneFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
         prefs[Keys.USE_SYSTEM_RINGTONE] ?: true
@@ -268,7 +285,19 @@ class LovePreferences(private val context: Context) {
     }
 
     suspend fun setDarkMode(enabled: Boolean) {
-        setThemePreset(if (enabled) AmorThemePreset.STARRY_NIGHT else AmorThemePreset.ROSE_CLASSIC)
+        context.loveDataStore.edit { prefs ->
+            val currentKey = prefs[Keys.THEME_PRESET]
+            val currentPreset = currentKey?.let { AmorThemePreset.fromKey(it) } ?: AmorThemePreset.ROSE_CLASSIC
+            prefs[Keys.IS_DARK_MODE] = enabled
+            // Never overwrite special retro theme Fallout/Pip-Boy when confirming dark mode
+            if (currentPreset == AmorThemePreset.FALLOUT_VAULT3 && enabled) {
+                return@edit
+            }
+            if (currentPreset.isDark != enabled) {
+                val next = if (enabled) AmorThemePreset.STARRY_NIGHT else AmorThemePreset.ROSE_CLASSIC
+                prefs[Keys.THEME_PRESET] = next.key
+            }
+        }
     }
 
     suspend fun setSoundEnabled(enabled: Boolean) {
@@ -280,6 +309,14 @@ class LovePreferences(private val context: Context) {
 
     suspend fun setSoundMuted(muted: Boolean) {
         setSoundEnabled(!muted)
+    }
+
+    suspend fun setSoundVolume(volume: Float) {
+        context.loveDataStore.edit { it[Keys.SOUND_VOLUME] = volume.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setChristmasMusicEnabled(enabled: Boolean) {
+        context.loveDataStore.edit { it[Keys.CHRISTMAS_MUSIC_ENABLED] = enabled }
     }
 
     suspend fun setUseSystemRingtone(enabled: Boolean) {
@@ -563,6 +600,75 @@ class LovePreferences(private val context: Context) {
             else prefs.remove(Keys.PARTNER_AVATAR_BASE64)
             if (safeUrl != null) prefs[Keys.PARTNER_PHOTO_URL] = safeUrl
             else prefs.remove(Keys.PARTNER_PHOTO_URL)
+        }
+    }
+
+    val cachedSelfAvatarBase64Flow: Flow<String?> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.SELF_AVATAR_BASE64]?.takeIf { it.isNotBlank() }
+    }
+
+    val cachedSelfPhotoUrlFlow: Flow<String?> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.SELF_PHOTO_URL]?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun cacheSelfAvatar(avatarBase64: String?, photoUrl: String?) {
+        context.loveDataStore.edit { prefs ->
+            val safeB64 = avatarBase64?.take(120_000)?.ifBlank { null }
+            val safeUrl = photoUrl?.trim()?.take(500)?.ifBlank { null }
+            if (safeB64 != null) prefs[Keys.SELF_AVATAR_BASE64] = safeB64
+            else prefs.remove(Keys.SELF_AVATAR_BASE64)
+            if (safeUrl != null) prefs[Keys.SELF_PHOTO_URL] = safeUrl
+            else prefs.remove(Keys.SELF_PHOTO_URL)
+        }
+    }
+
+    val chatBackgroundPathFlow: Flow<String?> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.CHAT_BG_PATH]?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun setChatBackgroundPath(path: String?) {
+        context.loveDataStore.edit { prefs ->
+            val clean = path?.trim()?.takeIf { it.isNotBlank() }
+            if (clean != null) prefs[Keys.CHAT_BG_PATH] = clean
+            else prefs.remove(Keys.CHAT_BG_PATH)
+        }
+    }
+
+    val chatBackgroundPresetFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
+        val raw = prefs[Keys.CHAT_BG_PRESET]?.trim()?.lowercase().orEmpty()
+        when (raw) {
+            "night", "sunset", "mesh", "custom" -> raw
+            else -> if (!prefs[Keys.CHAT_BG_PATH].isNullOrBlank()) "custom" else "default"
+        }
+    }
+
+    val chatBackgroundUpdatedAtMsFlow: Flow<Long> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.CHAT_BG_UPDATED_AT_MS] ?: 0L
+    }
+
+    val chatBackgroundAuthorNameFlow: Flow<String?> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.CHAT_BG_AUTHOR_NAME]?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun setChatBackgroundConfig(
+        preset: String,
+        updatedAtMs: Long,
+        authorName: String?,
+        path: String?
+    ) {
+        context.loveDataStore.edit { prefs ->
+            val safePreset = when (preset.trim().lowercase()) {
+                "night", "sunset", "mesh", "custom" -> preset.trim().lowercase()
+                else -> "default"
+            }
+            prefs[Keys.CHAT_BG_PRESET] = safePreset
+            prefs[Keys.CHAT_BG_UPDATED_AT_MS] = updatedAtMs.coerceAtLeast(0L)
+            val safeAuthor = authorName?.trim()?.take(60)?.ifBlank { null }
+            if (safeAuthor != null) prefs[Keys.CHAT_BG_AUTHOR_NAME] = safeAuthor
+            else prefs.remove(Keys.CHAT_BG_AUTHOR_NAME)
+            val cleanPath = path?.trim()?.takeIf { it.isNotBlank() }
+            if (safePreset == "custom" && cleanPath != null) prefs[Keys.CHAT_BG_PATH] = cleanPath
+            else prefs.remove(Keys.CHAT_BG_PATH)
         }
     }
 

@@ -31,6 +31,8 @@ const GAMES_STRINGS = {
     game_tab_quiz: "Quiz",
     game_tab_wheel: "Ruleta",
     game_tab_tictactoe: "3 en Raya",
+    game_tab_connect4: "Conecta 4",
+    game_tab_rps: "Piedra/Papel/Tijera",
     game_tab_most_likely: "¿Quién es más?",
     game_tab_truth_dare: "Verdad o Reto",
     game_tab_kiss_battle: "Reto de Besos",
@@ -44,7 +46,7 @@ const GAMES_STRINGS = {
     game3d_restart_btn: "Reiniciar ronda",
     game3d_play_btn: "Jugar ronda 3D",
     game3d_pts_fmt: "{0} pts",
-    game3d_legend: "💎 +1 · ⭐ +3 · 🧊 -1",
+    game3d_legend: "❤️ +1 · ⭐ +3 · ⬛ -1",
     games_quiz_quick1: "Café juntos ☕",
     games_quiz_quick2: "Abrazo largo 🫂",
     games_quiz_quick3: "Peli y mantita 🎬",
@@ -175,6 +177,8 @@ const GAMES_STRINGS = {
     game_tab_quiz: "Quiz",
     game_tab_wheel: "Wheel",
     game_tab_tictactoe: "Tic-Tac-Toe",
+    game_tab_connect4: "Connect 4",
+    game_tab_rps: "Rock/Paper/Scissors",
     game_tab_most_likely: "Most Likely",
     game_tab_truth_dare: "Truth or Dare",
     game_tab_kiss_battle: "Kiss Battle",
@@ -188,7 +192,7 @@ const GAMES_STRINGS = {
     game3d_restart_btn: "Restart round",
     game3d_play_btn: "Play 3D round",
     game3d_pts_fmt: "{0} pts",
-    game3d_legend: "💎 +1 · ⭐ +3 · 🧊 -1",
+    game3d_legend: "❤️ +1 · ⭐ +3 · ⬛ -1",
     games_quiz_quick1: "Coffee together ☕",
     games_quiz_quick2: "Long hug 🫂",
     games_quiz_quick3: "Movie & blanket 🎬",
@@ -700,7 +704,7 @@ export function computeWeeklyMomentsRecap({
     }
 
     if (["quiz", "karaoke", "fitness", "home_date"].includes(m.memoryType)) {
-      if (!isWeekly3DScoreMemory(m)) {
+      if (!isWeekly3DScoreMemory(m) && !(typeof m.category === "string" && m.category.startsWith("turngame_"))) {
         gamesAndDynamicsCount++;
         if (isMe(m.authorUid)) myDynamics++;
         else partnerDynamics++;
@@ -820,9 +824,17 @@ export function createInitialGamesState() {
     // Wheel
     wheelResult: "",
     wheelSpinCount: 0,
-    // TicTacToe
+    // TicTacToe & Turn-based Synced Games
     tttBoard: ["", "", "", "", "", "", "", "", ""],
     tttIsFirstTurn: true,
+    tttLocalMode: null,
+    tttLocalState: null,
+    c4LocalMode: null,
+    c4LocalState: null,
+    rpsLocalMode: null,
+    rpsLocalState: null,
+    rpsLocalTurnUid: "",
+    turnBlockedMsg: "",
     // Most Likely
     likelyIndex: 0,
     likelyVote: null,
@@ -935,52 +947,141 @@ function spawnOrb(id) {
   };
 }
 
-function drawOctahedron(ctx, cx, cy, r, angle, baseColor) {
-  const sinA = Math.sin(angle);
-  const cosA = Math.cos(angle);
-  const rawVerts = [
-    [0, -1.08, 0], // top
-    [0, 1.08, 0],  // bottom
-    [cosA, 0, sinA],
-    [-sinA, 0, cosA],
-    [-cosA, 0, -sinA],
-    [sinA, 0, -cosA]
-  ];
-  const proj = rawVerts.map(([x, y, z]) => {
-    const p = 1 / (1 + z * 0.22);
-    return { x: cx + x * r * p, y: cy + y * r * p, z };
-  });
+function projectMeshPoint(vx, vy, vz, cx, cy, r, rotY, rotX) {
+  const cosY = Math.cos(rotY);
+  const sinY = Math.sin(rotY);
+  const cosX = Math.cos(rotX);
+  const sinX = Math.sin(rotX);
+  const rx = vx * cosY - vz * sinY;
+  const rz1 = vx * sinY + vz * cosY;
+  const ry = vy * cosX - rz1 * sinX;
+  const rz = vy * sinX + rz1 * cosX;
+  const p = 1 / (1 + rz * 0.24);
+  return { x: cx + rx * r * p, y: cy + ry * r * p, z: rz };
+}
 
-  const faces = [
-    [0, 2, 3], [0, 3, 4], [0, 4, 5], [0, 5, 2],
-    [1, 3, 2], [1, 4, 3], [1, 5, 4], [1, 2, 5]
-  ];
-
-  const sortedFaces = faces
-    .map((idx, i) => ({ idx, z: (proj[idx[0]].z + proj[idx[1]].z + proj[idx[2]].z) / 3, shade: i < 4 ? 1.15 - (i % 2) * 0.22 : 0.76 - (i % 2) * 0.14 }))
-    .sort((a, b) => b.z - a.z);
-
-  for (const f of sortedFaces) {
-    const a = proj[f.idx[0]];
-    const b = proj[f.idx[1]];
-    const c = proj[f.idx[2]];
+function drawHeart3D(ctx, cx, cy, r, angle, baseColor) {
+  const rotX = Math.sin(angle * 0.6) * 0.28;
+  const segments = 20;
+  const frontRim = [];
+  const backRim = [];
+  for (let i = 0; i < segments; i++) {
+    const t = (i / segments) * Math.PI * 2;
+    const hx = (16 * Math.pow(Math.sin(t), 3)) / 16;
+    const hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 16;
+    frontRim.push(projectMeshPoint(hx * 1.05, hy * 1.05, 0.24, cx, cy, r, angle, rotX));
+    backRim.push(projectMeshPoint(hx * 1.05, hy * 1.05, -0.24, cx, cy, r, angle, rotX));
+  }
+  const fCenter = projectMeshPoint(0, 0.05, 0.56, cx, cy, r, angle, rotX);
+  const bCenter = projectMeshPoint(0, 0.05, -0.56, cx, cy, r, angle, rotX);
+  const tris = [];
+  for (let i = 0; i < segments; i++) {
+    const ni = (i + 1) % segments;
+    const sSide = 0.62 + 0.24 * Math.cos(angle + i * 0.35);
+    tris.push({ pts: [frontRim[i], frontRim[ni], backRim[ni]], shade: sSide });
+    tris.push({ pts: [frontRim[i], backRim[ni], backRim[i]], shade: sSide * 0.9 });
+    tris.push({ pts: [fCenter, frontRim[i], frontRim[ni]], shade: 0.92 + 0.22 * Math.sin(angle + i * 0.3) });
+    tris.push({ pts: [bCenter, backRim[ni], backRim[i]], shade: 0.56 + 0.18 * Math.sin(angle + i * 0.3 + 1.5) });
+  }
+  tris.sort((a, b) => (b.pts[0].z + b.pts[1].z + b.pts[2].z) - (a.pts[0].z + a.pts[1].z + a.pts[2].z));
+  for (const t of tris) {
     ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.lineTo(c.x, c.y);
+    ctx.moveTo(t.pts[0].x, t.pts[0].y);
+    ctx.lineTo(t.pts[1].x, t.pts[1].y);
+    ctx.lineTo(t.pts[2].x, t.pts[2].y);
+    ctx.closePath();
+    ctx.fillStyle = shadeColor(baseColor, t.shade);
+    ctx.fill();
+  }
+  const rim = Math.cos(angle) >= 0 ? frontRim : backRim;
+  ctx.beginPath();
+  ctx.moveTo(rim[0].x, rim[0].y);
+  for (let i = 1; i < segments; i++) ctx.lineTo(rim[i].x, rim[i].y);
+  ctx.closePath();
+  ctx.strokeStyle = "rgba(255,255,255,0.52)";
+  ctx.lineWidth = Math.max(1, r * 0.055);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx - r * 0.24, cy - r * 0.22, Math.max(2, r * 0.16), 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(255,255,255,0.52)";
+  ctx.fill();
+}
+
+function drawStar3D(ctx, cx, cy, r, angle, baseColor) {
+  const rotX = Math.sin(angle * 0.7) * 0.32;
+  const ring = [];
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * (Math.PI / 5);
+    const d = i % 2 === 0 ? 1.15 : 0.48;
+    ring.push(projectMeshPoint(Math.cos(a) * d, Math.sin(a) * d, 0, cx, cy, r, angle, rotX));
+  }
+  const fApex = projectMeshPoint(0, 0, 0.5, cx, cy, r, angle, rotX);
+  const bApex = projectMeshPoint(0, 0, -0.5, cx, cy, r, angle, rotX);
+  const faces = [];
+  for (let i = 0; i < 10; i++) {
+    const ni = (i + 1) % 10;
+    faces.push({ pts: [fApex, ring[i], ring[ni]], shade: i % 2 === 0 ? 1.18 : 0.88 });
+    faces.push({ pts: [bApex, ring[ni], ring[i]], shade: i % 2 === 0 ? 0.72 : 0.52 });
+  }
+  faces.sort((a, b) => (b.pts[0].z + b.pts[1].z + b.pts[2].z) - (a.pts[0].z + a.pts[1].z + a.pts[2].z));
+  for (const f of faces) {
+    ctx.beginPath();
+    ctx.moveTo(f.pts[0].x, f.pts[0].y);
+    ctx.lineTo(f.pts[1].x, f.pts[1].y);
+    ctx.lineTo(f.pts[2].x, f.pts[2].y);
     ctx.closePath();
     ctx.fillStyle = shadeColor(baseColor, f.shade);
     ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.34)";
-    ctx.lineWidth = Math.max(0.8, r * 0.045);
+    ctx.strokeStyle = "rgba(255,255,255,0.38)";
+    ctx.lineWidth = Math.max(0.7, r * 0.035);
     ctx.stroke();
   }
-
-  // Specular glow dot
   ctx.beginPath();
-  ctx.arc(cx - r * 0.18, cy - r * 0.34, Math.max(2, r * 0.18), 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(255,255,255,0.58)";
+  ctx.arc(fApex.x, fApex.y, Math.max(2, r * 0.14), 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(255,255,255,0.72)";
   ctx.fill();
+}
+
+function drawCube3D(ctx, cx, cy, r, angle, baseColor) {
+  const s = 0.7;
+  const rotX = angle * 0.55;
+  const verts = [
+    [-s, -s, -s], [s, -s, -s], [s, s, -s], [-s, s, -s],
+    [-s, -s, s], [s, -s, s], [s, s, s], [-s, s, s]
+  ].map(([vx, vy, vz]) => projectMeshPoint(vx, vy, vz, cx, cy, r, angle, rotX));
+  const quads = [
+    { idx: [0, 1, 2, 3], shade: 0.62 },
+    { idx: [4, 5, 6, 7], shade: 1.05 },
+    { idx: [0, 1, 5, 4], shade: 0.88 },
+    { idx: [2, 3, 7, 6], shade: 0.55 },
+    { idx: [1, 2, 6, 5], shade: 0.78 },
+    { idx: [0, 3, 7, 4], shade: 0.70 }
+  ];
+  quads.sort((a, b) => {
+    const za = a.idx.reduce((acc, k) => acc + verts[k].z, 0) / 4;
+    const zb = b.idx.reduce((acc, k) => acc + verts[k].z, 0) / 4;
+    return zb - za;
+  });
+  for (const q of quads) {
+    ctx.beginPath();
+    ctx.moveTo(verts[q.idx[0]].x, verts[q.idx[0]].y);
+    for (let i = 1; i < 4; i++) ctx.lineTo(verts[q.idx[i]].x, verts[q.idx[i]].y);
+    ctx.closePath();
+    ctx.fillStyle = shadeColor(baseColor, q.shade);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.36)";
+    ctx.lineWidth = Math.max(0.9, r * 0.045);
+    ctx.stroke();
+  }
+  const xr = r * 0.24;
+  ctx.beginPath();
+  ctx.moveTo(cx - xr, cy - xr);
+  ctx.lineTo(cx + xr, cy + xr);
+  ctx.moveTo(cx + xr, cy - xr);
+  ctx.lineTo(cx - xr, cy + xr);
+  ctx.strokeStyle = "rgba(255,255,255,0.82)";
+  ctx.lineWidth = Math.max(1.5, r * 0.08);
+  ctx.stroke();
 }
 
 function mountArena3D(canvas, hudEl, statusBtn, controls) {
@@ -1243,14 +1344,13 @@ function mountArena3D(canvas, hudEl, statusBtn, controls) {
       ctx.arc(sx, sy, r * 1.45, 0, Math.PI * 2);
       ctx.fill();
 
-      drawOctahedron(ctx, sx, sy, r, orb.spin, color);
-
-      // Tiny center icon for clarity
-      ctx.font = `700 ${Math.round(Math.max(10, r * 0.55))}px sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = "#FFFFFF";
-      ctx.fillText(orb.kind === "GOLD_STAR" ? "★" : orb.kind === "SHADOW_CUBE" ? "−" : "♥", sx, sy + 1);
+      if (orb.kind === "GOLD_STAR") {
+        drawStar3D(ctx, sx, sy, r, orb.spin, color);
+      } else if (orb.kind === "SHADOW_CUBE") {
+        drawCube3D(ctx, sx, sy, r, orb.spin, color);
+      } else {
+        drawHeart3D(ctx, sx, sy, r, orb.spin, color);
+      }
     }
 
     // Burst sparks
@@ -1467,12 +1567,14 @@ export function renderGamesView(ctx) {
     ]);
     body.appendChild(goalCard);
 
-    // 7 Mini-Game Chips
+    // Mini-Game Chips
     const gameTabs = [
-      { id: "GAME_3D", emoji: "💎", label: gt(lang, "game_tab_3d") },
+      { id: "GAME_3D", emoji: "❤️", label: gt(lang, "game_tab_3d") },
+      { id: "TIC_TAC_TOE", emoji: "⭕", label: gt(lang, "game_tab_tictactoe") },
+      { id: "CONNECT_4", emoji: "🔴", label: gt(lang, "game_tab_connect4") },
+      { id: "RPS", emoji: "✌️", label: gt(lang, "game_tab_rps") },
       { id: "QUIZ", emoji: "🎴", label: gt(lang, "game_tab_quiz") },
       { id: "WHEEL", emoji: "🎡", label: gt(lang, "game_tab_wheel") },
-      { id: "TIC_TAC_TOE", emoji: "⭕", label: gt(lang, "game_tab_tictactoe") },
       { id: "MOST_LIKELY", emoji: "🤭", label: gt(lang, "game_tab_most_likely") },
       { id: "TRUTH_OR_DARE", emoji: "🔥", label: gt(lang, "game_tab_truth_dare") },
       { id: "KISS_BATTLE", emoji: "💋", label: gt(lang, "game_tab_kiss_battle") }
@@ -1736,62 +1838,435 @@ export function renderGamesView(ctx) {
         })
       ]);
       body.appendChild(wheelCard);
-    } else if (gs.selectedGame === "TIC_TAC_TOE") {
-      const b = gs.tttBoard;
-      const wins = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
-      let winner = null;
-      for (const [x, y, z] of wins) {
-        if (b[x] && b[x] === b[y] && b[y] === b[z]) { winner = b[x]; break; }
+    } else if (gs.selectedGame === "TIC_TAC_TOE" || gs.selectedGame === "CONNECT_4" || gs.selectedGame === "RPS") {
+      const canSync = Boolean(myUid && partnerUid && ctx.onSaveTurnGame);
+      const safeMe = myUid || "p1";
+      const safePartner = partnerUid || "p2";
+      const winsTtt = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+
+      const parseMemJson = (gameKey) => {
+        const doc = (memories || []).find((m) => m.id === `turngame_${gameKey}`);
+        if (!doc || !doc.body) return null;
+        try { return JSON.parse(doc.body); } catch { return null; }
+      };
+      const nameOf = (uid) => (uid === safeMe ? myName : partnerName);
+      const buildTurnHeader = ({ title, round, statusText, isMyTurn, isOver, localMode, onToggleLocal, myWins, partnerWins, draws }) => {
+        return el("div", { class: "turn-header stack-sm" }, [
+          el("div", { class: "row-between" }, [
+            el("div", {}, [
+              el("div", { class: "eyebrow-label", text: `RONDA ${round}` }),
+              el("h3", { class: "games-card-title", text: title })
+            ]),
+            canSync ? el("button", {
+              type: "button",
+              class: `chip turn-mode-chip ${localMode ? "active" : ""}`,
+              text: localMode ? "🔓 Local" : "🔄 Sync",
+              onclick: () => {
+                playSound("CHIP_SELECT");
+                gs.turnBlockedMsg = "";
+                onToggleLocal();
+                rerender();
+              }
+            }) : null
+          ]),
+          el("div", { class: `turn-status-bar ${isOver ? "is-over" : isMyTurn ? "is-mine" : "is-wait"}` }, [
+            el("span", { text: statusText }),
+            !localMode && !isMyTurn && !isOver ? el("span", { text: "🔒", "aria-label": "Esperando turno" }) : null
+          ]),
+          el("div", { class: "turn-score-strip" }, [
+            el("div", { class: "turn-score-cell" }, [el("span", { text: myName }), el("strong", { text: String(myWins) })]),
+            el("div", { class: "turn-score-cell is-draw" }, [el("span", { text: "Empates" }), el("strong", { text: String(draws) })]),
+            el("div", { class: "turn-score-cell" }, [el("span", { text: partnerName }), el("strong", { text: String(partnerWins) })])
+          ]),
+          gs.turnBlockedMsg ? el("div", { class: "turn-blocked-banner", text: gs.turnBlockedMsg }) : null
+        ]);
+      };
+
+      if (gs.selectedGame === "TIC_TAC_TOE") {
+        if (gs.tttLocalMode === null) gs.tttLocalMode = !canSync;
+        const localMode = Boolean(gs.tttLocalMode);
+        const remote = !localMode ? parseMemJson("ttt") : null;
+        if (remote && (!gs.tttLocalState || (remote.updatedAtMs || 0) >= (gs.tttLocalState.updatedAtMs || 0))) {
+          gs.tttLocalState = remote;
+        }
+        const st = gs.tttLocalState || {
+          board: ["", "", "", "", "", "", "", "", ""],
+          starterUid: safeMe,
+          turnUid: safeMe,
+          winnerUid: null,
+          winLine: [],
+          xUid: safeMe,
+          oUid: safePartner,
+          wins: {},
+          draws: 0,
+          round: 1,
+          updatedAtMs: 0
+        };
+        gs.tttLocalState = st;
+        const xUid = st.xUid || safeMe;
+        const oUid = st.oUid || safePartner;
+        const sym = (u) => (u === xUid ? "❤️" : "💋");
+        const isOver = Boolean(st.winnerUid);
+        const isMyTurn = st.turnUid === safeMe;
+        const saveTtt = (next) => {
+          gs.tttLocalState = next;
+          if (canSync && !localMode) ctx.onSaveTurnGame("ttt", `3 en Raya · R${next.round}`, JSON.stringify(next), "⭕");
+        };
+        const statusText = st.winnerUid === "DRAW"
+          ? "¡Empate! Pide revancha 🤝"
+          : st.winnerUid
+            ? `¡Ganó ${nameOf(st.winnerUid)} ${sym(st.winnerUid)}!`
+            : localMode
+              ? `Turno: ${nameOf(st.turnUid)} (${sym(st.turnUid)})`
+              : isMyTurn
+                ? `Tu turno (${sym(safeMe)}) — toca una casilla`
+                : `Turno de ${partnerName} (${sym(safePartner)}) — esperando...`;
+
+        const grid = el("div", { class: "ttt-grid" }, st.board.map((cell, idx) =>
+          el("button", {
+            type: "button",
+            class: `ttt-cell ${cell ? "is-filled" : ""} ${(st.winLine || []).includes(idx) ? "is-win" : ""}`,
+            "aria-label": `cell ${idx + 1}`,
+            text: cell ? sym(cell) : "",
+            onclick: () => {
+              if (isOver) { gs.turnBlockedMsg = "Ronda terminada. Pulsa Revancha."; playSound("ALERT"); rerender(); return; }
+              if (!localMode && !isMyTurn) { gs.turnBlockedMsg = `Espera tu turno — le toca a ${partnerName}.`; playSound("ALERT"); rerender(); return; }
+              if (st.board[idx]) { playSound("ALERT"); return; }
+              gs.turnBlockedMsg = "";
+              const mover = localMode ? st.turnUid : safeMe;
+              const nextBoard = [...st.board];
+              nextBoard[idx] = mover;
+              let winUid = null;
+              let winLine = [];
+              for (const line of winsTtt) {
+                const [a, b2, c2] = line;
+                if (nextBoard[a] && nextBoard[a] === nextBoard[b2] && nextBoard[b2] === nextBoard[c2]) {
+                  winUid = nextBoard[a]; winLine = line; break;
+                }
+              }
+              if (!winUid && nextBoard.every(Boolean)) winUid = "DRAW";
+              const nextWins = { ...(st.wins || {}) };
+              let nextDraws = st.draws || 0;
+              if (winUid === "DRAW") { nextDraws += 1; playSound("SUCCESS"); }
+              else if (winUid) { nextWins[winUid] = (nextWins[winUid] || 0) + 1; playSound("SUCCESS"); triggerHeartPulse(); }
+              else { playSound("TAP"); }
+              saveTtt({
+                ...st,
+                board: nextBoard,
+                turnUid: winUid ? st.turnUid : (mover === xUid ? oUid : xUid),
+                winnerUid: winUid,
+                winLine,
+                wins: nextWins,
+                draws: nextDraws,
+                updatedAtMs: Date.now()
+              });
+              rerender();
+            }
+          })
+        ));
+        body.appendChild(el("div", { class: "card games-center-card stack-md" }, [
+          buildTurnHeader({
+            title: "3 en Raya por Turnos",
+            round: st.round || 1,
+            statusText,
+            isMyTurn,
+            isOver,
+            localMode,
+            onToggleLocal: () => { gs.tttLocalMode = !localMode; },
+            myWins: (st.wins || {})[safeMe] || 0,
+            partnerWins: (st.wins || {})[safePartner] || 0,
+            draws: st.draws || 0
+          }),
+          grid,
+          el("button", {
+            type: "button",
+            class: "btn btn-primary",
+            text: isOver ? "↻ Revancha" : "↻ Reiniciar",
+            onclick: () => {
+              playSound("CARD_OPEN");
+              gs.turnBlockedMsg = "";
+              const nextStarter = st.starterUid === xUid ? oUid : xUid;
+              saveTtt({
+                ...st,
+                board: ["", "", "", "", "", "", "", "", ""],
+                starterUid: nextStarter,
+                turnUid: nextStarter,
+                winnerUid: null,
+                winLine: [],
+                round: (st.round || 1) + 1,
+                updatedAtMs: Date.now()
+              });
+              rerender();
+            }
+          })
+        ]));
+      } else if (gs.selectedGame === "CONNECT_4") {
+        const ROWS = 6; const COLS = 7;
+        if (gs.c4LocalMode === null) gs.c4LocalMode = !canSync;
+        const localMode = Boolean(gs.c4LocalMode);
+        const remote = !localMode ? parseMemJson("c4") : null;
+        if (remote && (!gs.c4LocalState || (remote.updatedAtMs || 0) >= (gs.c4LocalState.updatedAtMs || 0))) {
+          gs.c4LocalState = remote;
+        }
+        const st = gs.c4LocalState || {
+          board: Array(ROWS * COLS).fill(""),
+          starterUid: safeMe,
+          turnUid: safeMe,
+          winnerUid: null,
+          winCells: [],
+          p1Uid: safeMe,
+          p2Uid: safePartner,
+          wins: {},
+          draws: 0,
+          round: 1,
+          lastDropIdx: -1,
+          updatedAtMs: 0
+        };
+        gs.c4LocalState = st;
+        const p1Uid = st.p1Uid || safeMe;
+        const p2Uid = st.p2Uid || safePartner;
+        const isOver = Boolean(st.winnerUid);
+        const isMyTurn = st.turnUid === safeMe;
+        const em = (u) => (u === p1Uid ? "🔴" : "🟡");
+        const dropRow = (board, col) => {
+          for (let r = ROWS - 1; r >= 0; r--) if (!board[r * COLS + col]) return r;
+          return -1;
+        };
+        const checkC4 = (board) => {
+          const dirs = [[0, 1], [1, 0], [1, 1], [1, -1]];
+          for (let r = 0; r < ROWS; r++) {
+            for (let c = 0; c < COLS; c++) {
+              const t = board[r * COLS + c];
+              if (!t) continue;
+              for (const [dr, dc] of dirs) {
+                const cells = [r * COLS + c];
+                let ok = true;
+                for (let k = 1; k <= 3; k++) {
+                  const nr = r + dr * k; const nc = c + dc * k;
+                  if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS || board[nr * COLS + nc] !== t) { ok = false; break; }
+                  cells.push(nr * COLS + nc);
+                }
+                if (ok) return { win: t, cells };
+              }
+            }
+          }
+          return board.every(Boolean) ? { win: "DRAW", cells: [] } : { win: null, cells: [] };
+        };
+        const saveC4 = (next) => {
+          gs.c4LocalState = next;
+          if (canSync && !localMode) ctx.onSaveTurnGame("c4", `Conecta 4 · R${next.round}`, JSON.stringify(next), "🔴");
+        };
+        const statusText = st.winnerUid === "DRAW"
+          ? "¡Tablero lleno! Empate 🤝"
+          : st.winnerUid
+            ? `¡4 en línea! Ganó ${nameOf(st.winnerUid)} ${em(st.winnerUid)}`
+            : localMode
+              ? `Turno: ${nameOf(st.turnUid)} ${em(st.turnUid)}`
+              : isMyTurn
+                ? `Tu turno ${em(safeMe)} — elige columna`
+                : `Turno de ${partnerName} ${em(safePartner)} — esperando...`;
+
+        const dropBar = el("div", { class: "c4-drop-row" }, Array.from({ length: COLS }, (_, c) => {
+          const full = dropRow(st.board, c) < 0;
+          return el("button", {
+            type: "button",
+            class: "c4-drop-btn",
+            disabled: full,
+            text: "▼",
+            "aria-label": `Columna ${c + 1}`,
+            onclick: () => {
+              if (isOver) { gs.turnBlockedMsg = "Partida terminada. Pulsa Revancha."; playSound("ALERT"); rerender(); return; }
+              if (!localMode && !isMyTurn) { gs.turnBlockedMsg = `Espera tu turno — le toca a ${partnerName}.`; playSound("ALERT"); rerender(); return; }
+              const tr = dropRow(st.board, c);
+              if (tr < 0) { playSound("ALERT"); return; }
+              gs.turnBlockedMsg = "";
+              const mover = localMode ? st.turnUid : safeMe;
+              const idx = tr * COLS + c;
+              const nextBoard = [...st.board];
+              nextBoard[idx] = mover;
+              const res = checkC4(nextBoard);
+              const nextWins = { ...(st.wins || {}) };
+              let nextDraws = st.draws || 0;
+              if (res.win === "DRAW") { nextDraws += 1; playSound("SUCCESS"); }
+              else if (res.win) { nextWins[res.win] = (nextWins[res.win] || 0) + 1; playSound("SUCCESS"); triggerHeartPulse(); }
+              else { playSound("TAP"); }
+              saveC4({
+                ...st,
+                board: nextBoard,
+                turnUid: res.win ? st.turnUid : (mover === p1Uid ? p2Uid : p1Uid),
+                winnerUid: res.win,
+                winCells: res.cells,
+                wins: nextWins,
+                draws: nextDraws,
+                lastDropIdx: idx,
+                updatedAtMs: Date.now()
+              });
+              rerender();
+            }
+          });
+        }));
+        const boardEl = el("div", { class: "c4-board" }, st.board.map((cell, idx) =>
+          el("div", {
+            class: `c4-cell ${cell === p1Uid ? "is-p1" : cell === p2Uid ? "is-p2" : ""} ${(st.winCells || []).includes(idx) ? "is-win" : ""} ${idx === st.lastDropIdx ? "is-last" : ""}`
+          })
+        ));
+        body.appendChild(el("div", { class: "card games-center-card stack-md" }, [
+          buildTurnHeader({
+            title: "Conecta 4",
+            round: st.round || 1,
+            statusText,
+            isMyTurn,
+            isOver,
+            localMode,
+            onToggleLocal: () => { gs.c4LocalMode = !localMode; },
+            myWins: (st.wins || {})[safeMe] || 0,
+            partnerWins: (st.wins || {})[safePartner] || 0,
+            draws: st.draws || 0
+          }),
+          dropBar,
+          boardEl,
+          el("button", {
+            type: "button",
+            class: "btn btn-primary",
+            text: isOver ? "↻ Revancha" : "↻ Reiniciar",
+            onclick: () => {
+              playSound("CARD_OPEN");
+              gs.turnBlockedMsg = "";
+              const nextStarter = st.starterUid === p1Uid ? p2Uid : p1Uid;
+              saveC4({
+                ...st,
+                board: Array(ROWS * COLS).fill(""),
+                starterUid: nextStarter,
+                turnUid: nextStarter,
+                winnerUid: null,
+                winCells: [],
+                lastDropIdx: -1,
+                round: (st.round || 1) + 1,
+                updatedAtMs: Date.now()
+              });
+              rerender();
+            }
+          })
+        ]));
+      } else {
+        if (gs.rpsLocalMode === null) gs.rpsLocalMode = !canSync;
+        const localMode = Boolean(gs.rpsLocalMode);
+        const remote = !localMode ? parseMemJson("rps") : null;
+        if (remote && (!gs.rpsLocalState || (remote.updatedAtMs || 0) >= (gs.rpsLocalState.updatedAtMs || 0))) {
+          gs.rpsLocalState = remote;
+        }
+        const st = gs.rpsLocalState || { round: 1, choices: {}, lastPicks: {}, lastRoundWinnerUid: null, wins: {}, draws: 0, revealed: false, updatedAtMs: 0 };
+        gs.rpsLocalState = st;
+        if (!gs.rpsLocalTurnUid) gs.rpsLocalTurnUid = safeMe;
+        const pickerUid = localMode ? gs.rpsLocalTurnUid : safeMe;
+        const choices = st.choices || {};
+        const myPick = choices[safeMe];
+        const partnerPick = choices[safePartner];
+        const isOver = Boolean(st.revealed);
+        const isMyTurn = !isOver && !choices[pickerUid];
+        const pEmoji = (p) => (p === "rock" ? "✊" : p === "paper" ? "✋" : p === "scissors" ? "✌️" : "❓");
+        const pLabel = (p) => (p === "rock" ? "Piedra" : p === "paper" ? "Papel" : p === "scissors" ? "Tijera" : "—");
+        const resolveRps = (a, b) => {
+          if (a === b) return "DRAW";
+          return (a === "rock" && b === "scissors") || (a === "paper" && b === "rock") || (a === "scissors" && b === "paper") ? safeMe : safePartner;
+        };
+        const saveRps = (next) => {
+          gs.rpsLocalState = next;
+          if (canSync && !localMode) ctx.onSaveTurnGame("rps", `Piedra, Papel o Tijera · R${next.round}`, JSON.stringify(next), "✌️");
+        };
+        const statusText = isOver && st.lastRoundWinnerUid === "DRAW"
+          ? `¡Empate en ronda ${st.round}! 🤝`
+          : isOver && st.lastRoundWinnerUid
+            ? `¡Ganó ${nameOf(st.lastRoundWinnerUid)}! 🏆`
+            : localMode && !myPick
+              ? `Turno secreto de ${myName}`
+              : localMode && !partnerPick
+                ? `Turno secreto de ${partnerName}`
+                : !myPick
+                  ? "Tu turno — elige en secreto"
+                  : `Elección guardada 🔒 Esperando a ${partnerName}...`;
+
+        body.appendChild(el("div", { class: "card games-center-card stack-md" }, [
+          buildTurnHeader({
+            title: "Piedra, Papel o Tijera",
+            round: st.round || 1,
+            statusText,
+            isMyTurn,
+            isOver,
+            localMode,
+            onToggleLocal: () => { gs.rpsLocalMode = !localMode; gs.rpsLocalTurnUid = safeMe; },
+            myWins: (st.wins || {})[safeMe] || 0,
+            partnerWins: (st.wins || {})[safePartner] || 0,
+            draws: st.draws || 0
+          }),
+          el("div", { class: "rps-slots-row" }, [
+            el("div", { class: `rps-slot ${isOver && st.lastRoundWinnerUid === safeMe ? "is-win" : ""}` }, [
+              el("span", { class: "rps-name", text: myName }),
+              el("span", { class: "rps-emoji", text: isOver ? pEmoji(st.lastPicks?.[safeMe]) : myPick ? (localMode ? "🔒" : pEmoji(myPick)) : "❔" }),
+              el("span", { class: "rps-sub", text: isOver ? pLabel(st.lastPicks?.[safeMe]) : myPick ? "Listo" : "Eligiendo..." })
+            ]),
+            el("div", { class: `rps-slot ${isOver && st.lastRoundWinnerUid === safePartner ? "is-win" : ""}` }, [
+              el("span", { class: "rps-name", text: partnerName }),
+              el("span", { class: "rps-emoji", text: isOver ? pEmoji(st.lastPicks?.[safePartner]) : partnerPick ? "🔒" : "❔" }),
+              el("span", { class: "rps-sub", text: isOver ? pLabel(st.lastPicks?.[safePartner]) : partnerPick ? "Listo" : "Esperando..." })
+            ])
+          ]),
+          el("div", { class: "rps-picks-row" }, [
+            { id: "rock", emoji: "✊", label: "Piedra" },
+            { id: "paper", emoji: "✋", label: "Papel" },
+            { id: "scissors", emoji: "✌️", label: "Tijera" }
+          ].map((opt) => el("button", {
+            type: "button",
+            class: `rps-pick-btn ${isOver || choices[pickerUid] ? "is-locked" : ""}`,
+            onclick: () => {
+              if (isOver) { gs.turnBlockedMsg = "Pulsa Revancha para nueva ronda."; playSound("ALERT"); rerender(); return; }
+              if (choices[pickerUid]) { gs.turnBlockedMsg = `Ya elegiste. Esperando a ${partnerName}.`; playSound("ALERT"); rerender(); return; }
+              gs.turnBlockedMsg = "";
+              const nextChoices = { ...choices, [pickerUid]: opt.id };
+              if (nextChoices[safeMe] && nextChoices[safePartner]) {
+                const winner = resolveRps(nextChoices[safeMe], nextChoices[safePartner]);
+                const nextWins = { ...(st.wins || {}) };
+                let nextDraws = st.draws || 0;
+                if (winner === "DRAW") { nextDraws += 1; playSound("SUCCESS"); }
+                else { nextWins[winner] = (nextWins[winner] || 0) + 1; playSound("SUCCESS"); triggerHeartPulse(); }
+                saveRps({
+                  ...st,
+                  choices: {},
+                  lastPicks: { [safeMe]: nextChoices[safeMe], [safePartner]: nextChoices[safePartner] },
+                  lastRoundWinnerUid: winner,
+                  wins: nextWins,
+                  draws: nextDraws,
+                  revealed: true,
+                  updatedAtMs: Date.now()
+                });
+              } else {
+                playSound("CHIP_SELECT");
+                if (localMode) gs.rpsLocalTurnUid = pickerUid === safeMe ? safePartner : safeMe;
+                saveRps({ ...st, choices: nextChoices, revealed: false, updatedAtMs: Date.now() });
+              }
+              rerender();
+            }
+          }, [el("span", { class: "rps-pick-em", text: opt.emoji }), el("span", { text: opt.label })]))),
+          el("button", {
+            type: "button",
+            class: "btn btn-primary",
+            text: isOver ? "↻ Revancha" : "↻ Reiniciar ronda",
+            onclick: () => {
+              playSound("CARD_OPEN");
+              gs.turnBlockedMsg = "";
+              gs.rpsLocalTurnUid = safeMe;
+              saveRps({
+                ...st,
+                round: isOver ? (st.round || 1) + 1 : (st.round || 1),
+                choices: {},
+                revealed: false,
+                updatedAtMs: Date.now()
+              });
+              rerender();
+            }
+          })
+        ]));
       }
-      const isDraw = !winner && b.every((c) => Boolean(c));
-      const statusText = winner
-        ? gt(lang, "games_ttt_win_fmt", winner === "❤️" ? myName : partnerName)
-        : isDraw
-          ? gt(lang, "games_ttt_draw")
-          : gt(lang, "games_ttt_turn_fmt", gs.tttIsFirstTurn ? `${myName} ❤️` : `${partnerName} 💋`);
-
-      const grid = el("div", { class: "ttt-grid" }, b.map((cell, idx) =>
-        el("button", {
-          type: "button",
-          class: `ttt-cell ${cell ? "is-filled" : ""}`,
-          "aria-label": `cell ${idx + 1}`,
-          text: cell,
-          onclick: () => {
-            if (winner || isDraw || b[idx]) return;
-            const mark = gs.tttIsFirstTurn ? "❤️" : "💋";
-            b[idx] = mark;
-            gs.tttIsFirstTurn = !gs.tttIsFirstTurn;
-            // Check winner after move
-            let nowWin = null;
-            for (const [x, y, z] of wins) {
-              if (b[x] && b[x] === b[y] && b[y] === b[z]) { nowWin = b[x]; break; }
-            }
-            if (nowWin) {
-              playSound("SUCCESS");
-              triggerHeartPulse();
-            } else {
-              playSound("TAP");
-            }
-            rerender();
-          }
-        })
-      ));
-
-      body.appendChild(el("div", { class: "card games-center-card stack-md" }, [
-        el("div", { class: "games-card-title", text: statusText }),
-        grid,
-        el("button", {
-          type: "button",
-          class: "btn btn-ghost",
-          text: gt(lang, "games_ttt_reset_btn"),
-          onclick: () => {
-            playSound("TAP");
-            gs.tttBoard = ["", "", "", "", "", "", "", "", ""];
-            gs.tttIsFirstTurn = true;
-            rerender();
-          }
-        })
-      ]));
     } else if (gs.selectedGame === "MOST_LIKELY") {
       const prompts = [
         gt(lang, "games_likely_1"),

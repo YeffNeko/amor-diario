@@ -21,31 +21,34 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
-enum class AppSoundEffect(@RawRes val rawResId: Int, val defaultVolume: Float = 0.85f) {
-    WELCOME(R.raw.sfx_welcome, 0.92f),
-    TAP(R.raw.sfx_tap, 0.72f),
-    NAV_TAB(R.raw.sfx_nav, 0.76f),
-    SWITCH_TOGGLE(R.raw.sfx_switch, 0.76f),
-    CHIP_SELECT(R.raw.sfx_chip, 0.74f),
-    CARD_OPEN(R.raw.sfx_card, 0.74f),
-    FLIP(R.raw.sfx_flip, 0.80f),
-    SPIN(R.raw.sfx_spin, 0.80f),
-    SUCCESS(R.raw.sfx_success, 0.88f),
-    ERROR(R.raw.sfx_error, 0.84f),
-    ALERT(R.raw.sfx_alert, 0.86f),
-    KISS(R.raw.sfx_kiss, 0.84f),
-    MSG_SENT(R.raw.sfx_msg_sent, 0.78f),
-    MSG_RECEIVED(R.raw.sfx_msg_recv, 0.84f),
-    WHISPER(R.raw.sfx_whisper, 0.78f),
-    HEARTBEAT(R.raw.sfx_heartbeat, 0.88f),
-    HANDLE_SAVED(R.raw.sfx_handle_saved, 0.88f),
-    COPY_LINK(R.raw.sfx_copy_link, 0.80f),
-    OPEN_LINK(R.raw.sfx_open_link, 0.88f),
-    FRIEND_ACCEPT(R.raw.sfx_friend_accept, 0.88f),
-    FRIEND_REJECT(R.raw.sfx_friend_reject, 0.76f),
-    AI_START(R.raw.sfx_ai_start, 0.80f),
-    AI_READY(R.raw.sfx_ai_ready, 0.88f),
-    SLEEP_LOG(R.raw.sfx_sleep_log, 0.86f)
+enum class AppSoundEffect(@RawRes val rawResId: Int, val defaultVolume: Float = 0.70f) {
+    WELCOME(R.raw.sfx_welcome, 0.72f),
+    TAP(R.raw.sfx_tap, 0.46f),
+    NAV_TAB(R.raw.sfx_nav, 0.48f),
+    SWITCH_TOGGLE(R.raw.sfx_switch, 0.50f),
+    CHIP_SELECT(R.raw.sfx_chip, 0.46f),
+    CARD_OPEN(R.raw.sfx_card, 0.48f),
+    FLIP(R.raw.sfx_flip, 0.56f),
+    SPIN(R.raw.sfx_spin, 0.56f),
+    SUCCESS(R.raw.sfx_success, 0.66f),
+    ERROR(R.raw.sfx_error, 0.60f),
+    ALERT(R.raw.sfx_alert, 0.64f),
+    KISS(R.raw.sfx_kiss, 0.62f),
+    MSG_SENT(R.raw.sfx_msg_sent, 0.54f),
+    MSG_RECEIVED(R.raw.sfx_msg_recv, 0.62f),
+    WHISPER(R.raw.sfx_whisper, 0.52f),
+    HEARTBEAT(R.raw.sfx_heartbeat, 0.68f),
+    HANDLE_SAVED(R.raw.sfx_handle_saved, 0.66f),
+    COPY_LINK(R.raw.sfx_copy_link, 0.56f),
+    OPEN_LINK(R.raw.sfx_open_link, 0.64f),
+    FRIEND_ACCEPT(R.raw.sfx_friend_accept, 0.66f),
+    FRIEND_REJECT(R.raw.sfx_friend_reject, 0.54f),
+    AI_START(R.raw.sfx_ai_start, 0.54f),
+    AI_READY(R.raw.sfx_ai_ready, 0.66f),
+    SLEEP_LOG(R.raw.sfx_sleep_log, 0.62f),
+    CHAT_REACTION(R.raw.sfx_chip, 0.50f),
+    LETTER_SENT(R.raw.sfx_open_link, 0.62f),
+    LETTER_RECEIVED(R.raw.sfx_ai_ready, 0.66f)
 }
 
 val LocalSoundManager = staticCompositionLocalOf<SoundManager?> { null }
@@ -66,9 +69,16 @@ class SoundManager(context: Context) {
     private val soundIds = ConcurrentHashMap<AppSoundEffect, Int>()
     private val loadedSampleIds = ConcurrentHashMap.newKeySet<Int>()
     private val pendingPlays = CopyOnWriteArrayList<PendingPlay>()
+    private val activeStreamIds = ConcurrentHashMap.newKeySet<Int>()
+    private val lastPlayAtMs = ConcurrentHashMap<AppSoundEffect, Long>()
+    private val variantCounters = ConcurrentHashMap<String, Int>()
 
     @Volatile
     var soundEnabled: Boolean = true
+        private set
+
+    @Volatile
+    var masterVolume: Float = 0.75f
         private set
 
     @Volatile
@@ -77,6 +87,7 @@ class SoundManager(context: Context) {
     private data class PendingPlay(
         val effect: AppSoundEffect,
         val volumeMultiplier: Float,
+        val playbackRate: Float,
         val enqueuedAtMs: Long
     )
 
@@ -89,7 +100,14 @@ class SoundManager(context: Context) {
     fun setSoundEnabled(enabled: Boolean) {
         soundEnabled = enabled
         if (!enabled) {
-            pendingPlays.clear()
+            stopAll()
+        }
+    }
+
+    fun setVolume(volume: Float) {
+        masterVolume = volume.coerceIn(0f, 1f)
+        if (masterVolume <= 0.01f) {
+            stopAll()
         }
     }
 
@@ -97,22 +115,80 @@ class SoundManager(context: Context) {
         setSoundEnabled(!isMuted)
     }
 
-    fun play(effect: AppSoundEffect, volumeMultiplier: Float = 1.0f) {
-        if (!soundEnabled || released) return
+    fun stopAll() {
+        pendingPlays.clear()
+        val pool = soundPool
+        if (pool != null) {
+            activeStreamIds.forEach { streamId ->
+                runCatching { pool.stop(streamId) }
+            }
+        }
+        activeStreamIds.clear()
+    }
+
+    fun playTab(tabKey: String, volumeMultiplier: Float = 1.0f) {
+        val baseRate = TAB_PITCH_RATES[tabKey.trim().lowercase()] ?: 1.0f
+        val counterKey = "tab_${tabKey.trim().lowercase()}"
+        val step = (variantCounters[counterKey] ?: 0) % 3
+        variantCounters[counterKey] = step + 1
+        val micro = when (step) {
+            0 -> -0.015f
+            1 -> 0f
+            else -> 0.018f
+        }
+        play(AppSoundEffect.NAV_TAB, volumeMultiplier, rateOverride = (baseRate + micro).coerceIn(0.84f, 1.24f))
+    }
+
+    fun play(effect: AppSoundEffect, volumeMultiplier: Float = 1.0f, rateOverride: Float? = null) {
+        if (!soundEnabled || released || masterVolume <= 0.01f) return
+        val cooldown = cooldownFor(effect)
+        if (cooldown > 0L) {
+            val now = System.currentTimeMillis()
+            val prev = lastPlayAtMs[effect] ?: 0L
+            if (now - prev < cooldown) return
+            lastPlayAtMs[effect] = now
+        }
+        val playbackRate = (rateOverride ?: nextVariantRate(effect)).coerceIn(0.75f, 1.30f)
         val pool = soundPool
         val sampleId = soundIds[effect]
         if (pool == null || sampleId == null || sampleId <= 0 || !loadedSampleIds.contains(sampleId)) {
             if (pendingPlays.size < 16) {
-                pendingPlays.add(PendingPlay(effect, volumeMultiplier, System.currentTimeMillis()))
+                pendingPlays.add(PendingPlay(effect, volumeMultiplier, playbackRate, System.currentTimeMillis()))
             }
             return
         }
-        playLoadedSample(pool, sampleId, (effect.defaultVolume * volumeMultiplier).coerceIn(0.05f, 1.0f))
+        val effective = (effect.defaultVolume * volumeMultiplier * masterVolume).coerceIn(0.02f, 0.92f)
+        playLoadedSample(pool, sampleId, effective, playbackRate)
     }
 
-    private fun playLoadedSample(pool: SoundPool, sampleId: Int, volume: Float) {
+    private fun cooldownFor(effect: AppSoundEffect): Long = when (effect) {
+        AppSoundEffect.NAV_TAB -> 95L
+        AppSoundEffect.MSG_SENT -> 75L
+        AppSoundEffect.MSG_RECEIVED -> 90L
+        AppSoundEffect.CHAT_REACTION -> 65L
+        AppSoundEffect.HEARTBEAT -> 120L
+        AppSoundEffect.LETTER_SENT -> 120L
+        AppSoundEffect.LETTER_RECEIVED -> 140L
+        AppSoundEffect.WHISPER -> 110L
+        AppSoundEffect.CHIP_SELECT -> 55L
+        else -> 0L
+    }
+
+    private fun nextVariantRate(effect: AppSoundEffect): Float {
+        val rates = EFFECT_RATES[effect] ?: return 1.0f
+        val key = effect.name
+        val idx = (variantCounters[key] ?: 0) % rates.size
+        variantCounters[key] = idx + 1
+        return rates[idx]
+    }
+
+    private fun playLoadedSample(pool: SoundPool, sampleId: Int, volume: Float, rate: Float = 1.0f) {
         try {
-            pool.play(sampleId, volume, volume, 1, 0, 1.0f)
+            val streamId = pool.play(sampleId, volume, volume, 1, 0, rate.coerceIn(0.5f, 2.0f))
+            if (streamId > 0) {
+                if (activeStreamIds.size > 24) activeStreamIds.clear()
+                activeStreamIds.add(streamId)
+            }
         } catch (e: Exception) {
             Log.w(TAG, "SoundPool play failed: ${e.message}")
         }
@@ -120,7 +196,7 @@ class SoundManager(context: Context) {
 
     fun release() {
         released = true
-        pendingPlays.clear()
+        stopAll()
         loadedSampleIds.clear()
         soundIds.clear()
         try {
@@ -187,9 +263,9 @@ class SoundManager(context: Context) {
         if (matching.isEmpty()) return
         pendingPlays.removeAll(matching.toSet())
         matching.forEach { pending ->
-            if (now - pending.enqueuedAtMs <= 4_500L) {
-                val vol = (pending.effect.defaultVolume * pending.volumeMultiplier).coerceIn(0.05f, 1.0f)
-                playLoadedSample(pool, loadedSampleId, vol)
+            if (now - pending.enqueuedAtMs <= 4_500L && masterVolume > 0.01f) {
+                val vol = (pending.effect.defaultVolume * pending.volumeMultiplier * masterVolume).coerceIn(0.02f, 0.92f)
+                playLoadedSample(pool, loadedSampleId, vol, pending.playbackRate)
             }
         }
     }
@@ -221,6 +297,9 @@ class SoundManager(context: Context) {
             AppSoundEffect.AI_START -> createToneWav(dir, filename, doubleArrayOf(659.25, 783.99, 987.77), 75, 0.36)
             AppSoundEffect.AI_READY -> createToneWav(dir, filename, doubleArrayOf(587.33, 880.0, 1174.66), 110, 0.42)
             AppSoundEffect.SLEEP_LOG -> createToneWav(dir, filename, doubleArrayOf(440.0, 554.37, 659.25), 115, 0.38)
+            AppSoundEffect.CHAT_REACTION -> createSweepWav(dir, filename, 660.0, 990.0, 55, 0.34)
+            AppSoundEffect.LETTER_SENT -> createToneWav(dir, filename, doubleArrayOf(523.25, 659.25, 987.77), 100, 0.38)
+            AppSoundEffect.LETTER_RECEIVED -> createToneWav(dir, filename, doubleArrayOf(587.33, 880.0, 1174.66), 110, 0.40)
         }
     }
 
@@ -306,5 +385,25 @@ class SoundManager(context: Context) {
 
     private companion object {
         const val TAG = "SoundManager"
+        val TAB_PITCH_RATES = mapOf(
+            "home" to 0.96f,
+            "chat" to 1.06f,
+            "couple" to 1.02f,
+            "tree" to 1.11f,
+            "games" to 1.15f,
+            "map" to 0.93f,
+            "settings" to 0.89f
+        )
+        val EFFECT_RATES = mapOf(
+            AppSoundEffect.NAV_TAB to floatArrayOf(0.95f, 1.02f, 1.09f),
+            AppSoundEffect.MSG_SENT to floatArrayOf(0.97f, 1.04f, 1.10f),
+            AppSoundEffect.MSG_RECEIVED to floatArrayOf(0.95f, 1.01f, 1.08f),
+            AppSoundEffect.CHAT_REACTION to floatArrayOf(0.96f, 1.06f, 1.15f),
+            AppSoundEffect.HEARTBEAT to floatArrayOf(0.96f, 1.03f),
+            AppSoundEffect.LETTER_SENT to floatArrayOf(0.96f, 1.02f),
+            AppSoundEffect.LETTER_RECEIVED to floatArrayOf(0.95f, 1.01f),
+            AppSoundEffect.WHISPER to floatArrayOf(0.96f, 1.02f, 1.07f),
+            AppSoundEffect.CHIP_SELECT to floatArrayOf(0.97f, 1.03f, 1.09f)
+        )
     }
 }

@@ -57,21 +57,24 @@ class DaysTogetherWidgetProvider : AppWidgetProvider() {
 
             val now = System.currentTimeMillis()
             val exactDays = if (anniversaryMillis > 0L) {
-                max(1L, TimeUnit.MILLISECONDS.toDays(now - anniversaryMillis))
+                com.example.amordiario.data.CalendarDateHelper.daysTogether(anniversaryMillis, now)
             } else {
                 max(1L, fallbackDaysCount)
             }
 
             val sinceText = if (anniversaryMillis > 0L) {
-                val formatter = SimpleDateFormat("dd MMM yyyy", Locale("es", "ES"))
-                "Desde ${formatter.format(Date(anniversaryMillis))}"
+                "Desde ${com.example.amordiario.data.CalendarDateHelper.formatStoredDate(anniversaryMillis, "dd MMM yyyy", Locale("es", "ES"))}"
             } else {
                 if (bondMode == "friends") "Nuestra amistad" else "Nuestra historia"
             }
 
             val footerText = if (reunionMillis > 0L) {
-                val daysLeft = max(0L, TimeUnit.MILLISECONDS.toDays(reunionMillis - now))
-                if (daysLeft == 0L) "✨ ¡Hoy se ven!" else "✈️ Faltan $daysLeft días"
+                val daysLeft = com.example.amordiario.data.CalendarDateHelper.signedDaysUntilReunion(reunionMillis, now) ?: 0L
+                when {
+                    daysLeft < 0L -> "✈️ Fecha pasada"
+                    daysLeft == 0L -> "✨ ¡Hoy se ven!"
+                    else -> "✈️ Faltan $daysLeft días"
+                }
             } else {
                 prefs.getString(AmorWidgetProvider.KEY_REUNION_BADGE, "✈️ Amor Diario") ?: "✈️ Amor Diario"
             }

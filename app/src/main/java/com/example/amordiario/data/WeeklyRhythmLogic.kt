@@ -268,6 +268,7 @@ object WeeklyRhythmLogic {
             if (mem.memoryType == ThinkingStatusLogic.MEMORY_TYPE_EPHEMERAL) return@filter false
             if (ChristmasLogic.isTreeConfigMemory(mem)) return@filter false
             if (mem.category?.startsWith(WeeklyGameLogic.CATEGORY_PREFIX) == true) return@filter false
+            if (TurnGameSync.isTurnGameMemory(mem)) return@filter false
             val createdMs = mem.createdAt?.toDate()?.time ?: mem.eventTimestamp ?: 0L
             createdMs in weekStartMs until weekEndMs
         }

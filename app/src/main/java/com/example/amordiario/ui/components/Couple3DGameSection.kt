@@ -526,57 +526,168 @@ fun Couple3DGameSection(
                         }
                         val depthFade = (1.15f - c.z * 0.25f).coerceIn(0.35f, 1f)
 
-                        // Draw shaded 3D octahedron vertices rotated by (rotX, rotY)
+                        // Real 3D rotated & depth-sorted meshes matching label & theme
                         val cosY = cos(c.rotY)
                         val sinY = sin(c.rotY)
-                        val cosX = cos(c.rotX)
-                        val sinX = sin(c.rotX)
-                        val rawVerts = arrayOf(
-                            floatArrayOf(0f, -1f, 0f),  // top
-                            floatArrayOf(0f, 1f, 0f),   // bottom
-                            floatArrayOf(-0.85f, 0f, 0f),
-                            floatArrayOf(0.85f, 0f, 0f),
-                            floatArrayOf(0f, 0f, -0.85f),
-                            floatArrayOf(0f, 0f, 0.85f)
-                        )
-                        val pts = Array(6) { i ->
-                            val vx = rawVerts[i][0]
-                            val vy = rawVerts[i][1]
-                            val vz = rawVerts[i][2]
+                        val cosX = cos(c.rotX * 0.45f)
+                        val sinX = sin(c.rotX * 0.45f)
+
+                        fun project3d(vx: Float, vy: Float, vz: Float): Triple<Float, Float, Float> {
                             val rx = vx * cosY - vz * sinY
                             val rz1 = vx * sinY + vz * cosY
                             val ry = vy * cosX - rz1 * sinX
-                            Offset(px + rx * rad, py + ry * rad)
+                            val rz = vy * sinX + rz1 * cosX
+                            val pScale = 1f / (1f + rz * 0.24f)
+                            return Triple(px + rx * rad * pScale, py + ry * rad * pScale, rz)
                         }
-                        val faces = listOf(
-                            Triple(0, 2, 4),
-                            Triple(0, 4, 3),
-                            Triple(0, 3, 5),
-                            Triple(0, 5, 2),
-                            Triple(1, 4, 2),
-                            Triple(1, 3, 4),
-                            Triple(1, 5, 3),
-                            Triple(1, 2, 5)
-                        )
-                        faces.forEachIndexed { idx, (a, b, d) ->
-                            val shade = (0.55f + 0.45f * abs(sin(c.rotY + idx * 0.7f))) * depthFade
-                            val facePath = Path().apply {
-                                moveTo(pts[a].x, pts[a].y)
-                                lineTo(pts[b].x, pts[b].y)
-                                lineTo(pts[d].x, pts[d].y)
-                                close()
-                            }
-                            drawPath(
-                                path = facePath,
-                                color = baseColor.copy(alpha = shade.coerceIn(0.25f, 0.95f))
-                            )
-                        }
-                        // Specular core glow
+
+                        // Soft radial aura behind mesh
                         drawCircle(
-                            color = Color.White.copy(alpha = 0.28f * depthFade),
-                            radius = rad * 0.28f,
-                            center = Offset(px - rad * 0.16f, py - rad * 0.16f)
+                            color = baseColor.copy(alpha = 0.22f * depthFade),
+                            radius = rad * 1.38f,
+                            center = Offset(px, py)
                         )
+
+                        when (c.kind) {
+                            CrystalKind.HEART_CRYSTAL -> {
+                                // Volumetric 3D parametric heart with front/back domes + side bevel ribbon
+                                val segments = 20
+                                val frontRim = Array(segments) { i ->
+                                    val t = (i.toFloat() / segments) * (2f * PI.toFloat())
+                                    val hx = 16f * sin(t) * sin(t) * sin(t) / 16f
+                                    val hy = -(13f * cos(t) - 5f * cos(2f * t) - 2f * cos(3f * t) - cos(4f * t)) / 16f
+                                    project3d(hx * 1.04f, hy * 1.04f, 0.24f)
+                                }
+                                val backRim = Array(segments) { i ->
+                                    val t = (i.toFloat() / segments) * (2f * PI.toFloat())
+                                    val hx = 16f * sin(t) * sin(t) * sin(t) / 16f
+                                    val hy = -(13f * cos(t) - 5f * cos(2f * t) - 2f * cos(3f * t) - cos(4f * t)) / 16f
+                                    project3d(hx * 1.04f, hy * 1.04f, -0.24f)
+                                }
+                                val frontCenter = project3d(0f, 0.05f, 0.56f)
+                                val backCenter = project3d(0f, 0.05f, -0.56f)
+
+                                data class TriFace(val p1: Triple<Float, Float, Float>, val p2: Triple<Float, Float, Float>, val p3: Triple<Float, Float, Float>, val shade: Float)
+                                val triList = ArrayList<TriFace>(segments * 4)
+                                for (i in 0 until segments) {
+                                    val ni = (i + 1) % segments
+                                    val sideShade = 0.52f + 0.24f * cos(c.rotY + i * 0.35f)
+                                    triList.add(TriFace(frontRim[i], frontRim[ni], backRim[ni], sideShade))
+                                    triList.add(TriFace(frontRim[i], backRim[ni], backRim[i], sideShade * 0.92f))
+                                    val fShade = 0.78f + 0.22f * sin(c.rotY + i * 0.3f)
+                                    val bShade = 0.48f + 0.20f * sin(c.rotY + i * 0.3f + 1.5f)
+                                    triList.add(TriFace(frontCenter, frontRim[i], frontRim[ni], fShade))
+                                    triList.add(TriFace(backCenter, backRim[ni], backRim[i], bShade))
+                                }
+                                triList.sortByDescending { (it.p1.third + it.p2.third + it.p3.third) / 3f }
+                                triList.forEach { f ->
+                                    val path = Path().apply {
+                                        moveTo(f.p1.first, f.p1.second)
+                                        lineTo(f.p2.first, f.p2.second)
+                                        lineTo(f.p3.first, f.p3.second)
+                                        close()
+                                    }
+                                    drawPath(path = path, color = baseColor.copy(alpha = (f.shade * depthFade).coerceIn(0.28f, 0.98f)))
+                                }
+                                // Crisp outer rim line of facing dome
+                                val facingRim = if (cosY >= 0f) frontRim else backRim
+                                val rimPath = Path().apply {
+                                    moveTo(facingRim[0].first, facingRim[0].second)
+                                    for (i in 1 until segments) lineTo(facingRim[i].first, facingRim[i].second)
+                                    close()
+                                }
+                                drawPath(
+                                    path = rimPath,
+                                    color = Color.White.copy(alpha = 0.55f * depthFade),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = max(1.2f, rad * 0.055f))
+                                )
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.50f * depthFade),
+                                    radius = rad * 0.16f,
+                                    center = Offset(px - rad * 0.24f, py - rad * 0.22f)
+                                )
+                            }
+
+                            CrystalKind.GOLD_STAR -> {
+                                // Real 3D 5-pointed star bipyramid (20 depth-sorted shaded triangles)
+                                val ptsCount = 10
+                                val ring = Array(ptsCount) { i ->
+                                    val angle = -PI.toFloat() / 2f + i * (PI.toFloat() / 5f)
+                                    val rDist = if (i % 2 == 0) 1.12f else 0.48f
+                                    project3d(cos(angle) * rDist, sin(angle) * rDist, 0f)
+                                }
+                                val frontApex = project3d(0f, 0f, 0.48f)
+                                val backApex = project3d(0f, 0f, -0.48f)
+                                data class StarFace(val a: Triple<Float, Float, Float>, val b: Triple<Float, Float, Float>, val d: Triple<Float, Float, Float>, val shade: Float)
+                                val faces = ArrayList<StarFace>(20)
+                                for (i in 0 until ptsCount) {
+                                    val ni = (i + 1) % ptsCount
+                                    val sF = if (i % 2 == 0) 1.0f else 0.78f
+                                    val sB = if (i % 2 == 0) 0.62f else 0.46f
+                                    faces.add(StarFace(frontApex, ring[i], ring[ni], sF))
+                                    faces.add(StarFace(backApex, ring[ni], ring[i], sB))
+                                }
+                                faces.sortByDescending { (it.a.third + it.b.third + it.d.third) / 3f }
+                                faces.forEach { f ->
+                                    val path = Path().apply {
+                                        moveTo(f.a.first, f.a.second)
+                                        lineTo(f.b.first, f.b.second)
+                                        lineTo(f.d.first, f.d.second)
+                                        close()
+                                    }
+                                    drawPath(path = path, color = baseColor.copy(alpha = (f.shade * depthFade).coerceIn(0.32f, 1f)))
+                                    drawPath(
+                                        path = path,
+                                        color = Color.White.copy(alpha = 0.36f * depthFade),
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = max(0.8f, rad * 0.035f))
+                                    )
+                                }
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.65f * depthFade),
+                                    radius = rad * 0.14f,
+                                    center = Offset(frontApex.first, frontApex.second)
+                                )
+                            }
+
+                            CrystalKind.SHADOW_CUBE -> {
+                                // Real 3D rotated cube (8 vertices, 6 lit faces, painter Z-sort)
+                                val s = 0.68f
+                                val cubeVerts = arrayOf(
+                                    project3d(-s, -s, -s), project3d(s, -s, -s),
+                                    project3d(s, s, -s), project3d(-s, s, -s),
+                                    project3d(-s, -s, s), project3d(s, -s, s),
+                                    project3d(s, s, s), project3d(-s, s, s)
+                                )
+                                val quads = listOf(
+                                    listOf(0, 1, 2, 3) to 0.56f,
+                                    listOf(4, 5, 6, 7) to 0.92f,
+                                    listOf(0, 1, 5, 4) to 0.78f,
+                                    listOf(2, 3, 7, 6) to 0.48f,
+                                    listOf(1, 2, 6, 5) to 0.70f,
+                                    listOf(0, 3, 7, 4) to 0.62f
+                                )
+                                quads.sortedByDescending { (idx, _) -> idx.map { cubeVerts[it].third }.average() }
+                                    .forEach { (idx, shade) ->
+                                        val path = Path().apply {
+                                            moveTo(cubeVerts[idx[0]].first, cubeVerts[idx[0]].second)
+                                            lineTo(cubeVerts[idx[1]].first, cubeVerts[idx[1]].second)
+                                            lineTo(cubeVerts[idx[2]].first, cubeVerts[idx[2]].second)
+                                            lineTo(cubeVerts[idx[3]].first, cubeVerts[idx[3]].second)
+                                            close()
+                                        }
+                                        drawPath(path = path, color = baseColor.copy(alpha = (shade * depthFade).coerceIn(0.38f, 0.96f)))
+                                        drawPath(
+                                            path = path,
+                                            color = Color.White.copy(alpha = 0.34f * depthFade),
+                                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = max(1f, rad * 0.045f))
+                                        )
+                                    }
+                                // Subtle warning X on center
+                                val xr = rad * 0.24f
+                                drawLine(Color.White.copy(alpha = 0.72f * depthFade), Offset(px - xr, py - xr), Offset(px + xr, py + xr), strokeWidth = max(1.6f, rad * 0.08f))
+                                drawLine(Color.White.copy(alpha = 0.72f * depthFade), Offset(px + xr, py - xr), Offset(px - xr, py + xr), strokeWidth = max(1.6f, rad * 0.08f))
+                            }
+                        }
                     }
 
                     // 3D particle sparks

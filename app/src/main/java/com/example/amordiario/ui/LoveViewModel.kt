@@ -122,6 +122,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.util.Calendar
 import kotlin.math.abs
 
@@ -320,6 +321,12 @@ class LoveViewModel(
     val soundMuted: StateFlow<Boolean> = preferences.soundMutedFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
+    val soundVolume: StateFlow<Float> = preferences.soundVolumeFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 0.75f)
+
+    val christmasMusicEnabled: StateFlow<Boolean> = preferences.christmasMusicEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+
     val useSystemRingtone: StateFlow<Boolean> = preferences.useSystemRingtoneFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
 
@@ -505,6 +512,24 @@ class LoveViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     val cachedPartnerPhotoUrl: StateFlow<String?> = preferences.cachedPartnerPhotoUrlFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    val cachedSelfAvatarBase64: StateFlow<String?> = preferences.cachedSelfAvatarBase64Flow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    val cachedSelfPhotoUrl: StateFlow<String?> = preferences.cachedSelfPhotoUrlFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    val chatBackgroundPath: StateFlow<String?> = preferences.chatBackgroundPathFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    val chatBackgroundPreset: StateFlow<String> = preferences.chatBackgroundPresetFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), "default")
+
+    val chatBackgroundUpdatedAtMs: StateFlow<Long> = preferences.chatBackgroundUpdatedAtMsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 0L)
+
+    val chatBackgroundAuthorName: StateFlow<String?> = preferences.chatBackgroundAuthorNameFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     private val _localChatEdits = MutableStateFlow<Map<String, CoupleMemoryDoc>>(emptyMap())
@@ -782,9 +807,11 @@ class LoveViewModel(
                 val latest = newPartnerMsgs.lastOrNull() ?: return@collect
                 if (latest.senderUid == currentUserId) return@collect
 
-                val effect = when (latest.msgType) {
-                    "hug" -> GameSoundEffect.HEARTBEAT
-                    "voice" -> GameSoundEffect.WHISPER
+                val isIncomingLetter = latest.msgType == "letter" || latest.messageText.startsWith("[CARTA_ROMANTICA]:")
+                val effect = when {
+                    latest.msgType == "hug" -> GameSoundEffect.HEARTBEAT
+                    latest.msgType == "voice" -> GameSoundEffect.WHISPER
+                    isIncomingLetter -> GameSoundEffect.LETTER_RECEIVED
                     else -> GameSoundEffect.MSG_RECEIVED
                 }
                 emitSound(effect)
@@ -880,6 +907,65 @@ class LoveViewModel(
                     }
                 }
 
+                val latestBgMem = list
+                    .filter { it.category == "chat_bg_config" && it.memoryType == "tastes" }
+                    .maxByOrNull { mem ->
+                        runCatching {
+                            org.json.JSONObject(mem.body).optLong("updatedAtMs", mem.eventTimestamp ?: 0L)
+                        }.getOrDefault(mem.eventTimestamp ?: 0L)
+                    }
+                if (latestBgMem != null) {
+                    runCatching {
+                        val json = if (latestBgMem.body.trim().startsWith("{")) {
+                            org.json.JSONObject(latestBgMem.body)
+                        } else {
+                            org.json.JSONObject()
+                        }
+                        val remoteMs = json.optLong("updatedAtMs", latestBgMem.eventTimestamp ?: 0L)
+                        val localMs = chatBackgroundUpdatedAtMs.value
+                        if (remoteMs > localMs) {
+                            val rawPreset = json.optString("preset", latestBgMem.title).trim().lowercase()
+                            val cleanPreset = when (rawPreset) {
+                                "night", "sunset", "mesh", "custom" -> rawPreset
+                                else -> "default"
+                            }
+                            val authorName = json.optString("authorName", "").takeIf { it.isNotBlank() }
+                            if (cleanPreset == "custom" && !latestBgMem.imageBase64.isNullOrBlank()) {
+                                val savedPath = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val bytes = android.util.Base64.decode(
+                                            latestBgMem.imageBase64.replace(Regex("\\s+"), ""),
+                                            android.util.Base64.DEFAULT
+                                        )
+                                        val decoded = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                            ?: return@runCatching null
+                                        decoded.recycle()
+                                        val dest = File(appContext.filesDir, "chat_bg.jpg")
+                                        val tmp = File(appContext.filesDir, "chat_bg.tmp")
+                                        tmp.writeBytes(bytes)
+                                        if (!tmp.renameTo(dest)) {
+                                            tmp.copyTo(dest, overwrite = true)
+                                            tmp.delete()
+                                        }
+                                        dest.absolutePath
+                                    }.getOrNull()
+                                }
+                                if (!savedPath.isNullOrBlank()) {
+                                    preferences.setChatBackgroundConfig("custom", remoteMs, authorName, savedPath)
+                                } else {
+                                    preferences.setChatBackgroundConfig("default", remoteMs, authorName, null)
+                                }
+                            } else {
+                                withContext(Dispatchers.IO) {
+                                    runCatching { File(appContext.filesDir, "chat_bg.jpg").delete() }
+                                }
+                                val fallbackPreset = if (cleanPreset == "custom") "default" else cleanPreset
+                                preferences.setChatBackgroundConfig(fallbackPreset, remoteMs, authorName, null)
+                            }
+                        }
+                    }
+                }
+
                 val ids = list.mapNotNull { it.id.takeIf { id -> id.isNotBlank() } }.toSet()
                 if (seededMemoriesCoupleId != activeCoupleId) {
                     seededMemoriesCoupleId = activeCoupleId
@@ -893,7 +979,8 @@ class LoveViewModel(
                         it.coupleId == activeCoupleId &&
                         !ChristmasLogic.isTreeConfigMemory(it) &&
                         it.category != "user_theme_config" &&
-                        it.category != "chat_edit"
+                        it.category != "chat_edit" &&
+                        it.category != "chat_bg_config"
                 }
                 knownMemoryIds = knownMemoryIds + ids
                 val newest = newItems.firstOrNull() ?: return@collect
@@ -985,6 +1072,12 @@ class LoveViewModel(
             coupleMembers.collect { members ->
                 val activeCoupleId = userProfile.value?.coupleId.orEmpty()
                 if (activeCoupleId.isBlank()) return@collect
+                val selfMember = members.firstOrNull {
+                    it.userId.isNotBlank() && it.userId == currentUserId
+                }
+                if (selfMember != null && (!selfMember.avatarBase64.isNullOrBlank() || !selfMember.photoUrl.isNullOrBlank())) {
+                    runCatching { preferences.cacheSelfAvatar(selfMember.avatarBase64, selfMember.photoUrl) }
+                }
                 val partner = members.firstOrNull {
                     it.userId.isNotBlank() && it.userId != currentUserId
                 } ?: return@collect
@@ -1257,9 +1350,20 @@ class LoveViewModel(
             return
         }
         val ctx = localizedCtx()
-        val friendly = formatFirestoreErrorForUser(root, ctx.getString(R.string.vm_err_retry_suffix_fmt, prefix), sourceLabel, ctx)
+        val isLinkedPair = (coupleRoom.value?.memberUids?.size ?: 0) >= 2
+        val friendly = formatFirestoreErrorForUser(
+            exception = root,
+            defaultMessage = ctx.getString(R.string.vm_err_retry_suffix_fmt, prefix),
+            sourceLabel = sourceLabel,
+            context = ctx,
+            isLinkedPair = isLinkedPair
+        )
         _roomErrorMessage.value = friendly
         _statusBanner.value = friendly
+    }
+
+    fun clearRoomError() {
+        _roomErrorMessage.value = null
     }
 
     fun clearStatusBanner() {
@@ -1290,7 +1394,14 @@ class LoveViewModel(
         sourceLabel: String? = null
     ): String {
         val ctx = localizedCtx()
-        return formatFirestoreErrorForUser(error, ctx.getString(fallbackRes), sourceLabel, ctx)
+        val isLinkedPair = (coupleRoom.value?.memberUids?.size ?: 0) >= 2
+        return formatFirestoreErrorForUser(
+            exception = error,
+            defaultMessage = ctx.getString(fallbackRes),
+            sourceLabel = sourceLabel,
+            context = ctx,
+            isLinkedPair = isLinkedPair
+        )
     }
 
     fun triggerHearts() {
@@ -1459,6 +1570,21 @@ class LoveViewModel(
 
     fun setSoundMuted(muted: Boolean) {
         setSoundEnabled(!muted)
+    }
+
+    fun setSoundVolume(volume: Float) {
+        viewModelScope.launch {
+            preferences.setSoundVolume(volume.coerceIn(0f, 1f))
+        }
+    }
+
+    fun setChristmasMusicEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setChristmasMusicEnabled(enabled)
+            if (enabled) {
+                _soundEvents.tryEmit(AppSoundEffect.SWITCH_TOGGLE)
+            }
+        }
     }
 
     fun updateNotificationSettings(enabled: Boolean, hour: Int, minute: Int) {
@@ -2479,10 +2605,12 @@ class LoveViewModel(
             )
             if (result.isSuccess) {
                 recordGentleConnectionDay()
+                val isLetterSent = msgType == "letter" || text.startsWith("[CARTA_ROMANTICA]:")
                 emitSound(
-                    when (msgType) {
-                        "hug" -> GameSoundEffect.HEARTBEAT
-                        "voice" -> GameSoundEffect.WHISPER
+                    when {
+                        msgType == "hug" -> GameSoundEffect.HEARTBEAT
+                        msgType == "voice" -> GameSoundEffect.WHISPER
+                        isLetterSent -> GameSoundEffect.LETTER_SENT
                         else -> GameSoundEffect.MSG_SENT
                     }
                 )
@@ -2521,7 +2649,11 @@ class LoveViewModel(
         viewModelScope.launch {
             val result = repository.reactToChatMessage(coupleId, msg.id, nextEmoji)
             if (result.isSuccess) {
-                emitSound(GameSoundEffect.CHIP_SELECT)
+                if (nextEmoji == "❤️" || nextEmoji == "🫂" || nextEmoji == "🥰") {
+                    emitSound(GameSoundEffect.HEARTBEAT)
+                } else {
+                    emitSound(GameSoundEffect.CHAT_REACTION)
+                }
             } else {
                 emitSound(GameSoundEffect.ERROR)
                 val err = result.exceptionOrNull()
@@ -2560,7 +2692,15 @@ class LoveViewModel(
         )
         _localChatEdits.value = _localChatEdits.value + (msg.id to optimistic)
         viewModelScope.launch {
-            val result = repository.editChatMessage(coupleId, members, msg.id, cleanText, editedAt)
+            val editKnownExists = memories.value.any { it.id == "cedit_${msg.id.take(110)}" }
+            val result = repository.editChatMessage(
+                coupleId = coupleId,
+                memberUids = members,
+                messageId = msg.id,
+                newText = cleanText,
+                editedAtMillis = editedAt,
+                knownExists = editKnownExists
+            )
             if (result.isSuccess) {
                 emitSound(GameSoundEffect.SUCCESS)
             } else {
@@ -2613,6 +2753,7 @@ class LoveViewModel(
         viewModelScope.launch {
             val result = repository.updateMyAvatar(coupleId, avatarBase64, resolvedPhotoUrl)
             if (result.isSuccess) {
+                runCatching { preferences.cacheSelfAvatar(avatarBase64, resolvedPhotoUrl) }
                 emitSound(GameSoundEffect.SUCCESS)
                 triggerHearts()
                 _statusBanner.value = if (avatarBase64 != null) {
@@ -2626,6 +2767,139 @@ class LoveViewModel(
                 _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_update_photo) else null
             }
         }
+    }
+
+    fun setChatBackgroundPreset(preset: String) {
+        val cleanPreset = when (preset.trim().lowercase()) {
+            "night", "sunset", "mesh" -> preset.trim().lowercase()
+            else -> "default"
+        }
+        val now = System.currentTimeMillis()
+        val selfName = coupleMembers.value.firstOrNull { it.userId == currentUserId }?.displayName
+            ?: userProfile.value?.boyfriendName?.takeIf { it.isNotBlank() }
+            ?: "Tú"
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { File(appContext.filesDir, "chat_bg.jpg").delete() }
+            }
+            preferences.setChatBackgroundConfig(cleanPreset, now, selfName, null)
+            val coupleId = userProfile.value?.coupleId.orEmpty()
+            if (coupleId.isNotBlank()) {
+                val safeUid = currentUserId.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(80).ifBlank { "user" }
+                val knownExists = memories.value.any { it.id == "chatbg_$safeUid" }
+                val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+                val res = repository.saveChatBgConfig(
+                    coupleId = coupleId,
+                    memberUids = members,
+                    preset = cleanPreset,
+                    imageBase64 = null,
+                    updatedAtMillis = now,
+                    authorName = selfName,
+                    knownExists = knownExists
+                )
+                if (res.isFailure) {
+                    emitSound(GameSoundEffect.ERROR)
+                    _statusBanner.value = "Guardado localmente; error al sincronizar fondo"
+                    return@launch
+                }
+            }
+            emitSound(if (cleanPreset == "default") GameSoundEffect.TAP else GameSoundEffect.SUCCESS)
+            _statusBanner.value = if (cleanPreset == "default") "Fondo del chat restaurado" else "Fondo del chat actualizado"
+        }
+    }
+
+    fun setChatBackgroundFromUri(uri: Uri) {
+        val now = System.currentTimeMillis()
+        val selfName = coupleMembers.value.firstOrNull { it.userId == currentUserId }?.displayName
+            ?: userProfile.value?.boyfriendName?.takeIf { it.isNotBlank() }
+            ?: "Tú"
+        viewModelScope.launch {
+            val savedResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    val rawBytes = appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: return@runCatching null
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+                    var sample = 1
+                    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+                    while (maxDim / sample > 960) sample *= 2
+                    val decoded = android.graphics.BitmapFactory.decodeByteArray(
+                        rawBytes,
+                        0,
+                        rawBytes.size,
+                        android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                    ) ?: return@runCatching null
+
+                    val attempts = listOf(720 to 74, 640 to 62, 540 to 54, 480 to 46)
+                    var bestBytes: ByteArray? = null
+                    var bestB64 = ""
+                    for ((maxSide, quality) in attempts) {
+                        val scale = minOf(1f, maxSide.toFloat() / maxOf(decoded.width, decoded.height).coerceAtLeast(1))
+                        val w = (decoded.width * scale).toInt().coerceAtLeast(1)
+                        val h = (decoded.height * scale).toInt().coerceAtLeast(1)
+                        val scaled = if (w == decoded.width && h == decoded.height) decoded else android.graphics.Bitmap.createScaledBitmap(decoded, w, h, true)
+                        val baos = java.io.ByteArrayOutputStream()
+                        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, baos)
+                        if (scaled !== decoded) scaled.recycle()
+                        val bytes = baos.toByteArray()
+                        val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                        if (b64.length <= 220_000) {
+                            bestBytes = bytes
+                            bestB64 = b64
+                            break
+                        }
+                        if (bestBytes == null || b64.length < bestB64.length) {
+                            bestBytes = bytes
+                            bestB64 = b64
+                        }
+                    }
+                    decoded.recycle()
+                    val finalBytes = bestBytes ?: return@runCatching null
+                    val dest = File(appContext.filesDir, "chat_bg.jpg")
+                    val tmp = File(appContext.filesDir, "chat_bg.tmp")
+                    tmp.writeBytes(finalBytes)
+                    if (!tmp.renameTo(dest)) {
+                        tmp.copyTo(dest, overwrite = true)
+                        tmp.delete()
+                    }
+                    dest.absolutePath to bestB64.takeIf { it.length <= 240_000 }
+                }.getOrNull()
+            }
+            if (savedResult != null) {
+                val (savedPath, b64) = savedResult
+                preferences.setChatBackgroundConfig("custom", now, selfName, savedPath)
+                val coupleId = userProfile.value?.coupleId.orEmpty()
+                if (coupleId.isNotBlank() && !b64.isNullOrBlank()) {
+                    val safeUid = currentUserId.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(80).ifBlank { "user" }
+                    val knownExists = memories.value.any { it.id == "chatbg_$safeUid" }
+                    val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+                    val res = repository.saveChatBgConfig(
+                        coupleId = coupleId,
+                        memberUids = members,
+                        preset = "custom",
+                        imageBase64 = b64,
+                        updatedAtMillis = now,
+                        authorName = selfName,
+                        knownExists = knownExists
+                    )
+                    if (res.isFailure) {
+                        emitSound(GameSoundEffect.ERROR)
+                        _statusBanner.value = "Foto guardada localmente; error al sincronizar"
+                        return@launch
+                    }
+                }
+                emitSound(GameSoundEffect.SUCCESS)
+                _statusBanner.value = "Fondo del chat actualizado y sincronizado"
+            } else {
+                emitSound(GameSoundEffect.ERROR)
+                _statusBanner.value = "No se pudo guardar el fondo del chat"
+            }
+        }
+    }
+
+    fun clearChatBackground() {
+        setChatBackgroundPreset("default")
     }
 
     fun setBgAnimationsEnabled(enabled: Boolean) {
@@ -2734,15 +3008,18 @@ class LoveViewModel(
         val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
         val cleanMsg = message.trim().take(160)
         if (cleanMsg.isBlank()) return
+        val knownExists = memories.value.any { it.id == ThinkingStatusLogic.thinkingDocId(currentUserId) }
         viewModelScope.launch {
             val res = repository.publishThinkingStatus(
                 coupleId = coupleId,
                 memberUids = members,
                 emoji = emoji,
                 message = cleanMsg,
-                durationHours = durationHours
+                durationHours = durationHours,
+                knownExists = knownExists
             )
             if (res.isSuccess) {
+                _roomErrorMessage.value = null
                 recordGentleConnectionDay()
                 emitSound(GameSoundEffect.HEARTBEAT)
                 triggerHearts()
@@ -2750,7 +3027,7 @@ class LoveViewModel(
             } else {
                 emitSound(AppSoundEffect.ERROR)
                 val err = res.exceptionOrNull()
-                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_update_status) else null
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_update_status, "memories") else null
             }
         }
     }
@@ -2759,12 +3036,16 @@ class LoveViewModel(
         val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
             ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
             ?: return
+        val knownExists = memories.value.any { it.id == ThinkingStatusLogic.thinkingDocId(currentUserId) }
         viewModelScope.launch {
-            val res = repository.clearThinkingStatus(coupleId)
+            val res = repository.clearThinkingStatus(coupleId, knownExists = knownExists)
             if (res.isSuccess) {
+                _roomErrorMessage.value = null
                 emitSound(AppSoundEffect.TAP)
             } else {
                 emitSound(AppSoundEffect.ERROR)
+                val err = res.exceptionOrNull()
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_update_status, "memories") else null
             }
         }
     }
@@ -4093,6 +4374,27 @@ class LoveViewModel(
                     newTotalScore = nextMine
                 )
             }
+        }
+    }
+
+    fun saveTurnGameState(gameKey: String, title: String, jsonBody: String, emoji: String) {
+        if (auth.currentUser?.uid != currentUserId || _isSigningOut.value) return
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+        val docId = com.example.amordiario.data.TurnGameSync.docIdFor(gameKey)
+        val knownExists = memories.value.any { it.id == docId }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveTurnGameState(
+                coupleId = coupleId,
+                memberUids = members,
+                gameKey = gameKey,
+                title = title,
+                jsonBody = jsonBody,
+                emoji = emoji,
+                knownExists = knownExists
+            )
         }
     }
 

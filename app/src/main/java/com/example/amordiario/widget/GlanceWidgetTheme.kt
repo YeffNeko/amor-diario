@@ -67,20 +67,24 @@ object GlanceWidgetThemeHelper {
         val fallbackDays = prefs.getLong(AmorWidgetProvider.KEY_DAYS_EXACT_COUNT, 1L)
         val now = System.currentTimeMillis()
         val daysCount = if (anniversaryMillis > 0L) {
-            max(1L, TimeUnit.MILLISECONDS.toDays(now - anniversaryMillis))
+            com.example.amordiario.data.CalendarDateHelper.daysTogether(anniversaryMillis, now)
         } else {
             max(1L, fallbackDays)
         }
         val sinceText = if (anniversaryMillis > 0L) {
-            "Desde ${SimpleDateFormat("dd MMM yyyy", Locale("es", "ES")).format(Date(anniversaryMillis))}"
+            "Desde ${com.example.amordiario.data.CalendarDateHelper.formatStoredDate(anniversaryMillis, "dd MMM yyyy", Locale("es", "ES"))}"
         } else {
             "Nuestra historia"
         }
         val reunionBadge = if (reunionMillis > 0L) {
-            val left = max(0L, TimeUnit.MILLISECONDS.toDays(reunionMillis - now))
-            if (left == 0L) "💞 ¡Hoy se ven!" else "✈️ ${left}d"
+            val left = com.example.amordiario.data.CalendarDateHelper.signedDaysUntilReunion(reunionMillis, now) ?: 0L
+            when {
+                left < 0L -> "✈️ Pasada"
+                left == 0L -> "💞 ¡Hoy se ven!"
+                else -> "✈️ ${left}d"
+            }
         } else {
-            prefs.getString(AmorWidgetProvider.KEY_REUNION_BADGE, "✈️ 14d") ?: "✈️ 14d"
+            prefs.getString(AmorWidgetProvider.KEY_REUNION_BADGE, "✈️ —") ?: "✈️ —"
         }
         val distanceRaw = prefs.getString(AmorWidgetProvider.KEY_DISTANCE_KM, "-1.0")?.toDoubleOrNull() ?: -1.0
 

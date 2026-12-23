@@ -43,8 +43,8 @@
   --surface-variant: #F4EFF2;
   --border: rgba(218, 208, 213, 0.45);
   --border-strong: rgba(225, 29, 72, 0.45);
-  --bnav-bg: rgba(248, 235, 240, 0.93);
-  --bnav-border: rgba(220, 152, 174, 0.36);
+  --bnav-bg: linear-gradient(to top, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.22) 62%, transparent 100%);
+  --bnav-border: transparent;
   --bnav-active-bg: #FBCDD8;
   --bnav-active-fg: #E11D48;
   --bnav-active-border: rgba(225, 29, 72, 0.28);
@@ -135,7 +135,7 @@ button, input, textarea, select {
   font-family: var(--font-label) !important;
 }
 
-/* Cards & surfaces */
+/* Cards & surfaces — stepped editorial silhouette */
 .card,
 .chat-card,
 .card-hero,
@@ -149,11 +149,15 @@ button, input, textarea, select {
 .tree-stage,
 .tree-plaque,
 .pairing-box {
-  background: var(--surface) !important;
+  background-color: var(--surface) !important;
+  background-image: linear-gradient(90deg, var(--primary) 0%, var(--tertiary, var(--primary)) 52%, transparent 100%) !important;
+  background-size: 100% 2.5px !important;
+  background-repeat: no-repeat !important;
+  background-position: 0 0 !important;
   border: 1.5px solid var(--border) !important;
-  border-radius: var(--radius-lg) !important;
+  border-radius: 20px 6px 20px 6px !important;
   color: var(--text-main) !important;
-  box-shadow: var(--shadow-card) !important;
+  box-shadow: var(--shadow-card), inset 0 1px 0 color-mix(in srgb, var(--primary) 16%, transparent) !important;
 }
 
 html[data-theme-glass="true"] .card,
@@ -171,7 +175,6 @@ html[data-theme-glass="true"] .tree-plaque,
 html[data-theme-glass="true"] .pairing-box,
 html[data-theme-glass="true"] .sidebar,
 html[data-theme-glass="true"] .topbar,
-html[data-theme-glass="true"] .bottom-nav,
 html[data-theme-glass="true"] .chat-header,
 html[data-theme-glass="true"] .chat-composer,
 html[data-theme-glass="true"] .chat-quick-bar {
@@ -184,7 +187,8 @@ html[data-theme-glass="true"] .chat-quick-bar {
 .diag-banner,
 .gift-card,
 .pairing-box {
-  border-radius: var(--radius-md) !important;
+  border-radius: 16px 5px 16px 5px !important;
+  background-size: 100% 2px !important;
 }
 
 .card-subtitle,
@@ -207,9 +211,10 @@ html[data-theme-glass="true"] .chat-quick-bar {
 }
 
 .nav-btn, .bnav-btn {
-  color: var(--bnav-inactive-fg, var(--text-muted)) !important;
+  color: var(--bnav-inactive-fg, var(--text-main)) !important;
   border-radius: var(--radius-md) !important;
   border: 1px solid transparent !important;
+  background: transparent !important;
 }
 
 .nav-btn.active,
@@ -227,28 +232,31 @@ html[data-theme-glass="true"] .chat-quick-bar {
 }
 
 .bottom-nav {
-  background: var(--bnav-bg, var(--surface-variant)) !important;
-  border: 1px solid var(--bnav-border, var(--border)) !important;
-  border-radius: calc(var(--radius-lg) + 10px) !important;
-  margin: 0 10px 8px;
-  backdrop-filter: blur(18px) saturate(135%) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(135%) !important;
-  box-shadow: var(--shadow-card) !important;
+  background: var(--bnav-bg, transparent) !important;
+  border: none !important;
+  border-radius: 0 !important;
+  margin: 0 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
 }
 
-/* Chat bubbles */
+/* Chat bubbles — directional stepped corners */
 .chat-bubble {
   background: var(--chat-bubble-bg) !important;
   border-color: var(--chat-bubble-border) !important;
   color: var(--chat-bubble-fg) !important;
-  border-radius: var(--radius-md) !important;
+  border-radius: 6px 18px 18px 4px !important;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14) !important;
 }
 
+.chat-row.mine .chat-bubble,
 .chat-bubble.me,
 .chat-bubble.is-me {
   background: var(--primary) !important;
   border-color: var(--primary) !important;
   color: var(--on-primary) !important;
+  border-radius: 18px 6px 4px 18px !important;
 }
 
 /* Inputs & Textareas */
@@ -263,10 +271,12 @@ html[data-theme-glass="true"] .chat-quick-bar {
   color: var(--text-dim) !important;
 }
 
-/* Buttons & Chips */
+/* Buttons & Chips — stepped geometry + 48px touch target */
 .btn {
-  border-radius: var(--radius-md) !important;
-  transition: transform 0.12s ease, opacity 0.12s ease;
+  min-height: 48px !important;
+  border-radius: 14px 4px 14px 4px !important;
+  font-weight: 800 !important;
+  transition: transform 0.12s ease, opacity 0.12s ease, box-shadow 0.16s ease;
 }
 
 .btn-primary,
@@ -289,10 +299,16 @@ html[data-theme-glass="true"] .chat-quick-bar {
 .mood-btn,
 .pill,
 .chat-sticker-btn {
-  background: var(--surface) !important;
+  background: var(--surface-variant, var(--surface)) !important;
   border: 1.5px solid var(--border) !important;
   color: var(--text-main) !important;
-  border-radius: var(--radius-sm) !important;
+  border-radius: 14px 4px 14px 4px !important;
+}
+
+.chip,
+.mood-btn,
+.chat-sticker-btn {
+  min-height: 48px !important;
 }
 
 .chip.active,
@@ -367,6 +383,7 @@ html[data-theme="fallout_vault3"] .chip,
 html[data-theme="fallout_vault3"] .input,
 html[data-theme="fallout_vault3"] #dock-items button {
   border-color: var(--primary) !important;
+  border-radius: 4px !important;
   box-shadow: 0 0 12px rgba(57, 255, 20, 0.16) !important;
 }
 html[data-theme="fallout_vault3"] body {
@@ -381,8 +398,7 @@ html[data-theme="fallout_vault3"] body {
 
 /* Pokédex Visor HUD special border */
 html[data-theme="pokedex_trainer"] .card,
-html[data-theme="pokedex_trainer"] .modal-panel,
-html[data-theme="pokedex_trainer"] .bottom-nav {
+html[data-theme="pokedex_trainer"] .modal-panel {
   border-color: var(--outline) !important;
   box-shadow: 0 0 0 1px rgba(0, 194, 255, 0.25), 0 12px 26px rgba(0, 0, 0, 0.45) !important;
 }
@@ -1232,6 +1248,8 @@ html[data-animations="off"] #snow-canvas.active {
 }
 
 .chat-messages-wrap .chat-messages {
+  position: relative;
+  z-index: 2;
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -1239,6 +1257,171 @@ html[data-animations="off"] #snow-canvas.active {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  background: transparent;
+}
+
+.chat-bg-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.chat-bg-layer.preset-night {
+  background:
+    radial-gradient(circle at 20% 18%, rgba(255, 255, 255, 0.12) 0 1.5px, transparent 2px),
+    radial-gradient(circle at 76% 24%, rgba(255, 255, 255, 0.14) 0 1.5px, transparent 2px),
+    radial-gradient(circle at 62% 72%, rgba(255, 255, 255, 0.1) 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 30% 64%, rgba(255, 255, 255, 0.08) 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 80% 12%, color-mix(in srgb, var(--primary) 26%, transparent), transparent 55%),
+    linear-gradient(160deg, #13182B 0%, #1F1B3A 52%, #111526 100%);
+}
+
+.chat-bg-layer.preset-sunset {
+  background:
+    radial-gradient(circle at 84% 16%, color-mix(in srgb, var(--tertiary, #F59E0B) 44%, transparent), transparent 52%),
+    radial-gradient(circle at 12% 82%, color-mix(in srgb, var(--primary) 34%, transparent), transparent 58%),
+    linear-gradient(145deg, color-mix(in srgb, var(--primary-container) 78%, #2E1A2C) 0%, color-mix(in srgb, var(--secondary-container) 72%, var(--surface)) 54%, color-mix(in srgb, var(--tertiary-container, var(--surface)) 82%, var(--surface)) 100%);
+}
+
+.chat-bg-layer.preset-mesh {
+  background-color: var(--surface);
+  background-image:
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--primary) 26%, transparent) 1.2px, transparent 0),
+    linear-gradient(to right, color-mix(in srgb, var(--outline, var(--border-strong)) 10%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--outline, var(--border-strong)) 10%, transparent) 1px, transparent 1px);
+  background-size: 22px 22px, 44px 44px, 44px 44px;
+}
+
+.chat-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.chat-bg-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--surface) 18%, transparent);
+}
+
+.chat-bg-scrim.is-photo {
+  background: rgba(255, 255, 255, 0.34);
+  backdrop-filter: blur(1px);
+  -webkit-backdrop-filter: blur(1px);
+}
+
+html[data-mode="dark"] .chat-bg-scrim.is-photo,
+html[data-theme="starry_night"] .chat-bg-scrim.is-photo,
+html[data-theme="fallout_vault3"] .chat-bg-scrim.is-photo {
+  background: rgba(8, 10, 18, 0.56);
+}
+
+.chat-messages-wrap.has-chat-bg .chat-bubble-v2 {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+.chat-bg-picker {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface-strong);
+  border-bottom: 1.5px solid var(--border);
+  position: relative;
+  z-index: 5;
+}
+
+.chat-bg-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chat-bg-picker-title {
+  font-family: var(--font-label);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--primary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.chat-bg-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chat-bg-chip,
+.chat-bg-upload-btn,
+.chat-bg-reset-btn {
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 16px 5px 16px 5px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-variant);
+  color: var(--text-main);
+  font-family: var(--font-label);
+  font-size: 0.8rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.chat-bg-chip.active,
+.chat-bg-upload-btn.active {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.chat-bg-upload-btn {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  border-color: color-mix(in srgb, var(--secondary) 48%, var(--border));
+}
+
+.chat-bg-reset-btn {
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.chat-bg-chip:disabled,
+.chat-bg-upload-btn:disabled,
+.chat-bg-reset-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+html[data-theme="fallout_vault3"] .chat-bg-chip,
+html[data-theme="fallout_vault3"] .chat-bg-upload-btn,
+html[data-theme="fallout_vault3"] .chat-bg-reset-btn,
+html[data-theme="fallout_vault3"] .chat-composer-v2,
+html[data-theme="fallout_vault3"] .chat-composer-v2 .input {
+  border-radius: 4px !important;
+}
+
+.chat-bg-error {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--secondary);
+}
+
+.chat-bg-meta {
+  font-size: 0.74rem;
+  color: var(--text-muted);
 }
 
 .chat-date-pill {
@@ -1338,11 +1521,16 @@ html[data-theme-glass="true"] .chat-reaction-picker {
 
 .chat-bubble-v2 {
   max-width: min(84%, 440px);
-  padding: 10px 12px 6px;
-  border-radius: 20px;
-  background: var(--surface-variant);
+  padding: 12px 13px 8px;
+  border-radius: 20px 6px 20px 6px;
+  background-color: var(--surface-variant);
+  background-image: linear-gradient(90deg, var(--primary) 0%, var(--secondary, var(--primary)) 55%, transparent 100%);
+  background-size: 100% 2.5px;
+  background-repeat: no-repeat;
+  background-position: 0 0;
   color: var(--text-main);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1351,31 +1539,47 @@ html[data-theme-glass="true"] .chat-reaction-picker {
 }
 
 .chat-msg-col.mine .chat-bubble-v2 {
-  background: var(--primary-container);
+  background-color: var(--primary-container);
+  background-image: linear-gradient(90deg, var(--primary) 0%, var(--tertiary, var(--secondary)) 58%, transparent 100%);
   color: var(--on-primary-container);
-  border-bottom-right-radius: 4px;
-  border-color: var(--chat-bubble-border);
+  border-radius: 20px 6px 20px 6px;
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
 }
 
 .chat-msg-col.partner .chat-bubble-v2 {
-  background: var(--surface-variant);
+  background-color: var(--surface-variant);
+  background-image: linear-gradient(90deg, var(--outline, var(--border-strong)) 0%, var(--primary) 42%, transparent 100%);
   color: var(--text-main);
-  border-bottom-left-radius: 4px;
+  border-radius: 6px 20px 6px 20px;
 }
 
 .chat-bubble-v2.is-hug {
-  background: var(--secondary-container) !important;
+  background-color: var(--secondary-container) !important;
+  background-image: linear-gradient(90deg, var(--secondary) 0%, var(--primary) 62%, transparent 100%) !important;
+  background-size: 100% 3px !important;
+  background-repeat: no-repeat !important;
+  background-position: 0 0 !important;
+  border-color: color-mix(in srgb, var(--secondary) 52%, transparent) !important;
+  border-radius: 20px 6px 20px 6px !important;
   color: var(--on-secondary-container) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2) !important;
 }
 
 .chat-bubble-v2.is-special {
-  background: var(--tertiary-container) !important;
+  background-color: var(--tertiary-container) !important;
+  background-image: linear-gradient(90deg, var(--tertiary, var(--gold)) 0%, var(--primary) 62%, transparent 100%) !important;
+  background-size: 100% 3px !important;
+  background-repeat: no-repeat !important;
+  background-position: 0 0 !important;
+  border-color: color-mix(in srgb, var(--tertiary, var(--gold)) 56%, transparent) !important;
+  border-radius: 20px 6px 20px 6px !important;
   color: var(--on-tertiary-container) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2) !important;
 }
 
 html[data-theme="fallout_vault3"] .chat-bubble-v2 {
-  border-radius: 6px;
-  border-color: var(--primary);
+  border-radius: 4px !important;
+  border-color: var(--primary) !important;
 }
 
 html[data-theme-glass="true"] .chat-msg-col.mine .chat-bubble-v2 {
@@ -1687,16 +1891,21 @@ html[data-theme-glass="true"] .chat-msg-col.partner .chat-bubble-v2 {
 .chat-composer-v2 {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 10px;
-  background: var(--surface-strong) !important;
-  border-top: 1px solid var(--border);
+  gap: 8px;
+  padding: 11px 10px 9px;
+  background-color: var(--surface-strong) !important;
+  background-image: linear-gradient(90deg, var(--primary) 0%, var(--secondary, var(--primary)) 56%, transparent 100%) !important;
+  background-size: 100% 2.5px !important;
+  background-repeat: no-repeat !important;
+  background-position: 0 0 !important;
+  border-top: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border)) !important;
+  border-radius: 20px 6px 0 0 !important;
 }
 
 .chat-composer-v2 .input {
   flex: 1;
   min-height: 48px;
-  border-radius: 24px !important;
+  border-radius: 20px 6px 20px 6px !important;
   padding: 10px 14px;
 }
 
@@ -1705,8 +1914,8 @@ html[data-theme-glass="true"] .chat-msg-col.partner .chat-bubble-v2 {
   min-height: 48px;
   width: 48px;
   height: 48px;
-  border-radius: 999px;
-  border: none;
+  border-radius: 16px 5px 16px 5px;
+  border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent);
   background: var(--secondary-container);
   color: var(--on-secondary-container);
   font-size: 1.2rem;
@@ -1854,9 +2063,9 @@ html[data-theme-glass="true"] .chat-msg-col.partner .chat-bubble-v2 {
 }
 
 .games-seg-btn {
-  min-height: 46px;
+  min-height: 48px;
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: 12px 4px 12px 4px;
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-label);
@@ -1890,7 +2099,7 @@ html[data-theme-glass="true"] .chat-msg-col.partner .chat-bubble-v2 {
 
 .games-mini-chip {
   flex: 0 0 auto;
-  min-height: 44px;
+  min-height: 48px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -2243,28 +2452,309 @@ html[data-animations="off"] .games-wheel-disc {
   min-height: 28px;
 }
 
-/* Tic Tac Toe */
-.ttt-grid {
+/* Editorial Eyebrow & Turn-Based Games */
+.eyebrow-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-label);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+
+.eyebrow-label::before {
+  content: "";
+  display: inline-block;
+  width: 20px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+
+.turn-header {
+  width: 100%;
+}
+
+.turn-mode-chip {
+  min-height: 48px !important;
+  padding: 6px 14px !important;
+  font-size: 0.8rem !important;
+}
+
+.turn-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 14px 4px 14px 4px;
+  border: 1.5px solid var(--border);
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
+.turn-status-bar.is-mine {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border-color: var(--primary);
+}
+
+.turn-status-bar.is-wait {
+  background: var(--surface-variant);
+  color: var(--text-muted);
+  border-color: var(--border);
+}
+
+.turn-status-bar.is-over {
+  background: var(--tertiary-container, var(--secondary-container));
+  color: var(--on-tertiary-container, var(--on-secondary-container));
+  border-color: var(--tertiary, var(--primary));
+}
+
+.turn-score-strip {
   display: grid;
-  grid-template-columns: repeat(3, 76px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
+.turn-score-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 6px;
+  border-radius: 12px 4px 12px 4px;
+  background: var(--surface-variant);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.turn-score-cell span {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.turn-score-cell strong {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  color: var(--text-main);
+}
+
+.turn-score-cell.is-draw {
+  opacity: 0.86;
+}
+
+.turn-blocked-banner {
+  padding: 9px 12px;
+  border-radius: 12px 4px 12px 4px;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  border: 1px solid var(--secondary);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+/* Tic Tac Toe */
+.ttt-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(76px, 88px));
+  gap: 9px;
+}
+
 .ttt-cell {
-  width: 76px;
-  height: 76px;
-  border-radius: var(--radius-md);
+  aspect-ratio: 1;
+  min-height: 76px;
+  border-radius: 16px 5px 16px 5px;
   border: 1.5px solid var(--border-strong);
   background: var(--surface-variant);
-  font-size: 2rem;
+  font-size: 2.05rem;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: transform 0.12s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+.ttt-cell:active {
+  transform: scale(0.95);
 }
 
 .ttt-cell.is-filled {
   background: var(--primary-container);
+}
+
+.ttt-cell.is-win {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: var(--primary);
+  box-shadow: var(--shadow-glow);
+}
+
+/* Connect 4 */
+.c4-drop-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+  max-width: 390px;
+}
+
+.c4-drop-btn {
+  min-height: 48px;
+  border-radius: 12px 4px 12px 4px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  font-size: 1.05rem;
+  font-weight: 900;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.1s ease, opacity 0.15s ease;
+}
+
+.c4-drop-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.c4-drop-btn:not(:disabled):active {
+  transform: translateY(2px);
+}
+
+.c4-board {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+  max-width: 390px;
+  padding: 8px;
+  border-radius: 18px 6px 18px 6px;
+  background: var(--surface-variant);
+  border: 1.5px solid var(--border-strong);
+}
+
+.c4-cell {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  background: var(--surface-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  transition: transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+.c4-cell.is-p1 {
+  background: color-mix(in srgb, var(--primary) 26%, var(--surface-strong));
+  border-color: var(--primary);
+}
+
+.c4-cell.is-p2 {
+  background: color-mix(in srgb, var(--tertiary, #f59e0b) 28%, var(--surface-strong));
+  border-color: var(--tertiary, #f59e0b);
+}
+
+.c4-cell.is-last {
+  outline: 2.5px solid var(--text-main);
+  outline-offset: -2px;
+}
+
+.c4-cell.is-win {
+  box-shadow: 0 0 0 2.5px var(--primary), var(--shadow-glow);
+  transform: scale(1.06);
+}
+
+/* Rock Paper Scissors */
+.rps-slots-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.rps-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 10px;
+  border-radius: 18px 6px 18px 6px;
+  background: var(--surface-variant);
+  border: 1.5px solid var(--border);
+}
+
+.rps-slot.is-win {
+  background: var(--primary-container);
+  border-color: var(--primary);
+  box-shadow: var(--shadow-glow);
+}
+
+.rps-name {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.rps-emoji {
+  font-size: 2.3rem;
+  line-height: 1.15;
+}
+
+.rps-sub {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.rps-picks-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.rps-pick-btn {
+  min-height: 76px;
+  border-radius: 16px 5px 16px 5px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface-variant);
+  color: var(--text-main);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-weight: 800;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.rps-pick-btn:not(.is-locked):active {
+  transform: scale(0.95);
+  background: var(--primary-container);
+  border-color: var(--primary);
+}
+
+.rps-pick-btn.is-locked {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.rps-pick-em {
+  font-size: 1.65rem;
+  line-height: 1;
 }
 
 /* Kiss Battle */
@@ -2791,12 +3281,12 @@ html[data-animations="off"] .games-wheel-disc {
   gap: 6px;
 }
 
-/* Shared Chip Buttons inside Pareja */
+/* Shared Chip Buttons inside Pareja — stepped editorial 48px targets */
 .couple-shell .chip-btn {
-  min-height: 40px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
+  min-height: 48px;
+  padding: 8px 14px;
+  border-radius: 14px 4px 14px 4px;
+  border: 1.5px solid var(--border);
   background: var(--surface-variant);
   color: var(--text-main);
   font-family: var(--font-label);

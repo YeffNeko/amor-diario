@@ -631,20 +631,55 @@ function fmtDuration(mins) {
   return `${h}h ${m}m`;
 }
 
+function extractCalendarYmd(ms) {
+  const num = Number(ms);
+  const d = new Date(num);
+  if (num % 86400000 === 0) {
+    return { y: d.getUTCFullYear(), m: d.getUTCMonth(), d: d.getUTCDate() };
+  }
+  return { y: d.getFullYear(), m: d.getMonth(), d: d.getDate() };
+}
+
+function daysBetweenLocalMidnights(fromMs, toMs) {
+  const a = extractCalendarYmd(fromMs);
+  const b = extractCalendarYmd(toMs);
+  const fromUtcNoon = Date.UTC(a.y, a.m, a.d, 12, 0, 0, 0);
+  const toUtcNoon = Date.UTC(b.y, b.m, b.d, 12, 0, 0, 0);
+  return Math.round((toUtcNoon - fromUtcNoon) / 86400000);
+}
+
 function formatDateInput(ms) {
   if (!ms || !Number.isFinite(Number(ms))) return "";
-  const d = new Date(Number(ms));
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  const { y, m, d } = extractCalendarYmd(ms);
+  return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
 function parseDateInputToMillis(str) {
   const s = String(str || "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
-  const [y, m, d] = s.split("-").map(Number);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!match) return null;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
   return new Date(y, m - 1, d, 12, 0, 0, 0).getTime();
+}
+
+function parseLocalDateTimeInput(str) {
+  const s = String(str || "").trim();
+  const dtMatch = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(s);
+  if (dtMatch) {
+    return new Date(
+      Number(dtMatch[1]),
+      Number(dtMatch[2]) - 1,
+      Number(dtMatch[3]),
+      Number(dtMatch[4]),
+      Number(dtMatch[5]),
+      0,
+      0
+    ).getTime();
+  }
+  return parseDateInputToMillis(s);
 }
 
 function formatCountdownMs(ms) {
@@ -669,7 +704,7 @@ function capsuleUnlockMs(preset, customDateStr, nowMs) {
   if (preset === "1w") return nowMs + 7 * 86400000;
   if (preset === "1m") return nowMs + 30 * 86400000;
   if (preset === "custom" && customDateStr) {
-    const parsed = Date.parse(customDateStr);
+    const parsed = parseLocalDateTimeInput(customDateStr);
     if (Number.isFinite(parsed) && parsed > nowMs) return parsed;
   }
   return nowMs + 3600 * 1000;
@@ -780,15 +815,26 @@ export function renderCoupleView(ctx) {
 
   const root = el("section", { class: "couple-shell", "aria-label": ct(lang, "title") });
 
-  // 1. Relationship / Pairing Summary Header
-  const reunionDays = reunionMillis && reunionMillis > nowMs
-    ? Math.ceil((reunionMillis - nowMs) / 86400000)
-    : reunionMillis && reunionMillis <= nowMs ? 0 : null;
+  // 1. Relationship / Pairing Summary Header — exact local calendar day diff
+  const reunionDays = reunionMillis && Number(reunionMillis) > 0
+    ? daysBetweenLocalMidnights(nowMs, Number(reunionMillis))
+    : null;
+  const reunionPastLabel = lang === "en"
+    ? "Date passed ({d}d ago)"
+    : lang === "ja"
+      ? "経過（{d}日前）"
+      : lang === "ko"
+        ? "지난 날짜 ({d}일 전)"
+        : lang === "hi"
+          ? "तिथि बीत गई ({d} दिन पहले)"
+          : "Fecha pasada (hace {d} días)";
   const reunionText = reunionDays === null
     ? ct(lang, "reunionUnset")
-    : reunionDays === 0
-      ? ct(lang, "reunionToday")
-      : ct(lang, "reunionIn").replace("{d}", String(reunionDays));
+    : reunionDays < 0
+      ? reunionPastLabel.replace("{d}", String(Math.abs(reunionDays)))
+      : reunionDays === 0
+        ? ct(lang, "reunionToday")
+        : ct(lang, "reunionIn").replace("{d}", String(reunionDays));
 
   const headerCard = el("div", { class: "card couple-hero" }, [
     el("div", { class: "couple-hero-top" }, [

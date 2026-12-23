@@ -658,8 +658,13 @@ export function loadThemePrefs() {
     const accentKey = localStorage.getItem(THEME_PREF_KEYS.colorAccentPreset) || "theme_default";
     const fontKey = localStorage.getItem(THEME_PREF_KEYS.fontPreset) || "theme_default";
     const quietRaw = localStorage.getItem(THEME_PREF_KEYS.quietModeEnabled);
+    const isDarkRaw = localStorage.getItem(THEME_PREF_KEYS.isDarkMode);
+    const resolvedPreset = getThemePreset(presetKey).key;
+    const finalPreset = (resolvedPreset === "rose_classic" && isDarkRaw === "true" && accentKey !== "night_tranquil")
+      ? "starry_night"
+      : resolvedPreset;
     return {
-      themePreset: getThemePreset(presetKey).key,
+      themePreset: finalPreset,
       colorAccentPreset: getColorAccent(accentKey).key,
       quietModeEnabled: quietRaw === "true",
       fontPreset: getFontPreset(fontKey).key
@@ -817,28 +822,18 @@ export function applyThemeToDocument(prefs) {
       ? "0 8px 24px rgba(0, 0, 0, 0.55)"
       : `0 8px 22px ${hexToRgba(palette.primary, 0.24)}`,
 
-    // Bottom navigation dock tokens (tinted with active preset — never stark white)
-    "--bnav-bg": preset.key === "fallout_vault3"
-      ? hexToRgba(palette.surface, 0.96)
-      : preset.key === "pokedex_trainer"
-        ? hexToRgba(palette.surface, 0.95)
-        : isGlass
-          ? hexToRgba(palette.primaryContainer, 0.48)
-          : isDark
-            ? hexToRgba(mixHex(palette.surface, palette.surfaceVariant, 0.72), 0.94)
-            : hexToRgba(mixHex(palette.surfaceVariant, palette.primaryContainer, 0.34), 0.93),
-    "--bnav-border": isGlass
-      ? "rgba(255, 255, 255, 0.58)"
-      : preset.key === "fallout_vault3" || preset.key === "pokedex_trainer"
-        ? palette.outline
-        : hexToRgba(mixHex(palette.outline, palette.primary, 0.32), isDark ? 0.48 : 0.36),
+    // Bottom navigation dock tokens (transparent edge-to-edge scrim + high-contrast active pill)
+    "--bnav-bg": isDark
+      ? `linear-gradient(to top, ${hexToRgba(palette.background, 0.68)}, transparent)`
+      : `linear-gradient(to top, ${hexToRgba(palette.background, 0.56)}, transparent)`,
+    "--bnav-border": "transparent",
     "--bnav-active-bg": preset.key === "fallout_vault3"
       ? palette.primary
       : preset.key === "pokedex_trainer"
-        ? hexToRgba(palette.primary, 0.24)
+        ? hexToRgba(palette.primary, 0.28)
         : isGlass
-          ? hexToRgba(palette.primaryContainer, 0.88)
-          : mixHex(palette.primaryContainer, palette.primary, isDark ? 0.16 : 0.12),
+          ? hexToRgba(palette.primaryContainer, 0.86)
+          : hexToRgba(palette.primaryContainer, isDark ? 0.88 : 0.90),
     "--bnav-active-fg": preset.key === "fallout_vault3"
       ? palette.onPrimary
       : preset.key === "pokedex_trainer"
@@ -849,17 +844,13 @@ export function applyThemeToDocument(prefs) {
     "--bnav-active-border": preset.key === "fallout_vault3"
       ? palette.primary
       : preset.key === "pokedex_trainer"
-        ? hexToRgba(palette.secondary, 0.85)
-        : isGlass
-          ? "rgba(255, 255, 255, 0.82)"
-          : hexToRgba(palette.primary, isDark ? 0.40 : 0.28),
+        ? hexToRgba(palette.secondary, 0.90)
+        : hexToRgba(palette.primary, isDark ? 0.45 : 0.30),
     "--bnav-inactive-fg": preset.key === "fallout_vault3"
-      ? hexToRgba(palette.primary, 0.72)
+      ? hexToRgba(palette.primary, 0.88)
       : preset.key === "pokedex_trainer"
-        ? "#9DB5D1"
-        : isGlass
-          ? hexToRgba(palette.onPrimaryContainer, 0.82)
-          : hexToRgba(palette.onSurfaceVariant, isDark ? 0.86 : 0.80),
+        ? "#D0E0F5"
+        : hexToRgba(palette.onBackground, isDark ? 0.88 : 0.78),
 
     "--radius-sm": `${shapes.sm}px`,
     "--radius-md": `${shapes.md}px`,

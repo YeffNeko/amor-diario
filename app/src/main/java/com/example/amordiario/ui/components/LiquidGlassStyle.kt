@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.amordiario.data.AmorThemePreset
@@ -31,7 +32,11 @@ import com.example.amordiario.data.AmorThemePreset
 val LocalAmorThemePreset = compositionLocalOf { AmorThemePreset.ROSE_CLASSIC }
 
 @Composable
-fun isLiquidGlassTheme(): Boolean = LocalAmorThemePreset.current == AmorThemePreset.LIQUID_GLASS
+fun isDarkSurface(): Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+@Composable
+fun isLiquidGlassTheme(): Boolean =
+    LocalAmorThemePreset.current == AmorThemePreset.LIQUID_GLASS && !isDarkSurface()
 
 @Composable
 fun isPipBoyTerminalTheme(): Boolean = LocalAmorThemePreset.current == AmorThemePreset.FALLOUT_VAULT3
@@ -91,18 +96,35 @@ fun AmorGlassCard(
     val preset = LocalAmorThemePreset.current
     val resolvedShape = when (preset) {
         AmorThemePreset.FALLOUT_VAULT3 -> RoundedCornerShape(4.dp)
-        AmorThemePreset.POKEDEX_TRAINER -> RoundedCornerShape(16.dp)
-        AmorThemePreset.LIQUID_GLASS -> RoundedCornerShape(28.dp)
-        else -> shape
+        AmorThemePreset.POKEDEX_TRAINER -> RoundedCornerShape(topStart = 18.dp, topEnd = 4.dp, bottomEnd = 18.dp, bottomStart = 4.dp)
+        AmorThemePreset.LIQUID_GLASS -> RoundedCornerShape(topStart = 26.dp, topEnd = 10.dp, bottomEnd = 26.dp, bottomStart = 10.dp)
+        else -> RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp, bottomEnd = 20.dp, bottomStart = 6.dp)
     }
-    val isGlass = preset == AmorThemePreset.LIQUID_GLASS
+    val isGlass = isLiquidGlassTheme()
+    val isDark = isDarkSurface()
     if (!isGlass) {
         val border = amorCardBorder()
-        val resolvedContainer = when (preset) {
-            AmorThemePreset.FALLOUT_VAULT3 -> Color(0xFF061309).copy(alpha = 0.95f)
-            AmorThemePreset.POKEDEX_TRAINER -> Color(0xFF121926).copy(alpha = 0.96f)
-            AmorThemePreset.ROSE_CLASSIC -> Color.White
+        val resolvedContainer = when {
+            preset == AmorThemePreset.FALLOUT_VAULT3 -> Color(0xFF061309).copy(alpha = 0.95f)
+            preset == AmorThemePreset.POKEDEX_TRAINER -> Color(0xFF121926).copy(alpha = 0.96f)
+            preset == AmorThemePreset.ROSE_CLASSIC && !isDark -> MaterialTheme.colorScheme.surface
             else -> containerColor
+        }
+        val topAccentBrush = Brush.horizontalGradient(
+            colors = listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.72f else 0.55f),
+                MaterialTheme.colorScheme.secondary.copy(alpha = if (isDark) 0.35f else 0.25f),
+                Color.Transparent
+            )
+        )
+        val wrappedContent: @Composable ColumnScope.() -> Unit = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .background(topAccentBrush)
+            )
+            content()
         }
         if (onClick != null) {
             Card(
@@ -110,16 +132,18 @@ fun AmorGlassCard(
                 shape = resolvedShape,
                 colors = CardDefaults.cardColors(containerColor = resolvedContainer),
                 border = border,
+                elevation = CardDefaults.cardElevation(defaultElevation = if (isDark) 4.dp else 2.dp),
                 modifier = modifier,
-                content = content
+                content = wrappedContent
             )
         } else {
             Card(
                 shape = resolvedShape,
                 colors = CardDefaults.cardColors(containerColor = resolvedContainer),
                 border = border,
+                elevation = CardDefaults.cardElevation(defaultElevation = if (isDark) 4.dp else 2.dp),
                 modifier = modifier,
-                content = content
+                content = wrappedContent
             )
         }
         return
@@ -165,36 +189,42 @@ fun AmorGlassCard(
 
 @Composable
 fun amorCardColors(defaultContainer: Color): CardColors {
-    return when (LocalAmorThemePreset.current) {
-        AmorThemePreset.LIQUID_GLASS -> CardDefaults.cardColors(
-            containerColor = Color.White.copy(alpha = 0.64f),
+    val isDark = isDarkSurface()
+    return when {
+        LocalAmorThemePreset.current == AmorThemePreset.LIQUID_GLASS && !isDark -> CardDefaults.cardColors(
+            containerColor = Color.White.copy(alpha = 0.66f),
             contentColor = MaterialTheme.colorScheme.onSurface
         )
-        AmorThemePreset.FALLOUT_VAULT3 -> CardDefaults.cardColors(
+        LocalAmorThemePreset.current == AmorThemePreset.FALLOUT_VAULT3 -> CardDefaults.cardColors(
             containerColor = Color(0xFF061309).copy(alpha = 0.95f),
             contentColor = MaterialTheme.colorScheme.onSurface
         )
-        AmorThemePreset.POKEDEX_TRAINER -> CardDefaults.cardColors(
+        LocalAmorThemePreset.current == AmorThemePreset.POKEDEX_TRAINER -> CardDefaults.cardColors(
             containerColor = Color(0xFF121926).copy(alpha = 0.96f),
             contentColor = MaterialTheme.colorScheme.onSurface
         )
-        AmorThemePreset.ROSE_CLASSIC -> CardDefaults.cardColors(
-            containerColor = Color.White,
+        LocalAmorThemePreset.current == AmorThemePreset.ROSE_CLASSIC -> CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface
         )
-        else -> CardDefaults.cardColors(containerColor = defaultContainer)
+        else -> CardDefaults.cardColors(
+            containerColor = defaultContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 
 @Composable
 fun amorCardBorder(defaultBorder: BorderStroke? = null): BorderStroke? {
-    return when (LocalAmorThemePreset.current) {
-        AmorThemePreset.LIQUID_GLASS -> liquidGlassSpecularBorder()
-        AmorThemePreset.FALLOUT_VAULT3 -> BorderStroke(
+    val preset = LocalAmorThemePreset.current
+    val isDark = isDarkSurface()
+    return when {
+        preset == AmorThemePreset.LIQUID_GLASS && !isDark -> liquidGlassSpecularBorder()
+        preset == AmorThemePreset.FALLOUT_VAULT3 -> BorderStroke(
             width = 1.4.dp,
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
         )
-        AmorThemePreset.POKEDEX_TRAINER -> BorderStroke(
+        preset == AmorThemePreset.POKEDEX_TRAINER -> BorderStroke(
             width = 1.5.dp,
             brush = Brush.linearGradient(
                 colors = listOf(
@@ -203,25 +233,49 @@ fun amorCardBorder(defaultBorder: BorderStroke? = null): BorderStroke? {
                 )
             )
         )
-        AmorThemePreset.ROSE_CLASSIC -> defaultBorder ?: BorderStroke(
-            width = 0.85.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+        preset == AmorThemePreset.ROSE_CLASSIC -> defaultBorder ?: BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.34f)
         )
         else -> defaultBorder ?: BorderStroke(
-            width = 0.85.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+            width = 1.dp,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.34f else 0.24f),
+                    MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.18f else 0.14f)
+                )
+            )
         )
     }
 }
 
 @Composable
-fun amorCardShape(): Shape = MaterialTheme.shapes.large
+fun amorCardShape(): Shape {
+    return when (LocalAmorThemePreset.current) {
+        AmorThemePreset.FALLOUT_VAULT3 -> RoundedCornerShape(4.dp)
+        AmorThemePreset.MINECRAFT_CRAFT -> RoundedCornerShape(10.dp)
+        AmorThemePreset.POKEDEX_TRAINER -> RoundedCornerShape(topStart = 18.dp, topEnd = 4.dp, bottomEnd = 18.dp, bottomStart = 4.dp)
+        else -> RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp, bottomEnd = 20.dp, bottomStart = 6.dp)
+    }
+}
 
 @Composable
-fun amorSubcardShape(): Shape = MaterialTheme.shapes.medium
+fun amorSubcardShape(): Shape {
+    return when (LocalAmorThemePreset.current) {
+        AmorThemePreset.FALLOUT_VAULT3 -> RoundedCornerShape(3.dp)
+        AmorThemePreset.MINECRAFT_CRAFT -> RoundedCornerShape(8.dp)
+        else -> RoundedCornerShape(topStart = 16.dp, topEnd = 6.dp, bottomEnd = 16.dp, bottomStart = 6.dp)
+    }
+}
 
 @Composable
-fun amorControlShape(): Shape = MaterialTheme.shapes.small
+fun amorControlShape(): Shape {
+    return when (LocalAmorThemePreset.current) {
+        AmorThemePreset.FALLOUT_VAULT3 -> RoundedCornerShape(2.dp)
+        AmorThemePreset.MINECRAFT_CRAFT -> RoundedCornerShape(6.dp)
+        else -> RoundedCornerShape(topStart = 14.dp, topEnd = 4.dp, bottomEnd = 14.dp, bottomStart = 4.dp)
+    }
+}
 
 @Suppress("UNUSED_PARAMETER")
 @Composable

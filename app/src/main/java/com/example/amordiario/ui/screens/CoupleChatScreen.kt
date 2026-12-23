@@ -2,11 +2,15 @@ package com.example.amordiario.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,6 +18,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +56,7 @@ import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.HideImage
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.Mic
@@ -58,6 +64,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -85,12 +92,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -117,6 +126,7 @@ import com.example.amordiario.data.UserProfileDoc
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
 import com.example.amordiario.ui.components.amorSubcardShape
+import com.example.amordiario.ui.components.isDarkSurface
 import com.example.amordiario.ui.components.isLiquidGlassTheme
 import com.example.amordiario.ui.components.isPipBoyTerminalTheme
 import com.example.amordiario.ui.components.isPokedexTheme
@@ -132,8 +142,11 @@ import com.example.amordiario.util.ImageAndDrawingCodec
 import com.example.amordiario.util.NetworkStatusMonitor
 import com.example.amordiario.util.VoiceNotePlayer
 import com.example.amordiario.util.VoiceNoteRecorder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -149,6 +162,14 @@ fun CoupleChatScreen(
     selfStatus: CoupleMemberStatusDoc? = null,
     cachedPartnerAvatarBase64: String? = null,
     cachedPartnerPhotoUrl: String? = null,
+    cachedSelfAvatarBase64: String? = null,
+    cachedSelfPhotoUrl: String? = null,
+    chatBackgroundPath: String? = null,
+    chatBackgroundPreset: String = "default",
+    chatBackgroundAuthorName: String? = null,
+    onSelectChatBackgroundPreset: (String) -> Unit = {},
+    onPickChatBackground: (Uri) -> Unit = {},
+    onClearChatBackground: () -> Unit = {},
     chatEdits: Map<String, CoupleMemoryDoc> = emptyMap(),
     readReceiptsEnabled: Boolean = true,
     onSendMessage: (
@@ -189,6 +210,7 @@ fun CoupleChatScreen(
     var messageInput by remember { mutableStateOf("") }
     var showLetterPicker by remember { mutableStateOf(false) }
     var showHeaderMenu by remember { mutableStateOf(false) }
+    var showBgPicker by remember { mutableStateOf(false) }
     var replyingToMessage by remember { mutableStateOf<CoupleChatMessageDoc?>(null) }
     var isSendCooldown by remember { mutableStateOf(false) }
     val isOnline by remember(context) {
@@ -310,6 +332,42 @@ fun CoupleChatScreen(
     val partnerAvatarBitmap = remember(resolvedPartnerAvatarBase64) {
         ImageAndDrawingCodec.decodeBase64ToBitmap(resolvedPartnerAvatarBase64)?.asImageBitmap()
     }
+    val resolvedSelfAvatarBase64 = selfStatus?.avatarBase64?.takeIf { it.isNotBlank() }
+        ?: cachedSelfAvatarBase64?.takeIf { it.isNotBlank() }
+    val resolvedSelfPhotoUrl = selfStatus?.photoUrl?.takeIf { it.isNotBlank() }
+        ?: cachedSelfPhotoUrl?.takeIf { it.isNotBlank() }
+    val selfAvatarBitmap = remember(resolvedSelfAvatarBase64) {
+        ImageAndDrawingCodec.decodeBase64ToBitmap(resolvedSelfAvatarBase64)?.asImageBitmap()
+    }
+    val chatBgPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onPickChatBackground(uri)
+        }
+    }
+    val chatBackgroundBitmap by produceState<ImageBitmap?>(initialValue = null, chatBackgroundPath) {
+        value = if (chatBackgroundPath.isNullOrBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val file = File(chatBackgroundPath)
+                    if (!file.exists()) return@runCatching null
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(file.absolutePath, bounds)
+                    var sample = 1
+                    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+                    while (maxDim / sample > 1440) {
+                        sample *= 2
+                    }
+                    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                    BitmapFactory.decodeFile(file.absolutePath, opts)?.asImageBitmap()
+                }.getOrNull()
+            }
+        }
+    }
+    val isDark = isDarkSurface()
     val isGlass = isLiquidGlassTheme()
     val isPipBoy = isPipBoyTerminalTheme()
     val isPokedex = isPokedexTheme()
@@ -391,9 +449,12 @@ fun CoupleChatScreen(
                 border = when {
                     isGlass -> liquidGlassSpecularBorder(0.85f)
                     isPokedex -> amorCardBorder()
-                    else -> null
+                    else -> androidx.compose.foundation.BorderStroke(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                    )
                 },
-                shape = if (isGlass) RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp) else RoundedCornerShape(0.dp),
+                shape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -452,18 +513,39 @@ fun CoupleChatScreen(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
+                        FilledTonalIconButton(
+                            onClick = {
+                                playSound(AppSoundEffect.CARD_OPEN)
+                                showHeaderMenu = false
+                                showBgPicker = !showBgPicker
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("chat_bg_toggle_button")
+                        ) {
+                            Icon(
+                                Icons.Default.Wallpaper,
+                                contentDescription = "Fondo del chat",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
                         FilledTonalIconButton(
                             onClick = {
                                 playSound(AppSoundEffect.CARD_OPEN)
                                 onOpenVideoCall()
                             },
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(48.dp)
                                 .testTag("chat_call_button")
                         ) {
-                            Icon(Icons.Default.Call, contentDescription = stringResource(R.string.chat_call_desc))
+                            Icon(
+                                Icons.Default.Call,
+                                contentDescription = stringResource(R.string.chat_call_desc),
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
 
                         Box {
@@ -473,10 +555,14 @@ fun CoupleChatScreen(
                                     showHeaderMenu = true
                                 },
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(48.dp)
                                     .testTag("chat_more_menu_button")
                             ) {
-                                Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.chat_more_options_desc))
+                                Icon(
+                                    Icons.Default.MoreVert,
+                                    contentDescription = stringResource(R.string.chat_more_options_desc),
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                             DropdownMenu(
                                 expanded = showHeaderMenu,
@@ -520,7 +606,198 @@ fun CoupleChatScreen(
                                         showHeaderMenu = false
                                     }
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("Fondo del chat") },
+                                    leadingIcon = { Icon(Icons.Default.Wallpaper, contentDescription = null) },
+                                    onClick = {
+                                        playSound(AppSoundEffect.CARD_OPEN)
+                                        showHeaderMenu = false
+                                        showBgPicker = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Subir foto de fondo") },
+                                    leadingIcon = { Icon(Icons.Default.Wallpaper, contentDescription = null) },
+                                    onClick = {
+                                        playSound(AppSoundEffect.CARD_OPEN)
+                                        showHeaderMenu = false
+                                        chatBgPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
+                                )
+                                if (chatBackgroundPreset != "default" || !chatBackgroundPath.isNullOrBlank()) {
+                                    DropdownMenuItem(
+                                        text = { Text("Quitar fondo") },
+                                        leadingIcon = { Icon(Icons.Default.HideImage, contentDescription = null) },
+                                        onClick = {
+                                            playSound(AppSoundEffect.TAP)
+                                            showHeaderMenu = false
+                                            onClearChatBackground()
+                                        }
+                                    )
+                                }
                             }
+                        }
+                    }
+                }
+            }
+
+            val effectiveBgPreset = when (chatBackgroundPreset.trim().lowercase()) {
+                "night", "sunset", "mesh" -> chatBackgroundPreset.trim().lowercase()
+                "custom" -> if (chatBackgroundBitmap != null) "custom" else "default"
+                else -> if (chatBackgroundBitmap != null) "custom" else "default"
+            }
+
+            AnimatedVisibility(visible = showBgPicker) {
+                val chipShape = if (isPipBoy) {
+                    RoundedCornerShape(4.dp)
+                } else {
+                    RoundedCornerShape(topStart = 16.dp, topEnd = 5.dp, bottomEnd = 16.dp, bottomStart = 5.dp)
+                }
+                val presets = listOf(
+                    "default" to "✨ Tema",
+                    "night" to "🌙 Noche",
+                    "sunset" to "🌅 Atardecer",
+                    "mesh" to "◈ Malla"
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    border = amorCardBorder(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("chat_bg_picker_panel")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "FONDO DEL CHAT",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = AmorMetaSnasmFont,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            IconButton(
+                                onClick = {
+                                    playSound(AppSoundEffect.TAP)
+                                    showBgPicker = false
+                                },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Cerrar selector de fondo", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            presets.forEach { (presetKey, label) ->
+                                val selected = effectiveBgPreset == presetKey
+                                Surface(
+                                    shape = chipShape,
+                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                    ),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clickable {
+                                            playSound(AppSoundEffect.CHIP_SELECT)
+                                            onSelectChatBackgroundPreset(presetKey)
+                                        }
+                                        .testTag("chat_bg_preset_$presetKey")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = chipShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    width = if (effectiveBgPreset == "custom") 1.5.dp else 1.dp,
+                                    color = if (effectiveBgPreset == "custom") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        playSound(AppSoundEffect.CARD_OPEN)
+                                        chatBgPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
+                                    .testTag("chat_bg_upload_button")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = "📷 Subir foto",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                            if (effectiveBgPreset != "default") {
+                                Surface(
+                                    shape = chipShape,
+                                    color = Color.Transparent,
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                                    ),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clickable {
+                                            playSound(AppSoundEffect.TAP)
+                                            onClearChatBackground()
+                                        }
+                                        .testTag("chat_bg_reset_button")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = "Quitar",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (!chatBackgroundAuthorName.isNullOrBlank() && effectiveBgPreset != "default") {
+                            Text(
+                                text = "Sincronizado por $chatBackgroundAuthorName",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -561,6 +838,132 @@ fun CoupleChatScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
+                val bgPrimary = MaterialTheme.colorScheme.primary
+                val bgPrimaryContainer = MaterialTheme.colorScheme.primaryContainer
+                val bgSecondaryContainer = MaterialTheme.colorScheme.secondaryContainer
+                val bgTertiary = MaterialTheme.colorScheme.tertiary
+                val bgSurface = MaterialTheme.colorScheme.surface
+                val bgOutline = MaterialTheme.colorScheme.outline
+                when (effectiveBgPreset) {
+                    "custom" -> {
+                        chatBackgroundBitmap?.let { bg ->
+                            Image(
+                                bitmap = bg,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        if (isDark) Color.Black.copy(alpha = 0.56f)
+                                        else bgSurface.copy(alpha = 0.44f)
+                                    )
+                            )
+                        }
+                    }
+                    "night" -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(Color(0xFF13182B), Color(0xFF1F1B3A), Color(0xFF111526))
+                                    )
+                                )
+                        )
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawCircle(
+                                color = bgPrimary.copy(alpha = 0.22f),
+                                radius = size.minDimension * 0.45f,
+                                center = Offset(size.width * 0.82f, size.height * 0.14f)
+                            )
+                            val stars = listOf(
+                                0.18f to 0.14f, 0.72f to 0.22f, 0.34f to 0.42f,
+                                0.64f to 0.68f, 0.22f to 0.78f, 0.85f to 0.54f,
+                                0.48f to 0.18f, 0.12f to 0.56f
+                            )
+                            stars.forEach { (fx, fy) ->
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.18f),
+                                    radius = 3.2f,
+                                    center = Offset(size.width * fx, size.height * fy)
+                                )
+                            }
+                        }
+                    }
+                    "sunset" -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            bgPrimaryContainer.copy(alpha = if (isDark) 0.78f else 0.90f),
+                                            bgSecondaryContainer.copy(alpha = if (isDark) 0.70f else 0.84f),
+                                            bgSurface
+                                        )
+                                    )
+                                )
+                        )
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawCircle(
+                                color = bgTertiary.copy(alpha = 0.34f),
+                                radius = size.minDimension * 0.52f,
+                                center = Offset(size.width * 0.86f, size.height * 0.16f)
+                            )
+                            drawCircle(
+                                color = bgPrimary.copy(alpha = 0.24f),
+                                radius = size.minDimension * 0.56f,
+                                center = Offset(size.width * 0.12f, size.height * 0.84f)
+                            )
+                        }
+                    }
+                    "mesh" -> {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(bgSurface)
+                        ) {
+                            val step = 48f
+                            val dotStep = 24f
+                            var x = 0f
+                            while (x <= size.width) {
+                                drawLine(
+                                    color = bgOutline.copy(alpha = 0.10f),
+                                    start = Offset(x, 0f),
+                                    end = Offset(x, size.height),
+                                    strokeWidth = 1f
+                                )
+                                x += step
+                            }
+                            var y = 0f
+                            while (y <= size.height) {
+                                drawLine(
+                                    color = bgOutline.copy(alpha = 0.10f),
+                                    start = Offset(0f, y),
+                                    end = Offset(size.width, y),
+                                    strokeWidth = 1f
+                                )
+                                y += step
+                            }
+                            var dx = dotStep / 2f
+                            while (dx < size.width) {
+                                var dy = dotStep / 2f
+                                while (dy < size.height) {
+                                    drawCircle(
+                                        color = bgPrimary.copy(alpha = 0.16f),
+                                        radius = 1.8f,
+                                        center = Offset(dx, dy)
+                                    )
+                                    dy += dotStep
+                                }
+                                dx += dotStep
+                            }
+                        }
+                    }
+                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -665,9 +1068,9 @@ fun CoupleChatScreen(
                         isWideLayout = isWideLayout,
                         bondMode = bondMode,
                         showAvatar = showBubbleAvatars && !isMine,
-                        partnerName = partnerName,
-                        partnerAvatarBitmap = partnerAvatarBitmap,
-                        partnerPhotoUrl = resolvedPartnerPhotoUrl,
+                        partnerName = if (isMine) myName else partnerName,
+                        partnerAvatarBitmap = if (isMine) selfAvatarBitmap else partnerAvatarBitmap,
+                        partnerPhotoUrl = if (isMine) resolvedSelfPhotoUrl else resolvedPartnerPhotoUrl,
                         showReactionPicker = activeReactionPickerMsgId == msgKey,
                         onToggleReactionPicker = {
                             playSound(AppSoundEffect.CARD_OPEN)
@@ -765,16 +1168,21 @@ fun CoupleChatScreen(
                                 }
                             }
                         },
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 4.dp, bottomEnd = 16.dp, bottomStart = 4.dp),
                         color = if (isGlass) {
                             Color.White.copy(alpha = 0.86f)
                         } else {
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.96f)
                         },
-                        border = if (isGlass) liquidGlassSpecularBorder(0.95f) else null,
+                        border = if (isGlass) liquidGlassSpecularBorder(0.95f) else androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)
+                        ),
                         tonalElevation = if (isGlass) 0.dp else 4.dp,
                         shadowElevation = 4.dp,
-                        modifier = Modifier.testTag("chat_scroll_to_bottom_button")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("chat_scroll_to_bottom_button")
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -870,65 +1278,96 @@ fun CoupleChatScreen(
                 }
             }
 
-            // Clean Composer Bar with single circular Send/Mic/Stop action on right
+            // Clean Composer Bar — stepped editorial top silhouette + accent hairline
+            val composerShape = if (isPipBoy) {
+                RoundedCornerShape(4.dp)
+            } else {
+                RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+            }
+            val composerAccent = Brush.horizontalGradient(
+                colors = listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.78f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f),
+                    Color.Transparent
+                )
+            )
             Surface(
                 tonalElevation = if (isGlass) 0.dp else 4.dp,
+                shape = composerShape,
                 color = if (isGlass) Color.White.copy(alpha = 0.64f) else MaterialTheme.colorScheme.surface,
-                border = if (isGlass) liquidGlassSpecularBorder(0.9f) else null,
+                border = when {
+                    isGlass -> liquidGlassSpecularBorder(0.9f)
+                    isPipBoy -> amorCardBorder()
+                    else -> androidx.compose.foundation.BorderStroke(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+                    )
+                },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            horizontal = 8.dp,
-                            vertical = if (isLandscape) 5.dp else 8.dp
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    IconButton(
-                        onClick = {
-                            playSound(AppSoundEffect.CARD_OPEN)
-                            onOpenNoteItStudio()
-                        },
-                        enabled = !isRecording,
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .testTag("chat_noteit_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Brush,
-                            contentDescription = stringResource(R.string.chat_noteit_desc),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = messageInput,
-                        onValueChange = { next ->
-                            messageInput = next
-                            onTypingChanged(next.isNotBlank())
-                        },
-                        placeholder = {
-                            Text(stringResource(if (isRecording) R.string.chat_recording_placeholder else R.string.chat_input_placeholder))
-                        },
-                        enabled = !isRecording,
-                        maxLines = if (isLandscape) 2 else 3,
-                        shape = RoundedCornerShape(24.dp),
-                        colors = if (isGlass) {
-                            OutlinedTextFieldDefaults.colors(
-                                unfocusedContainerColor = Color.White.copy(alpha = 0.55f),
-                                focusedContainerColor = Color.White.copy(alpha = 0.72f),
-                                unfocusedBorderColor = Color.White.copy(alpha = 0.85f)
-                            )
-                        } else {
-                            OutlinedTextFieldDefaults.colors()
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("chat_message_input")
+                            .fillMaxWidth()
+                            .height(2.5.dp)
+                            .background(composerAccent)
                     )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = 8.dp,
+                                vertical = if (isLandscape) 5.dp else 8.dp
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                playSound(AppSoundEffect.CARD_OPEN)
+                                onOpenNoteItStudio()
+                            },
+                            enabled = !isRecording,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("chat_noteit_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Brush,
+                                contentDescription = stringResource(R.string.chat_noteit_desc),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = messageInput,
+                            onValueChange = { next ->
+                                messageInput = next
+                                onTypingChanged(next.isNotBlank())
+                            },
+                            placeholder = {
+                                Text(stringResource(if (isRecording) R.string.chat_recording_placeholder else R.string.chat_input_placeholder))
+                            },
+                            enabled = !isRecording,
+                            maxLines = if (isLandscape) 2 else 3,
+                            shape = if (isPipBoy) {
+                                RoundedCornerShape(4.dp)
+                            } else {
+                                RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp, bottomEnd = 20.dp, bottomStart = 6.dp)
+                            },
+                            colors = if (isGlass) {
+                                OutlinedTextFieldDefaults.colors(
+                                    unfocusedContainerColor = Color.White.copy(alpha = 0.55f),
+                                    focusedContainerColor = Color.White.copy(alpha = 0.72f),
+                                    unfocusedBorderColor = Color.White.copy(alpha = 0.85f)
+                                )
+                            } else {
+                                OutlinedTextFieldDefaults.colors()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("chat_message_input")
+                        )
 
                     val hasDraft = messageInput.isNotBlank()
                     FilledIconButton(
@@ -979,7 +1418,7 @@ fun CoupleChatScreen(
                             }
                         },
                         enabled = !(hasDraft && isSendCooldown),
-                        shape = CircleShape,
+                        shape = if (isPipBoy) RoundedCornerShape(4.dp) else RoundedCornerShape(topStart = 16.dp, topEnd = 5.dp, bottomEnd = 16.dp, bottomStart = 5.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(
                             containerColor = when {
                                 isRecording -> MaterialTheme.colorScheme.error
@@ -1010,6 +1449,7 @@ fun CoupleChatScreen(
                                 }
                             )
                         )
+                    }
                     }
                 }
             }
@@ -1365,13 +1805,15 @@ private fun ChatMessageBubble(
             }
 
             val bubbleShape = if (isPipBoy) {
-                RoundedCornerShape(6.dp)
+                RoundedCornerShape(4.dp)
+            } else if (isHug || isSpecialLetter || isQuizDuel || isVideoCall || isVoiceCall) {
+                RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp, bottomEnd = 20.dp, bottomStart = 6.dp)
             } else {
                 RoundedCornerShape(
-                    topStart = 20.dp,
-                    topEnd = 20.dp,
-                    bottomStart = if (isMine) 20.dp else 4.dp,
-                    bottomEnd = if (isMine) 4.dp else 20.dp
+                    topStart = if (isMine) 20.dp else 6.dp,
+                    topEnd = if (isMine) 6.dp else 20.dp,
+                    bottomStart = if (isMine) 20.dp else 6.dp,
+                    bottomEnd = if (isMine) 6.dp else 20.dp
                 )
             }
             val bubbleContainer = when {
@@ -1379,10 +1821,40 @@ private fun ChatMessageBubble(
                 isGlass -> Color.White.copy(alpha = 0.68f)
                 isPipBoy && isMine -> Color(0xFF0E2B14).copy(alpha = 0.94f)
                 isPipBoy -> Color(0xFF07130A).copy(alpha = 0.94f)
-                isHug -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
-                isSpecialLetter || isQuizDuel || isVideoCall || isVoiceCall -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
+                isHug -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f)
+                isSpecialLetter || isQuizDuel || isVideoCall || isVoiceCall -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.88f)
                 isMine -> MaterialTheme.colorScheme.primaryContainer
                 else -> MaterialTheme.colorScheme.surfaceVariant
+            }
+            val bubbleAccentBrush = when {
+                isHug -> Brush.horizontalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.secondary,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                        Color.Transparent
+                    )
+                )
+                isSpecialLetter || isQuizDuel || isVideoCall || isVoiceCall -> Brush.horizontalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.tertiary,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                        Color.Transparent
+                    )
+                )
+                isMine -> Brush.horizontalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f),
+                        Color.Transparent
+                    )
+                )
+                else -> Brush.horizontalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                        Color.Transparent
+                    )
+                )
             }
 
             Card(
@@ -1391,8 +1863,12 @@ private fun ChatMessageBubble(
                 border = when {
                     isGlass -> liquidGlassSpecularBorder(0.9f)
                     isPipBoy -> amorCardBorder()
-                    else -> null
+                    isHug -> androidx.compose.foundation.BorderStroke(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f))
+                    isSpecialLetter || isQuizDuel || isVideoCall || isVoiceCall -> androidx.compose.foundation.BorderStroke(1.2.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.48f))
+                    isMine -> androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.34f))
+                    else -> androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.26f))
                 },
+                elevation = CardDefaults.cardElevation(defaultElevation = if (isHug || isSpecialLetter) 3.dp else 1.5.dp),
                 modifier = Modifier
                     .widthIn(max = if (isWideLayout) 460.dp else 305.dp)
                     .combinedClickable(
@@ -1400,6 +1876,12 @@ private fun ChatMessageBubble(
                         onLongClick = { onToggleReactionPicker() }
                     )
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .background(bubbleAccentBrush)
+                )
                 Column(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)

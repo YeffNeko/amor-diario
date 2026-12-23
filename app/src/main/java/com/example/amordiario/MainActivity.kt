@@ -32,6 +32,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -151,6 +153,8 @@ import com.example.amordiario.ui.components.VideoCallDialog
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorControlShape
 import com.example.amordiario.ui.components.amorSubcardShape
+import com.example.amordiario.ui.components.isDarkSurface
+import com.example.amordiario.ui.components.isLiquidGlassTheme
 import com.example.amordiario.ui.components.isPipBoyTerminalTheme
 import com.example.amordiario.ui.components.liquidGlassChrome
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
@@ -167,6 +171,7 @@ import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import com.example.amordiario.util.AmorHaptics
 import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.BatteryMonitor
+import com.example.amordiario.util.ChristmasMusicPlayer
 import com.example.amordiario.util.GameSoundEffect
 import com.example.amordiario.util.LocalSoundManager
 import com.example.amordiario.util.SoundManager
@@ -260,8 +265,25 @@ class MainActivity : ComponentActivity() {
             var welcomeChimePlayed by rememberSaveable { mutableStateOf(false) }
 
             val soundManager = remember { SoundManager(applicationContext) }
-            DisposableEffect(Unit) {
-                onDispose { soundManager.release() }
+            val christmasMusicPlayer = remember { ChristmasMusicPlayer(applicationContext) }
+            val rootLifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(rootLifecycleOwner) {
+                val obs = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_RESUME -> christmasMusicPlayer.setForeground(true)
+                        Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                            christmasMusicPlayer.setForeground(false)
+                            soundManager.stopAll()
+                        }
+                        else -> Unit
+                    }
+                }
+                rootLifecycleOwner.lifecycle.addObserver(obs)
+                onDispose {
+                    rootLifecycleOwner.lifecycle.removeObserver(obs)
+                    christmasMusicPlayer.release()
+                    soundManager.release()
+                }
             }
 
             LaunchedEffect(Unit) {
@@ -273,6 +295,8 @@ class MainActivity : ComponentActivity() {
                     runCatching { preferences.fontPresetFlow.first() }
                     runCatching { preferences.bgAnimationsEnabledFlow.first() }
                     runCatching { preferences.soundEnabledFlow.first() }
+                    runCatching { preferences.soundVolumeFlow.first() }
+                    runCatching { preferences.christmasMusicEnabledFlow.first() }
                     runCatching { preferences.appLanguageFlow.first() }
                 }
                 startupReady = true
@@ -296,12 +320,21 @@ class MainActivity : ComponentActivity() {
             val soundEnabled by preferences.soundEnabledFlow.collectAsStateWithLifecycle(
                 initialValue = true
             )
+            val soundVolume by preferences.soundVolumeFlow.collectAsStateWithLifecycle(
+                initialValue = 0.75f
+            )
+            val christmasMusicEnabled by preferences.christmasMusicEnabledFlow.collectAsStateWithLifecycle(
+                initialValue = false
+            )
             val appLanguage by preferences.appLanguageFlow.collectAsStateWithLifecycle(
                 initialValue = AppLanguage.ES
             )
 
-            LaunchedEffect(soundEnabled) {
+            LaunchedEffect(soundEnabled, soundVolume, christmasMusicEnabled) {
                 soundManager.setSoundEnabled(soundEnabled)
+                soundManager.setVolume(soundVolume)
+                christmasMusicPlayer.setVolume(soundVolume)
+                christmasMusicPlayer.setEnabled(christmasMusicEnabled && soundEnabled)
             }
 
             LaunchedEffect(startupReady) {
@@ -552,6 +585,11 @@ private fun AuthenticatedAmorApp(
     val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
     val cachedPartnerAvatarBase64 by viewModel.cachedPartnerAvatarBase64.collectAsStateWithLifecycle()
     val cachedPartnerPhotoUrl by viewModel.cachedPartnerPhotoUrl.collectAsStateWithLifecycle()
+    val cachedSelfAvatarBase64 by viewModel.cachedSelfAvatarBase64.collectAsStateWithLifecycle()
+    val cachedSelfPhotoUrl by viewModel.cachedSelfPhotoUrl.collectAsStateWithLifecycle()
+    val chatBackgroundPath by viewModel.chatBackgroundPath.collectAsStateWithLifecycle()
+    val chatBackgroundPreset by viewModel.chatBackgroundPreset.collectAsStateWithLifecycle()
+    val chatBackgroundAuthorName by viewModel.chatBackgroundAuthorName.collectAsStateWithLifecycle()
     val chatEdits by viewModel.chatEdits.collectAsStateWithLifecycle()
     val pendingDeletedMessageIds by viewModel.pendingDeletedMessageIds.collectAsStateWithLifecycle()
     val visibleChatMessages = remember(chatMessages, pendingDeletedMessageIds) {
@@ -572,6 +610,8 @@ private fun AuthenticatedAmorApp(
     val pairCodeError by viewModel.pairCodeError.collectAsStateWithLifecycle()
     val pairCodeSuccess by viewModel.pairCodeSuccess.collectAsStateWithLifecycle()
     val soundMuted by viewModel.soundMuted.collectAsStateWithLifecycle()
+    val soundVolume by viewModel.soundVolume.collectAsStateWithLifecycle()
+    val christmasMusicEnabled by viewModel.christmasMusicEnabled.collectAsStateWithLifecycle()
     val featuredMessage by viewModel.featuredMessage.collectAsStateWithLifecycle()
     val currentQuestion by viewModel.currentQuestion.collectAsStateWithLifecycle()
     val notificationsEnabled by viewModel.notificationsEnabled.collectAsStateWithLifecycle()
@@ -836,9 +876,10 @@ private fun AuthenticatedAmorApp(
         val prof = profile
         val myName = prof?.boyfriendName ?: "Tú"
         val partnerName = prof?.girlfriendNickname?.ifBlank { prof.girlfriendName } ?: "Mi Amor"
-        val daysTogether = max(1L, TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - (prof?.anniversaryMillis ?: System.currentTimeMillis())))
-        val reunionTarget = coupleRoom?.reunionMillis ?: prof?.reunionMillis ?: System.currentTimeMillis()
-        val daysToReunion = max(0L, TimeUnit.MILLISECONDS.toDays(reunionTarget - System.currentTimeMillis()))
+        val daysTogether = com.example.amordiario.data.CalendarDateHelper.daysTogether(prof?.anniversaryMillis ?: System.currentTimeMillis())
+        val reunionTarget = coupleRoom?.reunionMillis ?: prof?.reunionMillis ?: 0L
+        val signedReunion = com.example.amordiario.data.CalendarDateHelper.signedDaysUntilReunion(reunionTarget.takeIf { it > 0L })
+        val daysToReunion = (signedReunion ?: 0L).coerceAtLeast(0L)
         val hasCouple = (coupleRoom?.memberUids?.size ?: 0) >= 2 || !prof?.partnerUid.isNullOrBlank()
 
         val myInitials = myName.trim().split(" ")
@@ -917,7 +958,12 @@ private fun AuthenticatedAmorApp(
             petEmoji = petComputed.species.emoji,
             petTitle = petTitle,
             petBars = petBars,
-            reunionBadge = "✈️ ${daysToReunion}d",
+            reunionBadge = when {
+                signedReunion == null -> "✈️ —"
+                signedReunion < 0L -> "✈️ Pasada"
+                signedReunion == 0L -> "💞 ¡Hoy!"
+                else -> "✈️ ${signedReunion}d"
+            },
             bothMoods = bothMoods,
             noteItCaption = caption,
             latestNoteItBase64 = customImageBase64 ?: latestNoteItImageBase64,
@@ -962,12 +1008,9 @@ private fun AuthenticatedAmorApp(
         val prof = profile
         val myName = prof?.boyfriendName ?: "Tú"
         val partnerName = prof?.girlfriendNickname?.ifBlank { prof.girlfriendName } ?: "Mi Amor"
-        val daysTogether = max(
-            1L,
-            TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - (prof?.anniversaryMillis ?: System.currentTimeMillis()))
-        )
-        val reunionTarget = coupleRoom?.reunionMillis ?: prof?.reunionMillis ?: System.currentTimeMillis()
-        val daysToReunion = max(0L, TimeUnit.MILLISECONDS.toDays(reunionTarget - System.currentTimeMillis()))
+        val daysTogether = com.example.amordiario.data.CalendarDateHelper.daysTogether(prof?.anniversaryMillis ?: System.currentTimeMillis())
+        val reunionTarget = coupleRoom?.reunionMillis ?: prof?.reunionMillis ?: 0L
+        val daysToReunion = com.example.amordiario.data.CalendarDateHelper.daysUntilReunion(reunionTarget.takeIf { it > 0L })
         val partnerMood = partnerStatus?.let { "${it.moodEmoji} ${it.moodLabel}" } ?: "💌 Conectados"
         val myMood = selfStatus?.let { "${it.moodEmoji} ${it.moodLabel}" } ?: "🥰 Feliz"
         val quickNote = partnerStatus?.moodNote?.takeIf { it.isNotBlank() }
@@ -1207,10 +1250,10 @@ private fun AuthenticatedAmorApp(
 
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val hideNavForLandscapeChat = isLandscape && currentTab == NavDestination.CHAT
-    val isGlassTheme = themePreset == AmorThemePreset.LIQUID_GLASS
+    val isDarkTheme = isDarkSurface() || themePreset.isDark || colorAccent == ColorAccentPreset.NIGHT_TRANQUIL || quietModeEnabled
+    val isGlassTheme = isLiquidGlassTheme() && !isDarkTheme
     val isPipBoyTheme = themePreset == AmorThemePreset.FALLOUT_VAULT3
     val isPokedexTheme = themePreset == AmorThemePreset.POKEDEX_TRAINER
-    val isDarkTheme = themePreset.isDark || colorAccent == ColorAccentPreset.NIGHT_TRANQUIL
     val navChromeColor = when {
         isPipBoyTheme -> MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
         isPokedexTheme -> MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
@@ -1251,7 +1294,7 @@ private fun AuthenticatedAmorApp(
                             isPipBoyTheme = isPipBoyTheme,
                             isPokedexTheme = isPokedexTheme,
                             onSelectTab = { dest ->
-                                soundManager.play(AppSoundEffect.NAV_TAB)
+                                soundManager.playTab(dest.name)
                                 showFriendsSpace = false
                                 currentTab = dest
                             }
@@ -1291,7 +1334,7 @@ private fun AuthenticatedAmorApp(
                                 NavigationRailItem(
                                     selected = !showFriendsSpace && currentTab == dest,
                                     onClick = {
-                                        soundManager.play(AppSoundEffect.NAV_TAB)
+                                        soundManager.playTab(dest.name)
                                         showFriendsSpace = false
                                         currentTab = dest
                                     },
@@ -1336,10 +1379,23 @@ private fun AuthenticatedAmorApp(
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
-                                    Row(
+                                    @OptIn(ExperimentalLayoutApi::class)
+                                    FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
+                                        TextButton(
+                                            onClick = {
+                                                soundManager.play(AppSoundEffect.TAP)
+                                                viewModel.clearRoomError()
+                                            },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("room_error_dismiss_button")
+                                        ) {
+                                            Text("Cerrar", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                         TextButton(
                                             onClick = {
                                                 soundManager.play(AppSoundEffect.TAP)
@@ -1350,18 +1406,28 @@ private fun AuthenticatedAmorApp(
                                                     }
                                                     signOut(credentialManager = credentialManager, scope = scope)
                                                 }
-                                            }
+                                            },
+                                            modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
-                                            Text(stringResource(R.string.main_switch_account))
+                                            Text(
+                                                text = stringResource(R.string.main_switch_account),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                         Button(
                                             onClick = {
                                                 soundManager.play(AppSoundEffect.TAP)
                                                 viewModel.retryAccountAndRoomSetup()
                                             },
-                                            shape = RoundedCornerShape(10.dp)
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
-                                            Text(stringResource(R.string.varka_dialog_retry))
+                                            Text(
+                                                text = stringResource(R.string.varka_dialog_retry),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                 }
@@ -1591,6 +1657,14 @@ private fun AuthenticatedAmorApp(
                                     selfStatus = selfStatus,
                                     cachedPartnerAvatarBase64 = cachedPartnerAvatarBase64,
                                     cachedPartnerPhotoUrl = cachedPartnerPhotoUrl,
+                                    cachedSelfAvatarBase64 = cachedSelfAvatarBase64,
+                                    cachedSelfPhotoUrl = cachedSelfPhotoUrl,
+                                    chatBackgroundPath = chatBackgroundPath,
+                                    chatBackgroundPreset = chatBackgroundPreset,
+                                    chatBackgroundAuthorName = chatBackgroundAuthorName,
+                                    onSelectChatBackgroundPreset = { preset -> viewModel.setChatBackgroundPreset(preset) },
+                                    onPickChatBackground = { uri -> viewModel.setChatBackgroundFromUri(uri) },
+                                    onClearChatBackground = { viewModel.clearChatBackground() },
                                     chatEdits = chatEdits,
                                     readReceiptsEnabled = readReceiptsEnabled,
                                     onSendMessage = { text, sticker, type, audioB64, audioSec, imageB64, mediaUrl, replyToId, replyToSender, replyToPreview ->
@@ -1728,6 +1802,9 @@ private fun AuthenticatedAmorApp(
                                     localWeeklyScores = localWeekly3dScores,
                                     onAddWeekly3DPoints = { forMe, delta, currentDisplayed ->
                                         viewModel.recordWeekly3DGameScore(forMe, delta, currentDisplayed)
+                                    },
+                                    onSaveTurnGame = { gameKey, title, jsonBody, emoji ->
+                                        viewModel.saveTurnGameState(gameKey, title, jsonBody, emoji)
                                     },
                                     blindAnswers = blindAnswers,
                                     chatMessages = chatMessages,
@@ -1886,6 +1963,8 @@ private fun AuthenticatedAmorApp(
                                     profile = profile,
                                     coupleRoom = coupleRoom,
                                     selfStatus = selfStatus,
+                                    cachedSelfAvatarBase64 = cachedSelfAvatarBase64,
+                                    cachedSelfPhotoUrl = cachedSelfPhotoUrl,
                                     themePreset = themePreset,
                                     colorAccent = colorAccent,
                                     quietModeEnabled = quietModeEnabled,
@@ -1894,6 +1973,8 @@ private fun AuthenticatedAmorApp(
                                     bondMode = bondMode,
                                     relationshipMode = coupleRoom?.relationshipMode ?: "distance",
                                     soundMuted = soundMuted,
+                                    soundVolume = soundVolume,
+                                    christmasMusicEnabled = christmasMusicEnabled,
                                     useSystemRingtone = useSystemRingtone,
                                     vibrationEnabled = vibrationEnabled,
                                     notificationSoundsEnabled = notificationSoundsEnabled,
@@ -1915,6 +1996,8 @@ private fun AuthenticatedAmorApp(
                                         showFriendRequests = true
                                     },
                                     onSelectThemePreset = { viewModel.setThemePreset(it) },
+                                    isDarkMode = themePreset.isDark,
+                                    onToggleDarkMode = { viewModel.setDarkMode(it) },
                                     onSelectColorAccent = { viewModel.setColorAccentPreset(it) },
                                     onToggleQuietMode = { viewModel.setQuietModeEnabled(it) },
                                     onSelectFontPreset = { viewModel.setFontPreset(it) },
@@ -1936,6 +2019,8 @@ private fun AuthenticatedAmorApp(
                                         currentTab = NavDestination.OUR_LOVE
                                     },
                                     onToggleSoundMuted = { viewModel.setSoundMuted(it) },
+                                    onChangeSoundVolume = { viewModel.setSoundVolume(it) },
+                                    onToggleChristmasMusic = { viewModel.setChristmasMusicEnabled(it) },
                                     onToggleUseSystemRingtone = { viewModel.setUseSystemRingtone(it) },
                                     onToggleVibrationEnabled = { viewModel.setVibrationEnabled(it) },
                                     onToggleNotificationSounds = { viewModel.setNotificationSoundsEnabled(it) },
@@ -2321,209 +2406,122 @@ private fun CoreLinkBottomDock(
     isPokedexTheme: Boolean = false,
     onSelectTab: (NavDestination) -> Unit
 ) {
-    val dockShape = when {
-        isPipBoyTheme -> RoundedCornerShape(0.dp)
-        isPokedexTheme -> RoundedCornerShape(18.dp)
-        isGlassTheme -> RoundedCornerShape(30.dp)
-        else -> RoundedCornerShape(28.dp)
-    }
-    val outerModifier = if (isPipBoyTheme) {
-        Modifier
+    // Transparent edge-to-edge dock with a subtle vertical scrim so items stay crisp without a heavy box.
+    val scrimColor = MaterialTheme.colorScheme.background.copy(
+        alpha = if (isDarkTheme) 0.62f else 0.52f
+    )
+    Box(
+        modifier = Modifier
             .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, scrimColor)
+                )
+            )
             .navigationBarsPadding()
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-    }
-
-    val dockContainerColor = when {
-        isPipBoyTheme -> MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
-        isPokedexTheme -> MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
-        isGlassTheme -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.44f)
-        isDarkTheme -> lerp(
-            MaterialTheme.colorScheme.surface,
-            MaterialTheme.colorScheme.surfaceVariant,
-            0.72f
-        ).copy(alpha = 0.94f)
-        else -> lerp(
-            MaterialTheme.colorScheme.surfaceVariant,
-            MaterialTheme.colorScheme.primaryContainer,
-            0.34f
-        ).copy(alpha = 0.93f)
-    }
-    val dockBorder = when {
-        isPipBoyTheme -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.88f))
-        isPokedexTheme -> BorderStroke(
-            1.5.dp,
-            Brush.horizontalGradient(listOf(Color(0xFFFF3B4E), Color(0xFF00E5FF)))
-        )
-        isGlassTheme -> liquidGlassSpecularBorder(0.95f)
-        else -> BorderStroke(
-            1.dp,
-            lerp(
-                MaterialTheme.colorScheme.outline,
-                MaterialTheme.colorScheme.primary,
-                0.32f
-            ).copy(alpha = if (isDarkTheme) 0.48f else 0.36f)
-        )
-    }
-
-    Box(modifier = outerModifier) {
-        Surface(
-            shape = dockShape,
-            color = dockContainerColor,
-            border = dockBorder,
-            shadowElevation = if (isPipBoyTheme) 0.dp else if (isDarkTheme) 6.dp else 4.dp,
-            modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box {
-                if (isGlassTheme) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .align(Alignment.TopCenter)
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        Color.Transparent,
-                                        Color.White.copy(alpha = 0.96f),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            horizontal = if (isPipBoyTheme) 4.dp else 6.dp,
-                            vertical = if (isPipBoyTheme) 4.dp else 6.dp
-                        ),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val isCompactBar = destinations.size <= 6
-                    destinations.forEach { dest ->
-                        val selected = currentTab == dest
-                        val itemLabel = if (isPipBoyTheme) {
-                            when (dest) {
-                                NavDestination.HOME -> "INI"
-                                NavDestination.DISTANCE -> "MAP"
-                                NavDestination.CHAT -> "MSG"
-                                NavDestination.TREE -> "ARB"
-                                NavDestination.GAMES -> "JUE"
-                                NavDestination.OUR_LOVE -> if (bondMode == BondMode.FRIENDS) "AMI" else "VNC"
-                                NavDestination.SETTINGS -> "CFG"
-                            }
-                        } else {
-                            dest.displayLabel(bondMode)
-                        }
-
-                        val itemShape = when {
-                            isPipBoyTheme -> RoundedCornerShape(2.dp)
-                            isPokedexTheme -> RoundedCornerShape(12.dp)
-                            isGlassTheme -> RoundedCornerShape(22.dp)
-                            else -> RoundedCornerShape(20.dp)
-                        }
-                        val pillBg = when {
-                            selected && isPipBoyTheme -> MaterialTheme.colorScheme.primary
-                            selected && isPokedexTheme -> Color(0xFFFF3B4E).copy(alpha = 0.24f)
-                            selected && isGlassTheme -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f)
-                            selected -> lerp(
-                                MaterialTheme.colorScheme.primaryContainer,
-                                MaterialTheme.colorScheme.primary,
-                                if (isDarkTheme) 0.16f else 0.12f
-                            )
-                            else -> Color.Transparent
-                        }
-                        val tintColor = when {
-                            selected && isPipBoyTheme -> MaterialTheme.colorScheme.onPrimary
-                            selected && isPokedexTheme -> Color(0xFF00E5FF)
-                            selected && isGlassTheme -> MaterialTheme.colorScheme.primary
-                            selected -> if (isDarkTheme) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            }
-                            isPipBoyTheme -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
-                            isPokedexTheme -> Color(0xFF9DB5D1)
-                            isGlassTheme -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                alpha = if (isDarkTheme) 0.86f else 0.80f
-                            )
-                        }
-
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 52.dp)
-                                .minimumInteractiveComponentSize()
-                                .clip(itemShape)
-                                .background(pillBg)
-                                .then(
-                                    if (selected && isGlassTheme) {
-                                        Modifier.border(
-                                            BorderStroke(1.dp, Color.White.copy(alpha = 0.85f)),
-                                            itemShape
-                                        )
-                                    } else if (selected && isPipBoyTheme) {
-                                        Modifier.border(
-                                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                                            itemShape
-                                        )
-                                    } else if (selected && isPokedexTheme) {
-                                        Modifier.border(
-                                            BorderStroke(1.1.dp, Color(0xFF00E5FF).copy(alpha = 0.85f)),
-                                            itemShape
-                                        )
-                                    } else if (selected) {
-                                        Modifier.border(
-                                            BorderStroke(
-                                                1.dp,
-                                                MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkTheme) 0.40f else 0.28f)
-                                            ),
-                                            itemShape
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .clickable { onSelectTab(dest) }
-                                .padding(vertical = 5.dp, horizontal = 2.dp)
-                                .testTag("nav_${dest.name.lowercase()}")
-                        ) {
-                            Icon(
-                                imageVector = dest.icon,
-                                contentDescription = dest.displayLabel(bondMode),
-                                tint = tintColor,
-                                modifier = Modifier.size(if (isPipBoyTheme) 18.dp else 20.dp)
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = itemLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = AmorMetaSnasmFont,
-                                    fontSize = when {
-                                        isPipBoyTheme && isCompactBar -> 9.5.sp
-                                        isPipBoyTheme -> 8.5.sp
-                                        isCompactBar -> 10.sp
-                                        else -> 9.sp
-                                    }
-                                ),
-                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                                color = tintColor,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+            val isCompactBar = destinations.size <= 6
+            destinations.forEach { dest ->
+                val selected = currentTab == dest
+                val itemLabel = if (isPipBoyTheme) {
+                    when (dest) {
+                        NavDestination.HOME -> "INI"
+                        NavDestination.DISTANCE -> "MAP"
+                        NavDestination.CHAT -> "MSG"
+                        NavDestination.TREE -> "Árb"
+                        NavDestination.GAMES -> "JUE"
+                        NavDestination.OUR_LOVE -> if (bondMode == BondMode.FRIENDS) "AMI" else "VNC"
+                        NavDestination.SETTINGS -> "CFG"
                     }
+                } else {
+                    dest.displayLabel(bondMode)
+                }
+
+                val itemShape = when {
+                    isPipBoyTheme -> RoundedCornerShape(4.dp)
+                    isPokedexTheme -> RoundedCornerShape(12.dp)
+                    else -> RoundedCornerShape(18.dp)
+                }
+                val pillBg = when {
+                    selected && isPipBoyTheme -> MaterialTheme.colorScheme.primary
+                    selected && isPokedexTheme -> Color(0xFFFF3B4E).copy(alpha = 0.28f)
+                    selected && isGlassTheme -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.86f)
+                    selected -> MaterialTheme.colorScheme.primaryContainer.copy(
+                        alpha = if (isDarkTheme) 0.88f else 0.90f
+                    )
+                    else -> Color.Transparent
+                }
+                val tintColor = when {
+                    selected && isPipBoyTheme -> MaterialTheme.colorScheme.onPrimary
+                    selected && isPokedexTheme -> Color(0xFF00E5FF)
+                    selected && isDarkTheme -> MaterialTheme.colorScheme.onPrimaryContainer
+                    selected -> MaterialTheme.colorScheme.primary
+                    isPipBoyTheme -> MaterialTheme.colorScheme.primary.copy(alpha = 0.88f)
+                    isPokedexTheme -> Color(0xFFD0E0F5)
+                    isDarkTheme -> MaterialTheme.colorScheme.onBackground.copy(alpha = 0.88f)
+                    else -> MaterialTheme.colorScheme.onBackground.copy(alpha = 0.76f)
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 50.dp)
+                        .minimumInteractiveComponentSize()
+                        .clip(itemShape)
+                        .background(pillBg)
+                        .then(
+                            if (selected && isPipBoyTheme) {
+                                Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.primary), itemShape)
+                            } else if (selected && isPokedexTheme) {
+                                Modifier.border(BorderStroke(1.1.dp, Color(0xFF00E5FF).copy(alpha = 0.90f)), itemShape)
+                            } else if (selected) {
+                                Modifier.border(
+                                    BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkTheme) 0.45f else 0.30f)
+                                    ),
+                                    itemShape
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .clickable { onSelectTab(dest) }
+                        .padding(vertical = 5.dp, horizontal = 2.dp)
+                        .testTag("nav_${dest.name.lowercase()}")
+                ) {
+                    Icon(
+                        imageVector = dest.icon,
+                        contentDescription = dest.displayLabel(bondMode),
+                        tint = tintColor,
+                        modifier = Modifier.size(if (isPipBoyTheme) 19.dp else 21.dp)
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = itemLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = AmorMetaSnasmFont,
+                            fontSize = when {
+                                isCompactBar -> 10.sp
+                                else -> 9.sp
+                            }
+                        ),
+                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        color = tintColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

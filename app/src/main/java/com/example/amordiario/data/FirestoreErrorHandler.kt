@@ -64,7 +64,8 @@ fun formatFirestoreErrorForUser(
     exception: Throwable,
     defaultMessage: String,
     sourceLabel: String? = null,
-    context: Context? = null
+    context: Context? = null,
+    isLinkedPair: Boolean = false
 ): String {
     val causes = generateSequence(exception) { it.cause }.toList()
     val opException = causes.filterIsInstance<FirestoreOperationException>().firstOrNull()
@@ -116,11 +117,15 @@ fun formatFirestoreErrorForUser(
                     rawDetail.first().isWhitespace() -> rawDetail
                     else -> " $rawDetail"
                 }
-                s(
-                    R.string.fs_err_perm_denied_fmt,
-                    "No tienes permisos para acceder$detail. Verifica que hayas iniciado sesión con tu cuenta correcta o vuelve a vincular tu código.",
-                    detail
-                )
+                if (isLinkedPair) {
+                    "No tienes permisos para acceder$detail en este momento. Tu pareja sigue vinculada 2/2; intenta de nuevo en unos segundos."
+                } else {
+                    s(
+                        R.string.fs_err_perm_denied_fmt,
+                        "No tienes permisos para acceder$detail. Verifica que hayas iniciado sesión con tu cuenta correcta o vuelve a vincular tu código.",
+                        detail
+                    )
+                }
             }
         }
         FirebaseFirestoreException.Code.ALREADY_EXISTS ->

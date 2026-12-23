@@ -47,8 +47,8 @@ import com.example.amordiario.ui.theme.AmorReadableBodyFont
 import com.example.amordiario.util.AppSoundEffect
 
 const val CREATOR_DISCORD_HANDLE = "d4v1.xpl"
-const val APP_VERSION_SHORT = "v8.0.8"
-const val APP_VERSION_LABEL = "Amor Diario v8.0.8 (Build 10)"
+const val APP_VERSION_SHORT = "v9.0"
+const val APP_VERSION_LABEL = "Amor Diario v9.0"
 
 @Composable
 fun ContactSupportCard(modifier: Modifier = Modifier) {

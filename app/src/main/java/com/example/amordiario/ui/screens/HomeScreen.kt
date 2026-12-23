@@ -8,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -112,6 +114,7 @@ import com.example.amordiario.ui.components.amorCardColors
 import com.example.amordiario.ui.components.amorCardShape
 import com.example.amordiario.ui.components.amorControlShape
 import com.example.amordiario.ui.components.amorSubcardShape
+import com.example.amordiario.ui.components.isLiquidGlassTheme
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
@@ -189,7 +192,7 @@ fun HomeScreen(
     val isFriends = bondMode == BondMode.FRIENDS
     val isPipBoy = themePreset == AmorThemePreset.FALLOUT_VAULT3
     val isPokedex = themePreset == AmorThemePreset.POKEDEX_TRAINER
-    val isGlass = themePreset == AmorThemePreset.LIQUID_GLASS
+    val isGlass = isLiquidGlassTheme()
     val myName = profile?.boyfriendName ?: stringResource(R.string.common_you)
     val partnerName = profile?.girlfriendNickname?.ifBlank { profile.girlfriendName }
         ?: stringResource(if (isFriends) R.string.common_best_friend else R.string.common_my_love)
@@ -208,12 +211,13 @@ fun HomeScreen(
 
     val daysTogether = remember(profile?.anniversaryMillis) {
         val start = profile?.anniversaryMillis ?: System.currentTimeMillis()
-        max(1L, TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - start))
+        com.example.amordiario.data.CalendarDateHelper.daysTogether(start)
     }
-    val daysToReunion = remember(coupleRoom?.reunionMillis, profile?.reunionMillis) {
-        val target = coupleRoom?.reunionMillis ?: profile?.reunionMillis ?: System.currentTimeMillis()
-        max(0L, TimeUnit.MILLISECONDS.toDays(target - System.currentTimeMillis()))
+    val signedReunionDays = remember(coupleRoom?.reunionMillis, profile?.reunionMillis) {
+        val target = coupleRoom?.reunionMillis ?: profile?.reunionMillis
+        com.example.amordiario.data.CalendarDateHelper.signedDaysUntilReunion(target)
     }
+    val daysToReunion = (signedReunionDays ?: 0L).coerceAtLeast(0L)
 
     val selfStatus = coupleMembers.firstOrNull { it.userId == currentUserId }
     val partnerStatus = coupleMembers.firstOrNull { it.userId != currentUserId }
@@ -308,8 +312,8 @@ fun HomeScreen(
 
     val pillShape = when {
         isPipBoy -> RoundedCornerShape(2.dp)
-        isPokedex -> RoundedCornerShape(10.dp)
-        else -> RoundedCornerShape(999.dp)
+        isPokedex -> RoundedCornerShape(topStart = 12.dp, topEnd = 4.dp, bottomEnd = 12.dp, bottomStart = 4.dp)
+        else -> RoundedCornerShape(topStart = 14.dp, topEnd = 4.dp, bottomEnd = 14.dp, bottomStart = 4.dp)
     }
     val headerPrimaryInk = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
     val headerSubInk = when {
@@ -385,7 +389,13 @@ fun HomeScreen(
                             }
                             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = if (isNearbyMode) "WISHES: $pendingWishes" else "REUNION: ${daysToReunion}D",
+                                    text = when {
+                                        isNearbyMode -> "WISHES: $pendingWishes"
+                                        signedReunionDays == null -> "REUNION: —"
+                                        signedReunionDays < 0L -> "REUNION: PAST"
+                                        signedReunionDays == 0L -> "REUNION: TODAY"
+                                        else -> "REUNION: ${signedReunionDays}D"
+                                    },
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.tertiary,
                                     fontWeight = FontWeight.Bold
@@ -550,10 +560,12 @@ fun HomeScreen(
                             }
                             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = if (isNearbyMode) {
-                                        stringResource(R.string.home_pokedex_wishes_fmt, pendingWishes)
-                                    } else {
-                                        stringResource(R.string.home_pokedex_reunion_fmt, daysToReunion)
+                                    text = when {
+                                        isNearbyMode -> stringResource(R.string.home_pokedex_wishes_fmt, pendingWishes)
+                                        signedReunionDays == null -> "REENCUENTRO: —"
+                                        signedReunionDays < 0L -> "REENCUENTRO: PASADA"
+                                        signedReunionDays == 0L -> "REENCUENTRO: HOY"
+                                        else -> stringResource(R.string.home_pokedex_reunion_fmt, daysToReunion)
                                     },
                                     style = MaterialTheme.typography.labelLarge.copy(fontFamily = AmorMetaSnasmFont),
                                     color = Color(0xFFFFD447),
@@ -695,7 +707,13 @@ fun HomeScreen(
                             ) {
                                 GlassMiniMetricTile(
                                     label = stringResource(if (isNearbyMode) R.string.home_metric_wishes else R.string.home_reunion_title),
-                                    value = if (isNearbyMode) "$pendingWishes" else stringResource(R.string.home_days_long_fmt, daysToReunion),
+                                    value = when {
+                                        isNearbyMode -> "$pendingWishes"
+                                        signedReunionDays == null -> "—"
+                                        signedReunionDays < 0L -> "Pasada"
+                                        signedReunionDays == 0L -> "¡Hoy!"
+                                        else -> stringResource(R.string.home_days_long_fmt, daysToReunion)
+                                    },
                                     accent = MaterialTheme.colorScheme.secondary
                                 )
                                 GlassMiniMetricTile(
@@ -769,20 +787,25 @@ fun HomeScreen(
                             Surface(
                                 onClick = { onToggleRelationshipMode(if (isNearbyMode) "distance" else "nearby") },
                                 shape = pillShape,
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                                modifier = Modifier.testTag("home_relationship_mode_chip")
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("home_relationship_mode_chip")
                             ) {
-                                Text(
-                                    text = if (isNearbyMode) {
-                                        "🏡 " + stringResource(R.string.home_mode_nearby)
-                                    } else {
-                                        "🌍 " + stringResource(R.string.home_mode_distance)
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (isNearbyMode) {
+                                            "🏡 " + stringResource(R.string.home_mode_nearby)
+                                        } else {
+                                            "🌍 " + stringResource(R.string.home_mode_distance)
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -827,7 +850,13 @@ fun HomeScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = if (isNearbyMode) "$pendingWishes" else stringResource(R.string.home_days_short_fmt, daysToReunion),
+                                        text = when {
+                                            isNearbyMode -> "$pendingWishes"
+                                            signedReunionDays == null -> "—"
+                                            signedReunionDays < 0L -> "Pasada"
+                                            signedReunionDays == 0L -> "¡Hoy!"
+                                            else -> stringResource(R.string.home_days_short_fmt, daysToReunion)
+                                        },
                                         style = MaterialTheme.typography.titleSmall.copy(fontFamily = AmorMetaSnasmFont),
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -1077,7 +1106,7 @@ fun HomeScreen(
                         color = if (isCurrent) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
-                            MaterialTheme.colorScheme.surface.copy(alpha = if (isGlass) 0.65f else 0.92f)
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isGlass) 0.68f else 0.72f)
                         },
                         border = if (isCurrent) {
                             BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
@@ -1717,31 +1746,40 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
 
-                            Row(
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 OutlinedButton(
                                     onClick = { onOpenHubTab(1) },
                                     shape = amorControlShape(),
                                     modifier = Modifier
-                                        .weight(1f)
                                         .heightIn(min = 48.dp)
                                         .testTag("home_quick_guide_pet_button")
                                 ) {
                                     Icon(Icons.Default.Pets, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.home_quick_guide_pet_btn), maxLines = 1)
+                                    Text(
+                                        text = stringResource(R.string.home_quick_guide_pet_btn),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                                 Button(
                                     onClick = onDismissQuickGuide,
                                     shape = amorControlShape(),
                                     modifier = Modifier
-                                        .weight(1f)
                                         .heightIn(min = 48.dp)
                                         .testTag("home_quick_guide_dismiss_button")
                                 ) {
-                                    Text(stringResource(R.string.home_quick_guide_ok_btn), fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text(
+                                        text = stringResource(R.string.home_quick_guide_ok_btn),
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }

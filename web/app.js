@@ -17,17 +17,24 @@ import {
   getThemePreset,
   getToneTag,
   loadThemePrefs,
+  resolveThemeState,
   saveThemePrefs
 } from "./themes.js";
 import {
   ambientBg,
+  getSoundVolume,
   installAudioUnlock,
   isAnimationsEnabled,
+  isChristmasMusicEnabled,
   isSoundEnabled,
   playSound,
+  playTabSound,
   runEntrySplash,
   setAnimationsEnabled,
+  setChristmasMusicEnabled,
   setSoundEnabled,
+  setSoundVolume,
+  stopAllAudio,
   syncAnimationDataset,
   triggerHeartPulse
 } from "./effects.js";
@@ -83,7 +90,7 @@ const voiceRecorder = new WebVoiceRecorder();
 const voicePlayer = new WebVoicePlayer();
 
 // ---------------------------------------------------------------------------
-// Constants matching Android com.example.amordiario (v8.0.9 Build 11)
+// Constants matching Android com.example.amordiario (v9.0)
 // ---------------------------------------------------------------------------
 const FIRESTORE_DB_ID = "ai-studio-android-amordiar-1a8c6604-314f-4792-bf00-a9ec158ac92f";
 const CACHE_KEY = "amor_diario_web_cache_v8";
@@ -95,7 +102,17 @@ const GIFT_PREFIX = "xmas_gift|";
 const TIMELOCK_PREFIX = "timelock|";
 const THINKING_CATEGORY = "thinking_now";
 const CHAT_EDIT_CATEGORY = "chat_edit";
+const CHAT_BG_CATEGORY = "chat_bg_config";
 const PARTNER_AVATAR_CACHE_KEY = "amor_diario_partner_avatar_v1";
+const SELF_AVATAR_CACHE_KEY = "amor_diario_self_avatar_v1";
+const CHAT_BG_CACHE_KEY = "amor_diario_chat_bg_v1";
+const MAX_CHAT_BG_BASE64 = 240000;
+const CHAT_BG_PRESETS = [
+  { id: "default", emoji: "✨", labelEs: "Tema", labelEn: "Theme" },
+  { id: "night", emoji: "🌙", labelEs: "Noche suave", labelEn: "Soft night" },
+  { id: "sunset", emoji: "🌅", labelEs: "Atardecer", labelEn: "Sunset" },
+  { id: "mesh", emoji: "◈", labelEs: "Malla sutil", labelEn: "Subtle mesh" }
+];
 const WEEKLY_TARGET = 14;
 
 const MOODS = [
@@ -526,7 +543,9 @@ const state = {
   prefs: initialPrefs,
   themePrefs: loadThemePrefs(),
   themeFilter: null,
-  lastAppliedThemeSyncMs: 0,
+  lastAppliedThemeSyncMs: (() => {
+    try { return Number(localStorage.getItem("amor_diario_theme_sync_ms") || 0) || 0; } catch { return 0; }
+  })(),
   moodNoteDraft: "",
   moodNoteDirty: false,
   online: navigator.onLine,
@@ -605,7 +624,18 @@ const state = {
     lastReadSentMs: 0,
     isSendCooldown: false,
     highlightMsgId: "",
-    presenceTimerId: null
+    presenceTimerId: null,
+    showBgPicker: false,
+    bgUploading: false,
+    bgError: "",
+    bgFailedKey: "",
+    bgState: null
+  },
+  gps: {
+    loading: false,
+    error: "",
+    accuracy: null,
+    lastAtMs: 0
   },
   games: createInitialGamesState(),
   localWeekly3DScores: loadLocalWeekly3DScores()
@@ -727,7 +757,7 @@ function computeStats() {
   }
 
   for (const mem of state.memories) {
-    if (mem.id === TREE_DOC_ID || mem.category === TREE_CATEGORY || mem.category === CHAT_EDIT_CATEGORY) continue;
+    if (mem.id === TREE_DOC_ID || mem.category === TREE_CATEGORY || mem.category === CHAT_EDIT_CATEGORY || mem.category === CHAT_BG_CATEGORY || (typeof mem.category === "string" && mem.category.startsWith("turngame_"))) continue;
     const ts = mem.createdAtMs || mem.eventTimestamp || 0;
     if (mem.category === THINKING_CATEGORY) {
       if (ts >= start && ts < end) moodsShared++;
@@ -879,10 +909,13 @@ function showToast(msg) {
 function describeFirebaseError(err, area = "firestore") {
   const code = err?.code || "unknown";
   if (code === "permission-denied") {
+    const linked = Boolean(typeof getPartnerMember === "function" && getPartnerMember());
     return {
       code,
       area,
-      message: "Permiso denegado en Firestore. Verifica que tu cuenta pertenezca al mismo Couple ID y que estés autenticado con Google."
+      message: linked
+        ? `No tienes permisos para acceder a ${area} en este momento. Tu pareja sigue vinculada 2/2; intenta de nuevo en unos segundos.`
+        : `Permiso denegado en ${area}. Verifica que tu cuenta pertenezca al mismo Couple ID y que estés autenticado con Google.`
     };
   }
   if (code === "unavailable" || code === "network-request-failed") {
@@ -1876,6 +1909,11 @@ function subscribeToCoupleRoom(coupleId, user) {
         moodNote: data.moodNote || "",
         avatarBase64: data.avatarBase64 || null,
         photoUrl: data.photoUrl || null,
+        latitude: typeof data.latitude === "number" && Number.isFinite(data.latitude) ? data.latitude : null,
+        longitude: typeof data.longitude === "number" && Number.isFinite(data.longitude) ? data.longitude : null,
+        cityLabel: data.cityLabel || "",
+        locationShared: Boolean(data.locationShared),
+        locationUpdatedAtMillis: Number(data.locationUpdatedAtMillis || 0),
         onlineNow: Boolean(data.onlineNow),
         lastActiveAtMillis: Number(data.lastActiveAtMillis || 0),
         typingUntilMillis: Number(data.typingUntilMillis || 0),
@@ -1924,6 +1962,7 @@ function subscribeToCoupleRoom(coupleId, user) {
         const remoteMs = Number(parsed.updatedAtMs || remoteTheme.eventTimestamp || 0);
         if (remoteMs > state.lastAppliedThemeSyncMs) {
           state.lastAppliedThemeSyncMs = remoteMs;
+          try { localStorage.setItem("amor_diario_theme_sync_ms", String(remoteMs)); } catch { /* ignore */ }
           const next = {
             themePreset: getThemePreset(parsed.themePreset || state.themePrefs.themePreset).key,
             colorAccentPreset: getColorAccent(parsed.colorAccentPreset || state.themePrefs.colorAccentPreset).key,
@@ -1936,6 +1975,17 @@ function subscribeToCoupleRoom(coupleId, user) {
         }
       } catch {
         // ignore malformed theme json
+      }
+    }
+
+    // Apply latest shared chat background config from either partner
+    const remoteBg = extractLatestRemoteChatBg(list);
+    if (remoteBg) {
+      const localBg = state.chat.bgState || loadCachedChatBg();
+      if (!localBg || remoteBg.updatedAtMs >= Number(localBg.updatedAtMs || 0)) {
+        state.chat.bgState = remoteBg;
+        state.chat.bgFailedKey = "";
+        saveCachedChatBg(remoteBg);
       }
     }
 
@@ -1996,7 +2046,18 @@ function subscribeToCoupleRoom(coupleId, user) {
     }
     state.chat.lastActionSentBySelf = false;
     if (hasNewPartnerMsg) {
-      playSound("MSG_RECEIVED");
+      const latestNew = newPartnerMsgs[newPartnerMsgs.length - 1];
+      const incomingText = String(latestNew?.messageText || "");
+      const isLetter = latestNew?.msgType === "letter" || incomingText.startsWith("[CARTA_ROMANTICA]:");
+      if (latestNew?.msgType === "hug") {
+        playSound("HEARTBEAT");
+      } else if (latestNew?.msgType === "voice") {
+        playSound("WHISPER");
+      } else if (isLetter) {
+        playSound("LETTER_RECEIVED");
+      } else {
+        playSound("MSG_RECEIVED");
+      }
     }
     persistCache();
     render();
@@ -2352,6 +2413,21 @@ async function updateMyPresence(patch = {}) {
     if (typeof patch.typingUntilMillis === "number") payload.typingUntilMillis = Math.max(0, Math.floor(patch.typingUntilMillis));
     if (typeof patch.lastReadChatMillis === "number") payload.lastReadChatMillis = Math.max(0, Math.floor(patch.lastReadChatMillis));
     if (typeof patch.readReceiptsEnabled === "boolean") payload.readReceiptsEnabled = patch.readReceiptsEnabled;
+    if (Object.prototype.hasOwnProperty.call(patch, "avatarBase64")) payload.avatarBase64 = patch.avatarBase64;
+    if (Object.prototype.hasOwnProperty.call(patch, "photoUrl")) payload.photoUrl = patch.photoUrl;
+    if (typeof patch.latitude === "number" && Number.isFinite(patch.latitude)) {
+      payload.latitude = Math.max(-90, Math.min(90, patch.latitude));
+    }
+    if (typeof patch.longitude === "number" && Number.isFinite(patch.longitude)) {
+      payload.longitude = Math.max(-180, Math.min(180, patch.longitude));
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, "cityLabel")) {
+      payload.cityLabel = patch.cityLabel ? String(patch.cityLabel).trim().slice(0, 80) : null;
+    }
+    if (typeof patch.locationShared === "boolean") payload.locationShared = patch.locationShared;
+    if (typeof patch.locationUpdatedAtMillis === "number" && Number.isFinite(patch.locationUpdatedAtMillis)) {
+      payload.locationUpdatedAtMillis = Math.max(0, Math.floor(patch.locationUpdatedAtMillis));
+    }
     if (patch.lastHugAtNow) payload.lastHugAt = fsMod.serverTimestamp();
 
     const keys = Object.keys(payload);
@@ -2378,6 +2454,164 @@ async function updateMyPresence(patch = {}) {
   } catch (err) {
     console.warn("updateMyPresence skipped:", err);
     return false;
+  }
+}
+
+function loadCachedSelfAvatar() {
+  try {
+    const raw = localStorage.getItem(SELF_AVATAR_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && (parsed.avatarBase64 || parsed.photoUrl)) return parsed;
+  } catch { /* ignore */ }
+  return null;
+}
+
+function saveCachedSelfAvatar(avatarBase64, photoUrl) {
+  try {
+    if (!avatarBase64 && !photoUrl) {
+      localStorage.removeItem(SELF_AVATAR_CACHE_KEY);
+      return;
+    }
+    localStorage.setItem(SELF_AVATAR_CACHE_KEY, JSON.stringify({
+      avatarBase64: avatarBase64 ? sanitizeBase64(avatarBase64).slice(0, 120000) : null,
+      photoUrl: typeof photoUrl === "string" && /^https?:\/\//i.test(photoUrl) ? photoUrl.trim().slice(0, 500) : null,
+      updatedAtMs: Date.now()
+    }));
+  } catch { /* ignore */ }
+}
+
+function compressAvatarFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !/^image\//i.test(file.type || "")) {
+      reject(new Error("Selecciona una imagen válida."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("No se pudo leer la imagen."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Formato de imagen no compatible."));
+      img.onload = () => {
+        const maxSide = 220;
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round((img.width || maxSide) * scale));
+        const h = Math.max(1, Math.round((img.height || maxSide) * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        let b64 = canvas.toDataURL("image/jpeg", 0.78).split(",")[1] || "";
+        if (b64.length > 90000) {
+          b64 = canvas.toDataURL("image/jpeg", 0.56).split(",")[1] || "";
+        }
+        resolve(b64.slice(0, 120000));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function updateMyAvatarInCloud(avatarBase64, photoUrl = null) {
+  const uid = myUid();
+  const cleanB64 = avatarBase64 ? sanitizeBase64(avatarBase64).slice(0, 120000) : null;
+  const cleanUrl = typeof photoUrl === "string" && /^https?:\/\//i.test(photoUrl) ? photoUrl.trim().slice(0, 500) : null;
+  saveCachedSelfAvatar(cleanB64, cleanUrl);
+  const idx = state.members.findIndex((m) => m.userId === uid);
+  if (idx >= 0) {
+    state.members[idx] = { ...state.members[idx], avatarBase64: cleanB64, photoUrl: cleanUrl };
+  } else if (uid) {
+    state.members.push({ userId: uid, displayName: state.user?.displayName || state.profile?.boyfriendName || "Tú", avatarBase64: cleanB64, photoUrl: cleanUrl });
+  }
+  persistCache();
+  render();
+  if (isCloudReady()) {
+    const ok = await updateMyPresence({ avatarBase64: cleanB64, photoUrl: cleanUrl });
+    if (ok) {
+      playSound("SUCCESS");
+      showToast(cleanB64 ? "Foto de perfil actualizada ✨" : "Foto de perfil restaurada");
+    } else {
+      showToast("Foto guardada localmente; se sincronizará al conectar.");
+    }
+  } else {
+    showToast(cleanB64 ? "Foto guardada localmente ✨" : "Foto restaurada");
+  }
+}
+
+function computeDistanceKmWeb(lat1, lon1, lat2, lon2) {
+  if (![lat1, lon1, lat2, lon2].every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+  const R = 6371;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function requestPositionPromise(opts) {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, opts);
+  });
+}
+
+async function captureAndSyncWebGps() {
+  if (state.gps.loading) return;
+  if (!navigator.geolocation) {
+    state.gps.error = "Este navegador no soporta geolocalización.";
+    render();
+    return;
+  }
+  state.gps.loading = true;
+  state.gps.error = "";
+  render();
+  try {
+    let pos;
+    try {
+      pos = await requestPositionPromise({ enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+    } catch (firstErr) {
+      if (firstErr?.code === 1) throw firstErr;
+      // Fallback to faster low-accuracy fix if high-accuracy times out
+      pos = await requestPositionPromise({ enableHighAccuracy: false, timeout: 10000, maximumAge: 180000 });
+    }
+    const lat = Number(pos.coords?.latitude);
+    const lng = Number(pos.coords?.longitude);
+    const accuracy = Math.round(Number(pos.coords?.accuracy || 0));
+    const now = Date.now();
+    state.gps = { loading: false, error: "", accuracy, lastAtMs: now };
+    const uid = myUid();
+    const cityLabel = `${lat.toFixed(3)}, ${lng.toFixed(3)}`;
+    const idx = state.members.findIndex((m) => m.userId === uid);
+    if (idx >= 0) {
+      state.members[idx] = { ...state.members[idx], latitude: lat, longitude: lng, cityLabel, locationShared: true, locationUpdatedAtMillis: now };
+    }
+    persistCache();
+    render();
+    if (isCloudReady()) {
+      await updateMyPresence({
+        latitude: lat,
+        longitude: lng,
+        cityLabel,
+        locationShared: true,
+        locationUpdatedAtMillis: now
+      });
+    }
+    playSound("SUCCESS");
+    showToast(`Ubicación actualizada (±${accuracy} m) 📍`);
+  } catch (err) {
+    const code = Number(err?.code || 0);
+    const msg = code === 1
+      ? "Permiso de ubicación denegado. Actívalo en el navegador."
+      : code === 2
+        ? "Señal GPS no disponible en este momento."
+        : code === 3
+          ? "Tiempo de espera agotado al obtener GPS. Reintenta al aire libre."
+          : "No se pudo obtener tu ubicación.";
+    state.gps = { ...state.gps, loading: false, error: msg };
+    playSound("ERROR");
+    showToast(msg);
+    render();
   }
 }
 
@@ -2547,7 +2781,16 @@ async function sendChatMessage(rawTextOrOpts, legacyStickerEmoji = null) {
       return false;
     }
   }
-  playSound(msgType === "hug" ? "HEARTBEAT" : msgType === "voice" ? "WHISPER" : "MSG_SENT");
+  const isLetterSent = msgType === "letter" || String(text || "").startsWith("[CARTA_ROMANTICA]:");
+  playSound(
+    msgType === "hug"
+      ? "HEARTBEAT"
+      : msgType === "voice"
+        ? "WHISPER"
+        : isLetterSent
+          ? "LETTER_SENT"
+          : "MSG_SENT"
+  );
   if (msgType !== "text") triggerHeartPulse();
   showToast(t(state.lang, "chatSentToast"));
   return true;
@@ -2567,7 +2810,7 @@ async function reactToChatMessage(msg, emoji) {
     playSound("HEARTBEAT");
     triggerHeartPulse();
   } else {
-    playSound("CHIP_SELECT");
+    playSound("CHAT_REACTION");
   }
   persistCache();
   render();
@@ -2607,6 +2850,270 @@ function getChatEditsMap() {
     }
   }
   return map;
+}
+
+function normalizeChatBgPreset(raw) {
+  const key = String(raw || "").trim().toLowerCase();
+  if (key === "night" || key === "sunset" || key === "mesh" || key === "custom") return key;
+  return "default";
+}
+
+function detectChatBgMime(b64) {
+  if (typeof b64 === "string" && b64.startsWith("UklGR")) return "image/webp";
+  return "image/jpeg";
+}
+
+function sanitizeChatBgBase64(raw) {
+  const clean = sanitizeBase64(raw);
+  if (!clean || clean.length > MAX_CHAT_BG_BASE64) return null;
+  return clean;
+}
+
+function loadCachedChatBg() {
+  try {
+    const raw = localStorage.getItem(CHAT_BG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    const preset = normalizeChatBgPreset(parsed.preset);
+    const b64 = preset === "custom" ? sanitizeChatBgBase64(parsed.imageBase64) : null;
+    return {
+      preset: preset === "custom" && !b64 ? "default" : preset,
+      imageBase64: b64,
+      updatedAtMs: Number(parsed.updatedAtMs || 0),
+      authorUid: String(parsed.authorUid || ""),
+      authorName: String(parsed.authorName || "")
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedChatBg(cfg) {
+  try {
+    if (!cfg || (cfg.preset === "default" && !cfg.updatedAtMs)) {
+      localStorage.removeItem(CHAT_BG_CACHE_KEY);
+      return;
+    }
+    const preset = normalizeChatBgPreset(cfg.preset);
+    const b64 = preset === "custom" ? sanitizeChatBgBase64(cfg.imageBase64) : null;
+    localStorage.setItem(CHAT_BG_CACHE_KEY, JSON.stringify({
+      preset: preset === "custom" && !b64 ? "default" : preset,
+      imageBase64: b64,
+      updatedAtMs: Number(cfg.updatedAtMs || Date.now()),
+      authorUid: String(cfg.authorUid || ""),
+      authorName: String(cfg.authorName || "").slice(0, 60)
+    }));
+  } catch {
+    // quota fallback: keep preset only
+    try {
+      const preset = normalizeChatBgPreset(cfg?.preset);
+      localStorage.setItem(CHAT_BG_CACHE_KEY, JSON.stringify({
+        preset: preset === "custom" ? "default" : preset,
+        imageBase64: null,
+        updatedAtMs: Number(cfg?.updatedAtMs || Date.now()),
+        authorUid: String(cfg?.authorUid || ""),
+        authorName: String(cfg?.authorName || "").slice(0, 60)
+      }));
+    } catch { /* ignore */ }
+  }
+}
+
+function extractLatestRemoteChatBg(list) {
+  if (!Array.isArray(list) || list.length === 0) return null;
+  let best = null;
+  for (const mem of list) {
+    if (!mem || mem.category !== CHAT_BG_CATEGORY || mem.memoryType !== "tastes") continue;
+    let parsedBody = {};
+    if (typeof mem.body === "string" && mem.body.trim().startsWith("{")) {
+      try { parsedBody = JSON.parse(mem.body); } catch { parsedBody = {}; }
+    }
+    const ts = Number(parsedBody.updatedAtMs || mem.eventTimestamp || mem.updatedAtMs || mem.createdAtMs || 0);
+    if (best && ts < best.updatedAtMs) continue;
+    const rawPreset = normalizeChatBgPreset(parsedBody.preset || mem.title);
+    const b64 = rawPreset === "custom" ? sanitizeChatBgBase64(mem.imageBase64) : null;
+    best = {
+      preset: rawPreset === "custom" && !b64 ? "default" : rawPreset,
+      imageBase64: b64,
+      updatedAtMs: ts,
+      authorUid: String(mem.authorUid || ""),
+      authorName: String(parsedBody.authorName || "").slice(0, 60)
+    };
+  }
+  return best;
+}
+
+function getEffectiveChatBg() {
+  if (!state.chat.bgState) {
+    state.chat.bgState = loadCachedChatBg() || { preset: "default", imageBase64: null, updatedAtMs: 0, authorUid: "", authorName: "" };
+  }
+  const remote = extractLatestRemoteChatBg(state.memories);
+  const local = state.chat.bgState;
+  const chosen = (remote && Number(remote.updatedAtMs || 0) >= Number(local?.updatedAtMs || 0))
+    ? remote
+    : local;
+  if (!chosen) return { preset: "default", imageBase64: null, updatedAtMs: 0, authorUid: "", authorName: "" };
+  if (chosen.preset === "custom" && (!chosen.imageBase64 || state.chat.bgFailedKey === `${chosen.updatedAtMs}_${chosen.imageBase64.length}`)) {
+    return { ...chosen, preset: "default", imageBase64: null };
+  }
+  return chosen;
+}
+
+function compressChatBgFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !/^image\//i.test(file.type || "")) {
+      reject(new Error(state.lang === "en" ? "Select a valid image file." : "Selecciona una imagen válida."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(state.lang === "en" ? "Could not read image." : "No se pudo leer la imagen."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error(state.lang === "en" ? "Unsupported image format." : "Formato de imagen no compatible."));
+      img.onload = () => {
+        const attempts = [
+          { maxSide: 720, mime: "image/webp", q: 0.72 },
+          { maxSide: 640, mime: "image/webp", q: 0.56 },
+          { maxSide: 720, mime: "image/jpeg", q: 0.72 },
+          { maxSide: 600, mime: "image/jpeg", q: 0.58 },
+          { maxSide: 520, mime: "image/jpeg", q: 0.5 }
+        ];
+        let best = "";
+        for (const a of attempts) {
+          const scale = Math.min(1, a.maxSide / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || a.maxSide) * scale));
+          const h = Math.max(1, Math.round((img.height || a.maxSide) * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL(a.mime, a.q);
+          if (a.mime === "image/webp" && !dataUrl.startsWith("data:image/webp")) continue;
+          const b64 = dataUrl.split(",")[1] || "";
+          if (b64 && b64.length <= MAX_CHAT_BG_BASE64 - 20000) {
+            resolve(b64);
+            return;
+          }
+          if (!best || (b64 && b64.length < best.length)) best = b64;
+        }
+        if (best && best.length <= MAX_CHAT_BG_BASE64) {
+          resolve(best);
+        } else {
+          reject(new Error(state.lang === "en" ? "Image is too large even after compression." : "La imagen es demasiado pesada incluso comprimida."));
+        }
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function applyAndSyncChatBg({ preset, imageBase64 = null }) {
+  const isEn = state.lang === "en";
+  const uid = myUid() || "local";
+  const cleanPreset = normalizeChatBgPreset(preset);
+  const cleanB64 = cleanPreset === "custom" ? sanitizeChatBgBase64(imageBase64) : null;
+  if (cleanPreset === "custom" && !cleanB64) {
+    state.chat.bgError = isEn ? "Could not load selected photo." : "No se pudo cargar la foto seleccionada.";
+    render();
+    return false;
+  }
+  const now = Date.now();
+  const selfName = (
+    getSelfMemberStatus()?.displayName ||
+    state.user?.displayName ||
+    state.profile?.boyfriendName ||
+    (isEn ? "You" : "Tú")
+  ).slice(0, 60);
+  const nextCfg = {
+    preset: cleanPreset,
+    imageBase64: cleanB64,
+    updatedAtMs: now,
+    authorUid: uid,
+    authorName: selfName
+  };
+  state.chat.bgError = "";
+  state.chat.bgFailedKey = "";
+  state.chat.bgState = nextCfg;
+  saveCachedChatBg(nextCfg);
+
+  const safeUid = uid.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || "user";
+  const docId = `chatbg_${safeUid}`;
+  const docIdTarget = resolveCoupleDocId(state.profile?.coupleId || "") || "preview";
+  const bodyJson = JSON.stringify({
+    preset: cleanPreset,
+    updatedAtMs: now,
+    authorName: selfName
+  }).slice(0, 4000);
+  const knownExists = state.memories.some((m) => m.id === docId);
+  const optimistic = {
+    id: docId,
+    coupleId: docIdTarget,
+    authorUid: uid,
+    memberUids: memberUids(),
+    memoryType: "tastes",
+    title: cleanPreset,
+    body: bodyJson,
+    category: CHAT_BG_CATEGORY,
+    emoji: "🖼️",
+    imageBase64: cleanB64,
+    eventTimestamp: now,
+    createdAtMs: now,
+    updatedAtMs: now
+  };
+  state.memories = [...state.memories.filter((m) => m.id !== docId), optimistic];
+  persistCache();
+  render();
+
+  if (!isCloudReady()) {
+    playSound("SUCCESS");
+    showToast(isEn ? "Chat background saved locally." : "Fondo del chat guardado localmente.");
+    return true;
+  }
+  try {
+    const createPayload = {
+      coupleId: docIdTarget,
+      authorUid: uid,
+      memberUids: memberUids(),
+      memoryType: "tastes",
+      title: cleanPreset,
+      body: bodyJson,
+      category: CHAT_BG_CATEGORY,
+      emoji: "🖼️",
+      imageBase64: cleanB64,
+      eventTimestamp: now,
+      createdAt: fsMod.serverTimestamp(),
+      updatedAt: fsMod.serverTimestamp()
+    };
+    const updatePayload = {
+      title: cleanPreset,
+      body: bodyJson,
+      category: CHAT_BG_CATEGORY,
+      emoji: "🖼️",
+      imageBase64: cleanB64,
+      eventTimestamp: now,
+      updatedAt: fsMod.serverTimestamp()
+    };
+    await upsertMemoryNoGetWeb(docIdTarget, docId, knownExists, createPayload, updatePayload);
+    state.syncError = null;
+    playSound("SUCCESS");
+    showToast(
+      cleanPreset === "default"
+        ? (isEn ? "Chat background reset." : "Fondo del chat restaurado.")
+        : (isEn ? "Chat background synced." : "Fondo del chat sincronizado.")
+    );
+    return true;
+  } catch (err) {
+    console.warn("applyAndSyncChatBg failed:", err);
+    const info = describeFirebaseError(err, "memories");
+    state.chat.bgError = info.message;
+    state.syncError = info;
+    playSound("ERROR");
+    showToast(info.message);
+    render();
+    return false;
+  }
 }
 
 async function editChatMessage(msg, rawNewText) {
@@ -2649,31 +3156,24 @@ async function editChatMessage(msg, rawNewText) {
     return true;
   }
   try {
-    const { db, fsMod } = state.fb;
-    const ref = fsMod.doc(db, "couples", docId, "memories", editDocId);
-    const snap = await fsMod.getDoc(ref);
-    if (snap.exists()) {
-      await fsMod.updateDoc(ref, {
-        title: optimistic.title,
-        body: cleanText,
-        category: CHAT_EDIT_CATEGORY,
-        eventTimestamp: editedAt,
-        updatedAt: fsMod.serverTimestamp()
-      });
-    } else {
-      await fsMod.setDoc(ref, {
-        coupleId: docId,
-        authorUid: uid,
-        memberUids: memberUids(),
-        memoryType: "tastes",
-        title: optimistic.title,
-        body: cleanText,
-        category: CHAT_EDIT_CATEGORY,
-        eventTimestamp: editedAt,
-        createdAt: fsMod.serverTimestamp(),
-        updatedAt: fsMod.serverTimestamp()
-      });
-    }
+    await upsertMemoryNoGetWeb(docId, editDocId, Boolean(prevMem), {
+      coupleId: docId,
+      authorUid: uid,
+      memberUids: memberUids(),
+      memoryType: "tastes",
+      title: optimistic.title,
+      body: cleanText,
+      category: CHAT_EDIT_CATEGORY,
+      eventTimestamp: editedAt,
+      createdAt: fsMod.serverTimestamp(),
+      updatedAt: fsMod.serverTimestamp()
+    }, {
+      title: optimistic.title,
+      body: cleanText,
+      category: CHAT_EDIT_CATEGORY,
+      eventTimestamp: editedAt,
+      updatedAt: fsMod.serverTimestamp()
+    });
     state.syncError = null;
     playSound("SUCCESS");
     return true;
@@ -3448,7 +3948,13 @@ function renderCoupleViewWrapper() {
   const partnerMember = getPartnerMember();
   const annivMs = Number(state.profile?.anniversaryMillis || 0) || null;
   const reunMs = Number(state.couple?.reunionMillis || state.profile?.reunionMillis || 0) || null;
-  const daysTogether = annivMs ? Math.max(1, Math.floor((effectiveNow() - annivMs) / 86400000) + 1) : 1;
+  const daysTogether = annivMs ? (() => {
+    const aD = new Date(annivMs);
+    const nD = new Date(effectiveNow());
+    const aUtc = Date.UTC(annivMs % 86400000 === 0 ? aD.getUTCFullYear() : aD.getFullYear(), annivMs % 86400000 === 0 ? aD.getUTCMonth() : aD.getMonth(), annivMs % 86400000 === 0 ? aD.getUTCDate() : aD.getDate(), 12);
+    const nUtc = Date.UTC(nD.getFullYear(), nD.getMonth(), nD.getDate(), 12);
+    return Math.max(1, Math.round((nUtc - aUtc) / 86400000) + 1);
+  })() : 1;
 
   return renderCoupleView({
     el,
@@ -3536,6 +4042,7 @@ function renderGamesViewWrapper() {
       render();
     },
     onAddWeekly3DPoints: (forMe, delta, currentDisplayed) => recordWeekly3DGameScore(forMe, delta, currentDisplayed),
+    onSaveTurnGame: (gameKey, title, jsonBody, emoji) => saveTurnGameStateToCloud(gameKey, title, jsonBody, emoji),
     onShareQuizToChat: async (summary) => {
       await sendChatMessage({ text: summary, stickerEmoji: "✨", msgType: "quiz" });
       setTab("chat");
@@ -3872,16 +4379,111 @@ async function saveMoodNote(rawNote) {
   showToast(cleanNote ? "Nota rápida diaria guardada 💌" : "Nota rápida borrada");
 }
 
+async function upsertMemoryNoGetWeb(coupleId, docId, knownExists, createPayload, updatePayload) {
+  const { db, fsMod } = state.fb;
+  const ref = fsMod.doc(db, "couples", coupleId, "memories", docId);
+  if (knownExists) {
+    try {
+      await fsMod.updateDoc(ref, updatePayload);
+      return;
+    } catch (err) {
+      if (err?.code === "not-found" || err?.code === "permission-denied") {
+        await fsMod.setDoc(ref, createPayload);
+        return;
+      }
+      throw err;
+    }
+  }
+  try {
+    await fsMod.setDoc(ref, createPayload);
+  } catch (err) {
+    if (err?.code === "permission-denied" || err?.code === "already-exists") {
+      await fsMod.updateDoc(ref, updatePayload);
+      return;
+    }
+    throw err;
+  }
+}
+
+async function saveTurnGameStateToCloud(gameKey, title, jsonBody, emoji = "🎮") {
+  const safeKey = String(gameKey || "").replace(/[^a-z0-9_]/gi, "").toLowerCase().slice(0, 16);
+  if (!safeKey) return;
+  const uid = myUid();
+  const docId = `turngame_${safeKey}`;
+  const category = `turngame_${safeKey}`;
+  const cleanTitle = String(title || "Minijuego").trim().slice(0, 120) || "Minijuego";
+  const cleanBody = String(jsonBody || "{}").slice(0, 4000);
+  const cleanEmoji = String(emoji || "🎮").slice(0, 16);
+  const now = Date.now();
+  const knownExists = state.memories.some((m) => m.id === docId);
+  const coupleFallback = normalizeCoupleId(state.profile?.coupleId || "") || "preview";
+
+  upsertLocalMemory({
+    id: docId,
+    coupleId: coupleFallback,
+    authorUid: uid,
+    memberUids: memberUids(),
+    memoryType: "quiz",
+    title: cleanTitle,
+    body: cleanBody,
+    category,
+    emoji: cleanEmoji,
+    eventTimestamp: now,
+    createdAtMs: now,
+    updatedAtMs: now
+  });
+  persistCache();
+
+  if (!isCloudReady()) return;
+  try {
+    const { fsMod } = state.fb;
+    const coupleId = resolveCoupleDocId(state.profile?.coupleId || "");
+    if (!coupleId || coupleId.length < 4) return;
+    await upsertMemoryNoGetWeb(coupleId, docId, knownExists, {
+      coupleId,
+      authorUid: uid,
+      memberUids: memberUids(),
+      memoryType: "quiz",
+      title: cleanTitle,
+      body: cleanBody,
+      category,
+      emoji: cleanEmoji,
+      eventTimestamp: now,
+      createdAt: fsMod.serverTimestamp(),
+      updatedAt: fsMod.serverTimestamp()
+    }, {
+      title: cleanTitle,
+      body: cleanBody,
+      category,
+      emoji: cleanEmoji,
+      eventTimestamp: now,
+      updatedAt: fsMod.serverTimestamp()
+    });
+    state.syncError = null;
+    state.lastSyncAtMs = Date.now();
+  } catch (err) {
+    console.warn("saveTurnGameStateToCloud error:", err);
+    const linked = Boolean(typeof getPartnerMember === "function" && getPartnerMember());
+    if (!(linked && err?.code === "permission-denied")) {
+      state.syncError = describeFirebaseError(err, "memories");
+      showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    }
+    render();
+  }
+}
+
 async function syncUserThemeConfigToCloud(prefs) {
   if (!isCloudReady()) return;
   try {
-    const { db, fsMod } = state.fb;
-    const coupleId = state.profile.coupleId;
+    const { fsMod } = state.fb;
+    const coupleId = resolveCoupleDocId(state.profile?.coupleId || "");
+    if (!coupleId || coupleId.length < 4) return;
     const uid = myUid();
     const safeUid = uid.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || "user";
     const docId = `theme_cfg_${safeUid}`;
     const now = Date.now();
     state.lastAppliedThemeSyncMs = now;
+    try { localStorage.setItem("amor_diario_theme_sync_ms", String(now)); } catch { /* ignore */ }
     const body = JSON.stringify({
       themePreset: prefs.themePreset,
       colorAccentPreset: prefs.colorAccentPreset,
@@ -3889,38 +4491,38 @@ async function syncUserThemeConfigToCloud(prefs) {
       fontPreset: prefs.fontPreset,
       updatedAtMs: now
     });
-    const ref = fsMod.doc(db, "couples", coupleId, "memories", docId);
-    const snap = await fsMod.getDoc(ref);
-    if (snap.exists()) {
-      await fsMod.setDoc(ref, {
-        title: "Tema visual",
-        body,
-        category: THEME_CATEGORY,
-        emoji: "🎨",
-        eventTimestamp: now,
-        updatedAt: fsMod.serverTimestamp()
-      }, { merge: true });
-    } else {
-      await fsMod.setDoc(ref, {
-        coupleId,
-        authorUid: uid,
-        memberUids: memberUids(),
-        memoryType: "tastes",
-        title: "Tema visual",
-        body,
-        category: THEME_CATEGORY,
-        emoji: "🎨",
-        eventTimestamp: now,
-        createdAt: fsMod.serverTimestamp(),
-        updatedAt: fsMod.serverTimestamp()
-      });
-    }
+    const knownExists = state.memories.some((m) => m.id === docId);
+    await upsertMemoryNoGetWeb(coupleId, docId, knownExists, {
+      coupleId,
+      authorUid: uid,
+      memberUids: memberUids(),
+      memoryType: "tastes",
+      title: "Tema visual",
+      body,
+      category: THEME_CATEGORY,
+      emoji: "🎨",
+      eventTimestamp: now,
+      createdAt: fsMod.serverTimestamp(),
+      updatedAt: fsMod.serverTimestamp()
+    }, {
+      title: "Tema visual",
+      body,
+      category: THEME_CATEGORY,
+      emoji: "🎨",
+      eventTimestamp: now,
+      updatedAt: fsMod.serverTimestamp()
+    });
     state.syncError = null;
     state.lastSyncAtMs = Date.now();
   } catch (err) {
     console.warn("syncUserThemeConfigToCloud error:", err);
-    state.syncError = describeFirebaseError(err, "memories");
-    showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    const linked = Boolean(typeof getPartnerMember === "function" && getPartnerMember());
+    if (!(linked && err?.code === "permission-denied")) {
+      state.syncError = describeFirebaseError(err, "memories");
+      showToast(`${state.syncError.code}: ${state.syncError.message}`);
+    } else {
+      showToast(describeFirebaseError(err, "memories").message);
+    }
     render();
   }
 }
@@ -3936,6 +4538,7 @@ async function publishThinkingStatus(message, emoji = "💭", hours = 4) {
   const docId = `thinking_${safeUid}`;
   const now = Date.now();
   const expiresAt = now + Math.max(1, Math.min(12, hours)) * 3600000;
+  const knownExists = state.memories.some((m) => m.id === docId);
 
   upsertLocalMemory({
     id: docId,
@@ -3955,39 +4558,41 @@ async function publishThinkingStatus(message, emoji = "💭", hours = 4) {
 
   if (isCloudReady()) {
     try {
-      const { db, fsMod } = state.fb;
-      const coupleId = state.profile.coupleId;
-      const ref = fsMod.doc(db, "couples", coupleId, "memories", docId);
-      const snap = await fsMod.getDoc(ref);
-      if (snap.exists()) {
-        await fsMod.setDoc(ref, {
-          title: cleanMsg,
-          body: cleanMsg,
-          category: THINKING_CATEGORY,
-          emoji,
-          eventTimestamp: expiresAt,
-          updatedAt: fsMod.serverTimestamp()
-        }, { merge: true });
-      } else {
-        await fsMod.setDoc(ref, {
-          coupleId,
-          authorUid: uid,
-          memberUids: memberUids(),
-          memoryType: "tastes",
-          title: cleanMsg,
-          body: cleanMsg,
-          category: THINKING_CATEGORY,
-          emoji,
-          eventTimestamp: expiresAt,
-          createdAt: fsMod.serverTimestamp(),
-          updatedAt: fsMod.serverTimestamp()
-        });
+      const { fsMod } = state.fb;
+      const coupleId = resolveCoupleDocId(state.profile?.coupleId || "");
+      if (!coupleId || coupleId.length < 4) {
+        showToast(t(state.lang, "diagBannerNoCoupleTitle"));
+        return;
       }
+      await upsertMemoryNoGetWeb(coupleId, docId, knownExists, {
+        coupleId,
+        authorUid: uid,
+        memberUids: memberUids(),
+        memoryType: "tastes",
+        title: cleanMsg,
+        body: cleanMsg,
+        category: THINKING_CATEGORY,
+        emoji,
+        eventTimestamp: expiresAt,
+        createdAt: fsMod.serverTimestamp(),
+        updatedAt: fsMod.serverTimestamp()
+      }, {
+        title: cleanMsg,
+        body: cleanMsg,
+        category: THINKING_CATEGORY,
+        emoji,
+        eventTimestamp: expiresAt,
+        updatedAt: fsMod.serverTimestamp()
+      });
       state.syncError = null;
     } catch (err) {
       console.warn(err);
-      state.syncError = describeFirebaseError(err, "thinking_status");
-      showToast(`[${state.syncError.code}] ${state.syncError.message}`);
+      const friendly = describeFirebaseError(err, "memories");
+      const linked = Boolean(typeof getPartnerMember === "function" && getPartnerMember());
+      if (!(linked && err?.code === "permission-denied")) {
+        state.syncError = friendly;
+      }
+      showToast(`[${friendly.code}] ${friendly.message}`);
       render();
       return;
     }
@@ -4470,7 +5075,7 @@ function setTab(tabId) {
   if (state.tab === "couple" && tabId !== "couple") {
     detachCoupleTabListeners();
   }
-  if (state.tab !== tabId) playSound("NAV_TAB");
+  if (state.tab !== tabId) playTabSound(tabId);
   state.tab = tabId;
   if (tabId === "couple") {
     attachCoupleTabListeners();
@@ -4535,13 +5140,30 @@ function renderSyncBanner() {
     actionBtn = el("button", { type: "button", class: "btn btn-ghost btn-sm", text: t(state.lang, "diagRetryBtn"), onclick: retrySync });
   }
 
+  let dismissBtn = null;
+  if (phase === "error") {
+    dismissBtn = el("button", {
+      type: "button",
+      class: "btn btn-ghost btn-sm",
+      "aria-label": "Cerrar",
+      text: "×",
+      onclick: () => {
+        state.syncError = null;
+        renderSyncBanner();
+      }
+    });
+  }
+
   root.replaceChildren(
     el("div", { class: `diag-banner ${isError ? "is-error" : ""}` }, [
       el("div", { class: "diag-banner-text" }, [
         el("div", { class: "diag-banner-title", text: title }),
         el("div", { class: "diag-banner-body", text: body })
       ]),
-      actionBtn
+      el("div", { class: "diag-banner-actions", style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;" }, [
+        actionBtn,
+        dismissBtn
+      ].filter(Boolean))
     ])
   );
 }
@@ -4573,7 +5195,7 @@ function renderSidebar() {
         el("span", { class: "pill-dot" }),
         el("span", { text: badge.text })
       ]),
-      el("span", { text: "com.example.amordiario · v8.0.9" })
+      el("span", { text: "com.example.amordiario · v9.0" })
     ])
   );
 }
@@ -4627,8 +5249,18 @@ function renderHomeView() {
 
   const myMember = getMyMember();
   const partnerMember = getPartnerMember();
+  const myThinkingDocId = `thinking_${myUid().replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || "user"}`;
   const partnerThinking = getActiveThinking(true);
-  const myThinking = state.memories.find((m) => m.id === `thinking_${myUid().replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || "user"}` && (m.eventTimestamp || 0) > effectiveNow());
+  const myThinking = state.memories.find((m) => m.id === myThinkingDocId && (m.eventTimestamp || 0) > effectiveNow()) || null;
+  const normalizeThinking = (txt) => String(txt || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const activeThinkingTexts = new Set();
+  if (myThinking?.title) activeThinkingTexts.add(normalizeThinking(myThinking.title));
+  if (partnerThinking?.title) activeThinkingTexts.add(normalizeThinking(partnerThinking.title));
+  const showPartnerThinking = Boolean(
+    partnerThinking &&
+    partnerThinking.id !== myThinking?.id &&
+    (!myThinking || normalizeThinking(partnerThinking.title) !== normalizeThinking(myThinking.title))
+  );
 
   const thinkingInput = el("input", {
     type: "text",
@@ -4652,17 +5284,19 @@ function renderHomeView() {
     return chip;
   });
 
-  const presetChips = THINKING_PRESETS.map((p) =>
-    el("button", {
-      type: "button",
-      class: "chip",
-      text: `${p.emoji} ${t(state.lang, `thinkingPreset_${p.key}`)}`,
-      onclick: () => {
-        thinkingInput.value = t(state.lang, `thinkingPreset_${p.key}`);
-        selectedPresetEmoji = p.emoji;
-      }
-    })
-  );
+  const presetChips = THINKING_PRESETS
+    .filter((p) => !activeThinkingTexts.has(normalizeThinking(t(state.lang, `thinkingPreset_${p.key}`))))
+    .map((p) =>
+      el("button", {
+        type: "button",
+        class: "chip thinking-preset-chip",
+        text: `${p.emoji} ${t(state.lang, `thinkingPreset_${p.key}`)}`,
+        onclick: () => {
+          thinkingInput.value = t(state.lang, `thinkingPreset_${p.key}`);
+          selectedPresetEmoji = p.emoji;
+        }
+      })
+    );
 
   const { current: currentGifts } = getGiftsSplit();
   const dec25Cd = computeCountdown(dec25UnlockMillis(effectiveNow()), effectiveNow());
@@ -4726,30 +5360,30 @@ function renderHomeView() {
         ])
       ]),
 
-      el("section", { class: "card" }, [
-        el("div", { class: "card-header" }, [
-          el("div", {}, [
+      el("section", { class: "card thinking-card" }, [
+        el("div", { class: "card-header thinking-card-header" }, [
+          el("div", { class: "thinking-card-heading" }, [
             el("h3", { class: "card-title", text: `💭 ${t(state.lang, "thinkingTitle")}` }),
-            el("p", { class: "card-subtitle", text: t(state.lang, "thinkingSub") })
+            el("p", { class: "card-subtitle thinking-card-subtitle", text: t(state.lang, "thinkingSub") })
           ])
         ]),
-        partnerThinking ? el("div", { class: "thinking-active-box" }, [
-          el("div", {}, [
-            el("div", { style: { fontWeight: "800", fontSize: "0.94rem" }, text: `${partnerThinking.emoji || "💭"} ${partnerThinking.title}` }),
-            el("div", { style: { fontSize: "0.76rem", color: "var(--text-muted)" }, text: `${t(state.lang, "weeklyPartner")} · ${t(state.lang, "thinkingExpiresIn")} ${formatRemainingShort(partnerThinking.eventTimestamp - effectiveNow())}` })
+        myThinking ? el("div", { class: "thinking-active-box" }, [
+          el("div", { class: "thinking-active-text" }, [
+            el("div", { class: "thinking-active-title", text: `${myThinking.emoji || "💭"} ${myThinking.title}` }),
+            el("div", { class: "thinking-active-meta", text: `${t(state.lang, "weeklyMine")} · ${t(state.lang, "thinkingExpiresIn")} ${formatRemainingShort(myThinking.eventTimestamp - effectiveNow())}` })
+          ]),
+          el("button", { type: "button", class: "btn btn-ghost thinking-clear-btn", text: t(state.lang, "thinkingClear"), onclick: clearMyThinkingStatus })
+        ]) : null,
+        showPartnerThinking ? el("div", { class: "thinking-active-box is-partner" }, [
+          el("div", { class: "thinking-active-text" }, [
+            el("div", { class: "thinking-active-title", text: `${partnerThinking.emoji || "💭"} ${partnerThinking.title}` }),
+            el("div", { class: "thinking-active-meta", text: `${t(state.lang, "weeklyPartner")} · ${t(state.lang, "thinkingExpiresIn")} ${formatRemainingShort(partnerThinking.eventTimestamp - effectiveNow())}` })
           ])
         ]) : null,
-        myThinking ? el("div", { class: "partner-status-row", style: { justifyContent: "space-between" } }, [
-          el("div", {}, [
-            el("div", { style: { fontWeight: "700", fontSize: "0.88rem" }, text: `${myThinking.emoji || "💭"} ${myThinking.title}` }),
-            el("div", { style: { fontSize: "0.74rem", color: "var(--text-muted)" }, text: `${t(state.lang, "weeklyMine")} · ${t(state.lang, "thinkingExpiresIn")} ${formatRemainingShort(myThinking.eventTimestamp - effectiveNow())}` })
-          ]),
-          el("button", { type: "button", class: "btn btn-ghost", style: { minHeight: "38px", padding: "6px 12px" }, text: t(state.lang, "thinkingClear"), onclick: clearMyThinkingStatus })
-        ]) : null,
         el("div", { class: "stack-sm" }, [
-          el("div", { class: "chip-row" }, presetChips),
+          presetChips.length ? el("div", { class: "chip-row thinking-presets-row" }, presetChips) : null,
           thinkingInput,
-          el("div", { class: "row-gap", style: { justifyContent: "space-between" } }, [
+          el("div", { class: "row-gap thinking-actions-row" }, [
             el("div", { class: "chip-row" }, durationChips),
             el("button", {
               type: "button",
@@ -5501,6 +6135,9 @@ function renderChatView() {
         })
       ]) : null;
 
+      const cachedSelfAvatar = loadCachedSelfAvatar();
+      const resolvedSelfB64 = selfStatus?.avatarBase64 || cachedSelfAvatar?.avatarBase64 || null;
+      const resolvedSelfUrl = selfStatus?.photoUrl || cachedSelfAvatar?.photoUrl || null;
       msgItems.push(el("div", {
         id: `chat-msg-${m.id}`,
         class: `chat-msg-col ${mine ? "mine" : "partner"}${state.chat.highlightMsgId === m.id ? " is-highlight" : ""}`
@@ -5518,7 +6155,10 @@ function renderChatView() {
               state.chat.activeReactionPickerId = showPicker ? null : msgKey;
               render();
             }
-          }, contentNodes)
+          }, contentNodes),
+          (mine && state.chat.showBubbleAvatars)
+            ? renderChatAvatar(m.senderName || "Tú", resolvedSelfB64, resolvedSelfUrl, true)
+            : null
         ])
       ]));
     });
@@ -5557,6 +6197,116 @@ function renderChatView() {
 
   const needsLink = phase === "no_config" || phase === "need_login" || phase === "no_couple";
 
+  const effectiveChatBg = getEffectiveChatBg();
+  const hasChatBg = effectiveChatBg.preset !== "default";
+  const chatBgFileInput = el("input", {
+    id: "chat-bg-file-input",
+    type: "file",
+    accept: "image/*",
+    style: { display: "none" },
+    onchange: async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+      state.chat.bgUploading = true;
+      state.chat.bgError = "";
+      render();
+      try {
+        const b64 = await compressChatBgFile(file);
+        await applyAndSyncChatBg({ preset: "custom", imageBase64: b64 });
+      } catch (err) {
+        state.chat.bgError = err?.message || (isEn ? "Could not upload image." : "No se pudo subir la imagen.");
+        playSound("ERROR");
+        showToast(state.chat.bgError);
+      } finally {
+        state.chat.bgUploading = false;
+        render();
+      }
+    }
+  });
+
+  const chatBgPickerPanel = state.chat.showBgPicker ? el("div", { class: "chat-bg-picker", "data-testid": "chat_bg_picker_panel" }, [
+    el("div", { class: "chat-bg-picker-head" }, [
+      el("div", { class: "chat-bg-picker-title", text: isEn ? "Chat background" : "Fondo del chat" }),
+      el("button", {
+        type: "button",
+        class: "chat-mini-act",
+        "aria-label": isEn ? "Close" : "Cerrar",
+        text: "✕",
+        onclick: () => {
+          playSound("TAP");
+          state.chat.showBgPicker = false;
+          render();
+        }
+      })
+    ]),
+    el("div", { class: "chat-bg-chips" }, [
+      ...CHAT_BG_PRESETS.map((p) => {
+        const active = effectiveChatBg.preset === p.id;
+        return el("button", {
+          type: "button",
+          class: `chat-bg-chip preset-${p.id}${active ? " active" : ""}`,
+          "data-testid": `chat_bg_preset_${p.id}`,
+          disabled: state.chat.bgUploading,
+          onclick: async () => {
+            playSound("CHIP_SELECT");
+            await applyAndSyncChatBg({ preset: p.id, imageBase64: null });
+          }
+        }, [
+          el("span", { text: p.emoji }),
+          el("span", { text: isEn ? p.labelEn : p.labelEs })
+        ]);
+      }),
+      el("button", {
+        type: "button",
+        class: `chat-bg-upload-btn${effectiveChatBg.preset === "custom" ? " active" : ""}`,
+        "data-testid": "chat_bg_upload_button",
+        disabled: state.chat.bgUploading,
+        text: state.chat.bgUploading
+          ? (isEn ? "Compressing…" : "Comprimiendo…")
+          : (isEn ? "Upload photo" : "Subir foto"),
+        onclick: () => {
+          playSound("CARD_OPEN");
+          chatBgFileInput.click();
+        }
+      }),
+      effectiveChatBg.preset !== "default" ? el("button", {
+        type: "button",
+        class: "chat-bg-reset-btn",
+        "data-testid": "chat_bg_reset_button",
+        disabled: state.chat.bgUploading,
+        text: isEn ? "Reset" : "Quitar",
+        onclick: async () => {
+          playSound("TAP");
+          await applyAndSyncChatBg({ preset: "default", imageBase64: null });
+        }
+      }) : null
+    ]),
+    state.chat.bgError ? el("div", { class: "chat-bg-error", text: state.chat.bgError }) : null,
+    effectiveChatBg.updatedAtMs > 0 ? el("div", {
+      class: "chat-bg-meta",
+      text: effectiveChatBg.authorName
+        ? (isEn ? `Synced by ${effectiveChatBg.authorName}` : `Sincronizado por ${effectiveChatBg.authorName}`)
+        : (isEn ? "Synced with your partner" : "Sincronizado en la sala")
+    }) : null
+  ]) : null;
+
+  const chatBgLayer = hasChatBg ? el("div", { class: `chat-bg-layer preset-${effectiveChatBg.preset}`, "aria-hidden": "true" }, [
+    effectiveChatBg.preset === "custom" && effectiveChatBg.imageBase64
+      ? el("img", {
+          class: "chat-bg-img",
+          alt: "",
+          src: `data:${detectChatBgMime(effectiveChatBg.imageBase64)};base64,${effectiveChatBg.imageBase64}`,
+          onerror: () => {
+            state.chat.bgFailedKey = `${effectiveChatBg.updatedAtMs}_${effectiveChatBg.imageBase64.length}`;
+            state.chat.bgError = isEn ? "Could not display background photo, using theme." : "No se pudo mostrar la foto; usando tema.";
+            render();
+          }
+        })
+      : null,
+    el("div", { class: `chat-bg-scrim${effectiveChatBg.preset === "custom" ? " is-photo" : ""}` })
+  ]) : null;
+
   return el("div", { class: "view-stack" }, [
     needsLink ? el("section", { class: "card", style: { borderColor: "var(--border-strong)" } }, [
       el("h3", { class: "card-title", text: `🔗 ${t(state.lang, "chatNeedLinkTitle")}` }),
@@ -5570,6 +6320,7 @@ function renderChatView() {
     ]) : null,
 
     el("section", { class: "card chat-card-full" }, [
+      chatBgFileInput,
       el("div", { class: "chat-header-android" }, [
         el("div", { class: "chat-header-left" }, [
           el("div", { class: "chat-avatar-wrap" }, [
@@ -5590,6 +6341,19 @@ function renderChatView() {
           ])
         ]),
         el("div", { class: "chat-header-actions" }, [
+          el("button", {
+            type: "button",
+            class: `chat-icon-btn tonal${state.chat.showBgPicker ? " active" : ""}`,
+            "aria-label": isEn ? "Chat background" : "Fondo del chat",
+            title: isEn ? "Chat background" : "Fondo del chat",
+            "data-testid": "chat_bg_toggle_button",
+            onclick: () => {
+              playSound("CARD_OPEN");
+              state.chat.showHeaderMenu = false;
+              state.chat.showBgPicker = !state.chat.showBgPicker;
+              render();
+            }
+          }, [el("span", { text: "🖼️" })]),
           el("button", {
             type: "button",
             class: "chat-icon-btn tonal",
@@ -5635,6 +6399,17 @@ function renderChatView() {
           el("button", {
             type: "button",
             class: "chat-menu-item",
+            text: `🖼️ ${isEn ? "Chat background" : "Fondo del chat"}`,
+            onclick: () => {
+              playSound("CARD_OPEN");
+              state.chat.showHeaderMenu = false;
+              state.chat.showBgPicker = true;
+              render();
+            }
+          }),
+          el("button", {
+            type: "button",
+            class: "chat-menu-item",
             text: `👤 ${state.chat.showBubbleAvatars ? (isEn ? "Hide avatars" : "Ocultar avatares") : (isEn ? "Show avatars" : "Mostrar avatares")}`,
             onclick: () => {
               playSound("SWITCH_TOGGLE");
@@ -5655,6 +6430,8 @@ function renderChatView() {
         ]) : null
       ]),
 
+      chatBgPickerPanel,
+
       !state.online ? el("div", {
         class: "chat-banner-strip offline",
         text: isEn ? "Offline · Messages will sync when back online" : "Sin conexión · Tus mensajes se enviarán al volver la red"
@@ -5671,7 +6448,8 @@ function renderChatView() {
         })
       ]) : null,
 
-      el("div", { class: "chat-messages-wrap" }, [
+      el("div", { class: `chat-messages-wrap${hasChatBg ? " has-chat-bg" : ""}` }, [
+        chatBgLayer,
         messagesBox,
         el("button", {
           id: "chat-scroll-bottom-btn",
@@ -6272,6 +7050,39 @@ function renderSettingsView() {
     }
   });
 
+  const volumePctLabel = el("span", {
+    style: { fontWeight: "800", color: "var(--primary)", fontSize: "0.86rem" },
+    text: `${Math.round(getSoundVolume() * 100)}%`
+  });
+
+  const volumeSlider = el("input", {
+    type: "range",
+    min: "0",
+    max: "100",
+    step: "5",
+    value: String(Math.round(getSoundVolume() * 100)),
+    disabled: !isSoundEnabled(),
+    "data-testid": "settings_sound_volume_slider",
+    style: { width: "100%", accentColor: "var(--primary)", minHeight: "36px" },
+    oninput: (e) => {
+      const pct = Number(e.target.value);
+      setSoundVolume(pct / 100);
+      volumePctLabel.textContent = `${pct}%`;
+    }
+  });
+
+  const christmasMusicToggle = el("input", {
+    type: "checkbox",
+    checked: isChristmasMusicEnabled(),
+    "data-testid": "settings_christmas_music_switch",
+    onchange: (e) => {
+      const enabled = e.target.checked;
+      setChristmasMusicEnabled(enabled);
+      playSound("SWITCH_TOGGLE");
+      render();
+    }
+  });
+
   const animationsToggle = el("input", {
     type: "checkbox",
     checked: isAnimationsEnabled(),
@@ -6290,6 +7101,9 @@ function renderSettingsView() {
   const sortedThemes = getSortedThemes(state.themeFilter);
 
   const updateThemePrefs = (patch) => {
+    const now = Date.now();
+    state.lastAppliedThemeSyncMs = now;
+    try { localStorage.setItem("amor_diario_theme_sync_ms", String(now)); } catch { /* ignore */ }
     state.themePrefs = { ...state.themePrefs, ...patch };
     saveThemePrefs(state.themePrefs);
     applyThemeToDocument(state.themePrefs);
@@ -6309,7 +7123,124 @@ function renderSettingsView() {
     }
   });
 
+  const isCurrentDark = Boolean(resolveThemeState(state.themePrefs).isDark);
+  const darkModeToggle = el("input", {
+    type: "checkbox",
+    checked: isCurrentDark || state.themePrefs.themePreset === "fallout_vault3",
+    "data-testid": "settings_dark_mode_switch",
+    onchange: (e) => {
+      const enabled = e.target.checked;
+      const now = Date.now();
+      state.lastAppliedThemeSyncMs = now;
+      try {
+        localStorage.setItem("is_dark_mode", String(enabled));
+        localStorage.setItem("amor_diario_theme_sync_ms", String(now));
+      } catch { /* ignore */ }
+      if (state.themePrefs.themePreset === "fallout_vault3" && enabled) {
+        playSound("SWITCH_TOGGLE");
+        syncUserThemeConfigToCloud(state.themePrefs);
+        render();
+        return;
+      }
+      const nextPreset = enabled ? "starry_night" : "rose_classic";
+      updateThemePrefs({ themePreset: nextPreset });
+    }
+  });
+
+  const selfStatusSettings = getSelfMemberStatus();
+  const partnerStatusSettings = getPartnerMemberStatus();
+  const cachedSelfAv = loadCachedSelfAvatar();
+  const myAvB64 = selfStatusSettings?.avatarBase64 || cachedSelfAv?.avatarBase64 || null;
+  const myAvUrl = selfStatusSettings?.photoUrl || cachedSelfAv?.photoUrl || null;
+  const myNameForAv = state.user?.displayName || state.profile?.boyfriendName || "Tú";
+  const avatarFileInput = el("input", {
+    type: "file",
+    accept: "image/*",
+    style: { display: "none" },
+    onchange: async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+      try {
+        const b64 = await compressAvatarFile(file);
+        await updateMyAvatarInCloud(b64, null);
+      } catch (err) {
+        playSound("ERROR");
+        showToast(err?.message || "No se pudo procesar la imagen.");
+      }
+    }
+  });
+  const distKmWeb = computeDistanceKmWeb(
+    selfStatusSettings?.latitude,
+    selfStatusSettings?.longitude,
+    partnerStatusSettings?.latitude,
+    partnerStatusSettings?.longitude
+  );
+
   return el("div", { class: "view-stack" }, [
+    // Profile Photo card (instant preview, compression, fallback, synced with chat)
+    el("section", { class: "card stack-sm" }, [
+      el("div", { class: "row-between", style: { gap: "12px", alignItems: "center" } }, [
+        renderChatAvatar(myNameForAv, myAvB64, myAvUrl, false),
+        el("div", { style: { flex: "1 1 auto", minWidth: "0" } }, [
+          el("div", { style: { fontWeight: "800", fontSize: "0.96rem" }, text: "📸 Mi foto de perfil" }),
+          el("div", { style: { fontSize: "0.8rem", color: "var(--text-muted)" }, text: "Se comprime automáticamente y se sincroniza en perfil y chat." })
+        ]),
+        avatarFileInput
+      ]),
+      el("div", { class: "chip-row" }, [
+        el("button", {
+          type: "button",
+          class: "btn btn-primary",
+          "data-testid": "settings_pick_avatar_button",
+          text: myAvB64 ? "Cambiar foto" : "Elegir foto",
+          onclick: () => avatarFileInput.click()
+        }),
+        (myAvB64 || myAvUrl) ? el("button", {
+          type: "button",
+          class: "btn btn-ghost",
+          "data-testid": "settings_restore_avatar_button",
+          text: "Quitar foto",
+          onclick: () => updateMyAvatarInCloud(null, null)
+        }) : null
+      ])
+    ]),
+
+    // GPS & Live Distance card (non-blocking geolocation with fallback)
+    el("section", { class: "card stack-sm" }, [
+      el("div", { class: "row-between", style: { gap: "10px", alignItems: "center" } }, [
+        el("div", { style: { minWidth: "0", flex: "1 1 auto" } }, [
+          el("div", { class: "card-title", text: "📍 Ubicación GPS y Distancia" }),
+          el("div", {
+            class: "card-subtitle",
+            text: distKmWeb !== null
+              ? `Distancia aproximada: ${Math.round(distKmWeb)} km`
+              : selfStatusSettings?.latitude != null
+                ? `Tu ubicación: ${selfStatusSettings.latitude.toFixed(3)}, ${selfStatusSettings.longitude.toFixed(3)}${state.gps.accuracy ? ` (±${state.gps.accuracy} m)` : ""}`
+                : "Actualiza tu GPS para compartir distancia con tu pareja."
+          })
+        ]),
+        el("button", {
+          type: "button",
+          class: "btn btn-primary",
+          disabled: state.gps.loading,
+          "data-testid": "settings_gps_refresh_btn",
+          text: state.gps.loading ? "Buscando…" : "Actualizar GPS",
+          onclick: captureAndSyncWebGps
+        })
+      ]),
+      state.gps.error ? el("div", { class: "turn-blocked-banner", text: state.gps.error }) : null,
+      (selfStatusSettings?.latitude != null && selfStatusSettings?.longitude != null)
+        ? el("a", {
+            class: "btn btn-ghost",
+            href: `https://www.openstreetmap.org/?mlat=${encodeURIComponent(String(selfStatusSettings.latitude))}&mlon=${encodeURIComponent(String(selfStatusSettings.longitude))}#map=13/${encodeURIComponent(String(selfStatusSettings.latitude))}/${encodeURIComponent(String(selfStatusSettings.longitude))}`,
+            target: "_blank",
+            rel: "noopener noreferrer",
+            text: "🗺️ Ver mi ubicación en el mapa"
+          })
+        : null
+    ]),
+
     // Exact Android Themes & Visual Style card (SettingsScreen.kt)
     el("section", { class: "card stack-md" }, [
       el("div", {}, [
@@ -6319,6 +7250,23 @@ function renderSettingsView() {
           style: { color: "var(--primary)", fontWeight: "600", marginTop: "3px" },
           text: `Actual: ${currentTheme.emoji} ${currentTheme.displayName} · ${currentTheme.subtitle}`
         })
+      ]),
+
+      // Dedicated Dark Mode switch (>= 48px target, preserves fallout_vault3)
+      el("div", { class: "toggle-row", style: { minHeight: "56px" } }, [
+        el("div", { style: { minWidth: "0", flex: "1 1 auto" } }, [
+          el("div", { style: { fontWeight: "700" }, text: isCurrentDark ? "🌙 Modo oscuro activo" : "☀️ Modo claro activo" }),
+          el("div", {
+            style: { fontSize: "0.8rem", color: "var(--text-muted)" },
+            text: state.themePrefs.themePreset === "fallout_vault3"
+              ? "Tema Pip-Boy conserva su estética oscura retro"
+              : "Persistido en localStorage y sincronizado sin pisar temas especiales"
+          })
+        ]),
+        el("label", { class: "switch", style: { minWidth: "52px", minHeight: "48px", display: "inline-flex", alignItems: "center" } }, [
+          darkModeToggle,
+          el("span", { class: "slider" })
+        ])
       ]),
 
       // Quick 1-tap toggle across the 4 core Android visual modes
@@ -6461,11 +7409,34 @@ function renderSettingsView() {
           el("div", {
             style: { fontSize: "0.8rem", color: "var(--text-muted)" },
             text: isSoundEnabled()
-              ? "Efectos interactivos, bienvenida y latidos activos · En iPhone Safari se activan tras el primer toque"
+              ? "Efectos suaves unificados · En iPhone Safari se activan tras el primer toque"
               : "Silenciado por completo en botones, juegos y chat"
           })
         ]),
         el("label", { class: "switch" }, [soundToggle, el("span", { class: "slider" })])
+      ]),
+
+      el("div", { class: "toggle-row", style: { flexDirection: "column", alignItems: "stretch", gap: "6px" } }, [
+        el("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, [
+          el("span", { style: { fontWeight: "700" }, text: "🎚️ Volumen global" }),
+          volumePctLabel
+        ]),
+        volumeSlider
+      ]),
+
+      el("div", { class: "toggle-row" }, [
+        el("div", {}, [
+          el("div", { style: { fontWeight: "700" }, text: "🎵 Música navideña" }),
+          el("div", {
+            style: { fontSize: "0.8rem", color: "var(--text-muted)" },
+            text: isChristmasMusicEnabled() && isSoundEnabled()
+              ? "Activa · Melodía suave local en bucle (sin internet)"
+              : isChristmasMusicEnabled()
+                ? "En pausa mientras el audio esté silenciado"
+                : "Melodía navideña suave generada localmente"
+          })
+        ]),
+        el("label", { class: "switch" }, [christmasMusicToggle, el("span", { class: "slider" })])
       ]),
 
       el("div", { class: "toggle-row" }, [
@@ -6941,7 +7912,14 @@ function buildNewCapsuleModal() {
         class: "btn btn-primary",
         text: t(state.lang, "capsuleSaveBtn"),
         onclick: async () => {
-          const ts = new Date(dateInput.value).getTime();
+          const rawVal = String(dateInput.value || "").trim();
+          const dtMatch = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(rawVal);
+          const dMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rawVal);
+          const ts = dtMatch
+            ? new Date(Number(dtMatch[1]), Number(dtMatch[2]) - 1, Number(dtMatch[3]), Number(dtMatch[4]), Number(dtMatch[5]), 0, 0).getTime()
+            : dMatch
+              ? new Date(Number(dMatch[1]), Number(dMatch[2]) - 1, Number(dMatch[3]), 12, 0, 0, 0).getTime()
+              : NaN;
           const ok = await saveCapsule({ title: titleInput.value, body: bodyInput.value, unlockAtMs: ts });
           if (ok) {
             closeModal();
@@ -7055,8 +8033,9 @@ document.documentElement.lang = state.lang;
 applyThemeToDocument(state.themePrefs);
 syncAnimationDataset();
 installAudioUnlock();
+window.addEventListener("pagehide", stopAllAudio);
 ambientBg.start();
-runEntrySplash(state.themePrefs.themePreset, "v8.0.9");
+runEntrySplash(state.themePrefs.themePreset, "v9.0");
 playSound("WELCOME");
 render();
 

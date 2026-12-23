@@ -98,20 +98,29 @@ import com.example.amordiario.ui.components.amorSubcardShape
 import com.example.amordiario.ui.components.FitnessActivitiesSection
 import com.example.amordiario.ui.components.KaraokeSection
 import com.example.amordiario.ui.components.isLiquidGlassTheme
+import com.example.amordiario.ui.components.SyncedConnect4Section
+import com.example.amordiario.ui.components.SyncedRpsSection
+import com.example.amordiario.ui.components.SyncedTicTacToeSection
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import com.example.amordiario.util.GameSoundEffect
 import com.example.amordiario.util.GameSoundManager
 import kotlin.random.Random
 
-private enum class MiniGameTab(@StringRes val titleRes: Int, val emoji: String) {
-    GAME_3D(R.string.game_tab_3d, "💎"),
-    QUIZ(R.string.game_tab_quiz, "🎴"),
-    WHEEL(R.string.game_tab_wheel, "🎡"),
-    TIC_TAC_TOE(R.string.game_tab_tictactoe, "⭕"),
-    MOST_LIKELY(R.string.game_tab_most_likely, "🤭"),
-    TRUTH_OR_DARE(R.string.game_tab_truth_dare, "🔥"),
-    KISS_BATTLE(R.string.game_tab_kiss_battle, "💋")
+private enum class MiniGameTab(
+    @StringRes val titleRes: Int? = null,
+    val fallbackLabel: String = "",
+    val emoji: String
+) {
+    GAME_3D(R.string.game_tab_3d, emoji = "❤️"),
+    TIC_TAC_TOE(R.string.game_tab_tictactoe, emoji = "⭕"),
+    CONNECT_4(titleRes = null, fallbackLabel = "Conecta 4", emoji = "🔴"),
+    RPS(titleRes = null, fallbackLabel = "Piedra/Papel/Tijera", emoji = "✌️"),
+    QUIZ(R.string.game_tab_quiz, emoji = "🎴"),
+    WHEEL(R.string.game_tab_wheel, emoji = "🎡"),
+    MOST_LIKELY(R.string.game_tab_most_likely, emoji = "🤭"),
+    TRUTH_OR_DARE(R.string.game_tab_truth_dare, emoji = "🔥"),
+    KISS_BATTLE(R.string.game_tab_kiss_battle, emoji = "💋")
 }
 
 @Composable
@@ -138,6 +147,7 @@ fun CoupleGamesScreen(
     partnerUid: String = "",
     localWeeklyScores: Pair<Int, Int> = 0 to 0,
     onAddWeekly3DPoints: (forMe: Boolean, pointsEarned: Int, currentDisplayedScore: Int) -> Unit = { _, _, _ -> },
+    onSaveTurnGame: (gameKey: String, title: String, jsonBody: String, emoji: String) -> Unit = { _, _, _, _ -> },
     blindAnswers: List<BlindQuestionAnswerDoc> = emptyList(),
     chatMessages: List<CoupleChatMessageDoc> = emptyList(),
     sleepLogs: List<SleepRecordDoc> = emptyList(),
@@ -277,8 +287,9 @@ fun CoupleGamesScreen(
                                     selectedGame = tab
                                 },
                                 label = {
+                                    val tabLabel = tab.titleRes?.let { stringResource(it) } ?: tab.fallbackLabel
                                     Text(
-                                        text = "${tab.emoji} ${stringResource(tab.titleRes)}",
+                                        text = "${tab.emoji} $tabLabel",
                                         fontFamily = AmorMetaSnasmFont,
                                         maxLines = 1,
                                         softWrap = false,
@@ -286,7 +297,9 @@ fun CoupleGamesScreen(
                                         modifier = Modifier.padding(horizontal = 2.dp)
                                     )
                                 },
-                                modifier = Modifier.testTag("game_tab_${tab.name.lowercase()}")
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("game_tab_${tab.name.lowercase()}")
                             )
                         }
                     }
@@ -327,8 +340,34 @@ fun CoupleGamesScreen(
                                 soundManager = soundManager,
                                 onCelebrate = onTriggerHearts
                             )
-                            MiniGameTab.TIC_TAC_TOE -> LoveTicTacToeGame(
+                            MiniGameTab.TIC_TAC_TOE -> SyncedTicTacToeSection(
+                                myUid = currentUserId,
+                                partnerUid = partnerUid,
+                                myName = myName,
+                                partnerName = partnerName,
+                                memories = memories,
                                 soundManager = soundManager,
+                                onSaveTurnGame = onSaveTurnGame,
+                                onCelebrate = onTriggerHearts
+                            )
+                            MiniGameTab.CONNECT_4 -> SyncedConnect4Section(
+                                myUid = currentUserId,
+                                partnerUid = partnerUid,
+                                myName = myName,
+                                partnerName = partnerName,
+                                memories = memories,
+                                soundManager = soundManager,
+                                onSaveTurnGame = onSaveTurnGame,
+                                onCelebrate = onTriggerHearts
+                            )
+                            MiniGameTab.RPS -> SyncedRpsSection(
+                                myUid = currentUserId,
+                                partnerUid = partnerUid,
+                                myName = myName,
+                                partnerName = partnerName,
+                                memories = memories,
+                                soundManager = soundManager,
+                                onSaveTurnGame = onSaveTurnGame,
                                 onCelebrate = onTriggerHearts
                             )
                             MiniGameTab.MOST_LIKELY -> MostLikelyGame(

@@ -2077,7 +2077,8 @@ class LoveRepository(
         memberUids: List<String>,
         messageId: String,
         newText: String,
-        editedAtMillis: Long
+        editedAtMillis: Long,
+        knownExists: Boolean? = null
     ): Result<Unit> {
         val editDocId = "cedit_${messageId.trim().take(110)}"
         val path = "couples/$coupleId/memories/$editDocId"
@@ -2087,39 +2088,141 @@ class LoveRepository(
             require(cleanText.isNotBlank()) { "El mensaje no puede estar vacío." }
             val ref = db.collection("couples").document(coupleId)
                 .collection("memories").document(editDocId)
-            val snap = ref.get().await()
-            if (snap.exists()) {
-                require(snap.getString("authorUid") == uid) { "Solo puedes editar tus propios mensajes." }
-                ref.update(
-                    mapOf(
-                        "title" to messageId.trim().take(160),
-                        "body" to cleanText,
-                        "category" to "chat_edit",
-                        "eventTimestamp" to editedAtMillis.coerceAtLeast(0L),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            } else {
-                val payload = mapOf(
-                    "coupleId" to coupleId,
-                    "authorUid" to uid,
-                    "memberUids" to memberUids.ifEmpty { listOf(uid) }.take(2),
-                    "memoryType" to "tastes",
-                    "title" to messageId.trim().take(160),
-                    "body" to cleanText,
-                    "category" to "chat_edit",
-                    "eventTimestamp" to editedAtMillis.coerceAtLeast(0L),
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                ref.set(payload).await()
-            }
+            val cleanMembers = memberUids.ifEmpty { listOf(uid) }.let { list ->
+                if (uid in list) list else listOf(uid) + list
+            }.distinct().take(2)
+            val updatePayload = mapOf(
+                "title" to messageId.trim().take(160),
+                "body" to cleanText,
+                "category" to "chat_edit",
+                "eventTimestamp" to editedAtMillis.coerceAtLeast(0L),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val createPayload = mapOf(
+                "coupleId" to coupleId,
+                "authorUid" to uid,
+                "memberUids" to cleanMembers,
+                "memoryType" to "tastes",
+                "title" to messageId.trim().take(160),
+                "body" to cleanText,
+                "category" to "chat_edit",
+                "eventTimestamp" to editedAtMillis.coerceAtLeast(0L),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            upsertMemoryNoGet(ref, knownExists == true, createPayload, updatePayload)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(FirestoreOperationException(OperationType.UPDATE, path, e))
+        }
+    }
+
+    suspend fun saveChatBgConfig(
+        coupleId: String,
+        memberUids: List<String>,
+        preset: String,
+        imageBase64: String?,
+        updatedAtMillis: Long,
+        authorName: String,
+        knownExists: Boolean? = null
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid.orEmpty()
+        val safeUid = uid.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(80).ifBlank { "user" }
+        val docId = "chatbg_$safeUid"
+        val path = "couples/$coupleId/memories/$docId"
+        return try {
+            val userId = requireUserId()
+            val cleanPreset = when (preset.trim().lowercase()) {
+                "night", "sunset", "mesh", "custom" -> preset.trim().lowercase()
+                else -> "default"
+            }
+            val cleanB64 = if (cleanPreset == "custom") {
+                imageBase64?.replace(Regex("\\s+"), "")?.takeIf { it.isNotBlank() && it.length <= 240_000 }
+            } else {
+                null
+            }
+            val safeAuthor = authorName.trim().take(60)
+            val escapedAuthor = safeAuthor
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", " ")
+                .replace("\r", " ")
+            val bodyJson = """{"preset":"$cleanPreset","updatedAtMs":${updatedAtMillis.coerceAtLeast(0L)},"authorName":"$escapedAuthor"}""".take(4000)
+            val cleanMembers = memberUids.ifEmpty { listOf(userId) }.let { list ->
+                if (userId in list) list else listOf(userId) + list
+            }.distinct().take(2)
+            val ref = db.collection("couples").document(coupleId)
+                .collection("memories").document(docId)
+            val updatePayload = mutableMapOf<String, Any>(
+                "title" to cleanPreset,
+                "body" to bodyJson,
+                "category" to "chat_bg_config",
+                "emoji" to "🖼️",
+                "eventTimestamp" to updatedAtMillis.coerceAtLeast(0L),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val createPayload = mutableMapOf<String, Any>(
+                "coupleId" to coupleId,
+                "authorUid" to userId,
+                "memberUids" to cleanMembers,
+                "memoryType" to "tastes",
+                "title" to cleanPreset,
+                "body" to bodyJson,
+                "category" to "chat_bg_config",
+                "emoji" to "🖼️",
+                "eventTimestamp" to updatedAtMillis.coerceAtLeast(0L),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (cleanB64 != null) {
+                createPayload["imageBase64"] = cleanB64
+                updatePayload["imageBase64"] = cleanB64
+            } else if (knownExists == true) {
+                updatePayload["imageBase64"] = FieldValue.delete()
+            }
+            upsertMemoryNoGet(ref, knownExists == true, createPayload, updatePayload)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(FirestoreOperationException(OperationType.UPDATE, path, e))
+        }
+    }
+
+    private suspend fun upsertMemoryNoGet(
+        ref: com.google.firebase.firestore.DocumentReference,
+        preferUpdate: Boolean,
+        createPayload: Map<String, Any>,
+        updatePayload: Map<String, Any>
+    ) {
+        if (preferUpdate) {
+            try {
+                ref.update(updatePayload).await()
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: FirebaseFirestoreException) {
+                if (e.code != FirebaseFirestoreException.Code.NOT_FOUND &&
+                    e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED
+                ) throw e
+            }
+            ref.set(createPayload).await()
+        } else {
+            try {
+                ref.set(createPayload).await()
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: FirebaseFirestoreException) {
+                if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+                    e.code != FirebaseFirestoreException.Code.ALREADY_EXISTS
+                ) throw e
+            }
+            ref.update(updatePayload).await()
         }
     }
 
@@ -2316,6 +2419,60 @@ class LoveRepository(
                 )
                 docRef.set(payload).await()
             }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(FirestoreOperationException(OperationType.WRITE, path, e))
+        }
+    }
+
+    suspend fun saveTurnGameState(
+        coupleId: String,
+        memberUids: List<String>,
+        gameKey: String,
+        title: String,
+        jsonBody: String,
+        emoji: String,
+        knownExists: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return@withContext Result.failure(IllegalStateException("Sin sesión"))
+        if (coupleId.isBlank()) return@withContext Result.success(Unit)
+        val docId = TurnGameSync.docIdFor(gameKey)
+        val path = "couples/$coupleId/memories/$docId"
+        return@withContext try {
+            val ref = db.collection("couples").document(coupleId)
+                .collection("memories").document(docId)
+            val cleanMembers = memberUids.ifEmpty { listOf(uid) }.let { list ->
+                if (uid in list) list else listOf(uid) + list
+            }.distinct().take(2)
+            val now = System.currentTimeMillis()
+            val safeTitle = title.trim().take(160).ifBlank { "Juego" }
+            val safeBody = jsonBody.take(3900)
+            val createPayload = mapOf(
+                "coupleId" to coupleId,
+                "authorUid" to uid,
+                "memberUids" to cleanMembers,
+                "memoryType" to "quiz",
+                "title" to safeTitle,
+                "body" to safeBody,
+                "category" to TurnGameSync.categoryFor(gameKey),
+                "emoji" to emoji.take(12),
+                "eventTimestamp" to now,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val updatePayload = mapOf(
+                "title" to safeTitle,
+                "body" to safeBody,
+                "category" to TurnGameSync.categoryFor(gameKey),
+                "emoji" to emoji.take(12),
+                "eventTimestamp" to now,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            upsertMemoryNoGet(ref, knownExists, createPayload, updatePayload)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -2728,7 +2885,8 @@ class LoveRepository(
         memberUids: List<String>,
         emoji: String,
         message: String,
-        durationHours: Long = ThinkingStatusLogic.DEFAULT_DURATION_HOURS
+        durationHours: Long = ThinkingStatusLogic.DEFAULT_DURATION_HOURS,
+        knownExists: Boolean? = null
     ): Result<Long> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Sin sesión"))
         val cleanMsg = message.trim().take(160)
@@ -2745,35 +2903,28 @@ class LoveRepository(
             val cleanMembers = memberUids.ifEmpty { listOf(uid) }.let { list ->
                 if (uid in list) list else listOf(uid) + list
             }.distinct().take(2)
-            val existing = ref.get().await()
-            if (existing.exists()) {
-                ref.update(
-                    mapOf(
-                        "title" to cleanMsg,
-                        "body" to "${durationHours.coerceIn(1L, 12L)}h",
-                        "category" to ThinkingStatusLogic.CATEGORY_THINKING_NOW,
-                        "emoji" to cleanEmoji,
-                        "eventTimestamp" to expiresAtMillis,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            } else {
-                ref.set(
-                    mapOf(
-                        "coupleId" to coupleId,
-                        "authorUid" to uid,
-                        "memberUids" to cleanMembers,
-                        "memoryType" to ThinkingStatusLogic.MEMORY_TYPE_EPHEMERAL,
-                        "title" to cleanMsg,
-                        "body" to "${durationHours.coerceIn(1L, 12L)}h",
-                        "category" to ThinkingStatusLogic.CATEGORY_THINKING_NOW,
-                        "emoji" to cleanEmoji,
-                        "eventTimestamp" to expiresAtMillis,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
+            val updatePayload = mapOf(
+                "title" to cleanMsg,
+                "body" to "${durationHours.coerceIn(1L, 12L)}h",
+                "category" to ThinkingStatusLogic.CATEGORY_THINKING_NOW,
+                "emoji" to cleanEmoji,
+                "eventTimestamp" to expiresAtMillis,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val createPayload = mapOf(
+                "coupleId" to coupleId,
+                "authorUid" to uid,
+                "memberUids" to cleanMembers,
+                "memoryType" to ThinkingStatusLogic.MEMORY_TYPE_EPHEMERAL,
+                "title" to cleanMsg,
+                "body" to "${durationHours.coerceIn(1L, 12L)}h",
+                "category" to ThinkingStatusLogic.CATEGORY_THINKING_NOW,
+                "emoji" to cleanEmoji,
+                "eventTimestamp" to expiresAtMillis,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            upsertMemoryNoGet(ref, knownExists == true, createPayload, updatePayload)
             Result.success(expiresAtMillis)
         } catch (e: CancellationException) {
             throw e
@@ -2783,19 +2934,30 @@ class LoveRepository(
         }
     }
 
-    suspend fun clearThinkingStatus(coupleId: String): Result<Unit> {
+    suspend fun clearThinkingStatus(
+        coupleId: String,
+        knownExists: Boolean? = null
+    ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Sin sesión"))
         val docId = ThinkingStatusLogic.thinkingDocId(uid)
         val path = "couples/$coupleId/memories/$docId"
+        if (knownExists == false) return Result.success(Unit)
         return try {
             val ref = db.collection("couples").document(coupleId)
                 .collection("memories").document(docId)
-            if (ref.get().await().exists()) {
-                ref.delete().await()
-            }
+            ref.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code == FirebaseFirestoreException.Code.NOT_FOUND ||
+                (knownExists == null && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
+            ) {
+                Result.success(Unit)
+            } else {
+                handleFirestoreError(e, OperationType.DELETE, path)
+                Result.failure(FirestoreOperationException(OperationType.DELETE, path, e))
+            }
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(FirestoreOperationException(OperationType.DELETE, path, e))
@@ -3062,9 +3224,9 @@ class LoveRepository(
             .ifBlank { userSnap.getString("girlfriendName").orEmpty() }
             .ifBlank { "Mi Amor" }
         val annivMillis = userSnap.getLong("anniversaryMillis") ?: System.currentTimeMillis()
-        val reunionMillis = roomSnap.getLong("reunionMillis") ?: userSnap.getLong("reunionMillis") ?: System.currentTimeMillis()
-        val daysTogether = max(1L, TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - annivMillis))
-        val daysToReunion = max(0L, TimeUnit.MILLISECONDS.toDays(reunionMillis - System.currentTimeMillis()))
+        val reunionMillis = roomSnap.getLong("reunionMillis") ?: userSnap.getLong("reunionMillis") ?: 0L
+        val daysTogether = CalendarDateHelper.daysTogether(annivMillis)
+        val daysToReunion = CalendarDateHelper.daysUntilReunion(reunionMillis.takeIf { it > 0L })
 
         val dayKey = CoupleContentRepository.currentDayKey()
         val dailyQ = CoupleContentRepository.getDailyBlindQuestion(dayKey)
