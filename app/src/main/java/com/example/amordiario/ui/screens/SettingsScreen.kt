@@ -91,6 +91,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -228,6 +229,20 @@ fun SettingsScreen(
     onSendTestNotification: () -> Unit,
     onUpdateGpsLocation: (Double, Double, String) -> Unit,
     onSyncWearNow: () -> Unit,
+    activePairCode: com.example.amordiario.data.ActivePairCodeState? = null,
+    activePairCodeOwnerUid: String = "",
+    pairCodeBusy: Boolean = false,
+    pairCodeError: String? = null,
+    pairCodeSuccess: String? = null,
+    currentUserId: String = "",
+    isCoupleLinked: Boolean = false,
+    watchPaired: Boolean = false,
+    watchConnectedNodes: Int = 0,
+    watchLastSyncMs: Long = 0L,
+    onGenerateWatchPairCode: () -> Unit = {},
+    onRevokeWatchPairCode: () -> Unit = {},
+    onUnlinkWatch: () -> Unit = {},
+    onRefreshWatchStatus: () -> Unit = {},
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1540,6 +1555,242 @@ fun SettingsScreen(
                                 Icon(Icons.Default.Watch, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(stringResource(R.string.settings_wear_sync_btn), fontFamily = AmorMetaSnasmFont)
+                            }
+                        }
+                    }
+
+                    // Watch pairing via 6-digit code (cache-first, UID-bound, 12s aligned timeout)
+                    run {
+                        var nowTickerMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                        LaunchedEffect(activePairCode?.code, activePairCode?.expiresAtMillis) {
+                            while (
+                                activePairCode != null &&
+                                com.example.amordiario.data.PairCodeHelper.remainingMillis(activePairCode.expiresAtMillis, nowTickerMs) > 0L
+                            ) {
+                                kotlinx.coroutines.delay(1000L)
+                                nowTickerMs = System.currentTimeMillis()
+                            }
+                        }
+                        val ownerMismatch = activePairCode != null &&
+                            activePairCodeOwnerUid.isNotBlank() &&
+                            currentUserId.isNotBlank() &&
+                            activePairCodeOwnerUid != currentUserId
+                        val remainingMs = activePairCode?.let {
+                            com.example.amordiario.data.PairCodeHelper.remainingMillis(it.expiresAtMillis, nowTickerMs)
+                        } ?: 0L
+                        val codeExpired = activePairCode != null && remainingMs <= 0L
+                        val syncLabel = remember(watchLastSyncMs, activeLocale) {
+                            if (watchLastSyncMs > 0L) {
+                                val fmt = SimpleDateFormat("HH:mm", activeLocale)
+                                context.getString(R.string.watch_pair_last_sync_fmt, fmt.format(Date(watchLastSyncMs)))
+                            } else {
+                                context.getString(R.string.watch_pair_never_synced)
+                            }
+                        }
+
+                        Card(
+                            shape = amorSubcardShape(),
+                            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                            border = amorCardBorder(),
+                            modifier = Modifier.testTag("settings_watch_pairing_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Watch, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.watch_pair_card_title),
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.watch_pair_card_sub),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Surface(
+                                    shape = amorControlShape(),
+                                    color = if (watchPaired) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = stringResource(
+                                                if (watchPaired) R.string.watch_pair_status_linked
+                                                else R.string.watch_pair_status_unlinked
+                                            ),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (watchPaired) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "${stringResource(R.string.watch_pair_nodes_connected_fmt, watchConnectedNodes)} · $syncLabel",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                if (activePairCode != null && !ownerMismatch) {
+                                    val spacedCode = activePairCode.code.let {
+                                        if (it.length == 6) "${it.substring(0, 3)} ${it.substring(3, 6)}" else it
+                                    }
+                                    Surface(
+                                        shape = amorControlShape(),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = spacedCode,
+                                                style = MaterialTheme.typography.headlineSmall.copy(letterSpacing = 3.sp),
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (codeExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = if (codeExpired) {
+                                                    stringResource(R.string.pair_code_expired)
+                                                } else {
+                                                    stringResource(
+                                                        R.string.pair_code_countdown_fmt,
+                                                        com.example.amordiario.data.PairCodeHelper.formatCountdown(remainingMs)
+                                                    )
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (codeExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        soundManager?.play(AppSoundEffect.COPY_LINK)
+                                                        val cb = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                                        cb?.setPrimaryClip(android.content.ClipData.newPlainText("pair_code", activePairCode.code))
+                                                        Toast.makeText(
+                                                            context,
+                                                            context.getString(R.string.pair_code_copied_fmt, activePairCode.code),
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    },
+                                                    shape = amorControlShape(),
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("settings_copy_watch_code_button")
+                                                ) {
+                                                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(stringResource(R.string.pair_code_btn_copy), fontFamily = AmorMetaSnasmFont)
+                                                }
+                                                OutlinedButton(
+                                                    enabled = !pairCodeBusy,
+                                                    onClick = {
+                                                        soundManager?.play(AppSoundEffect.TAP)
+                                                        onRevokeWatchPairCode()
+                                                    },
+                                                    shape = amorControlShape(),
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("settings_revoke_watch_code_button")
+                                                ) {
+                                                    Text(stringResource(R.string.watch_pair_btn_revoke), fontFamily = AmorMetaSnasmFont)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (ownerMismatch) {
+                                    Text(
+                                        text = stringResource(R.string.watch_pair_err_uid_mismatch),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                } else if (!pairCodeError.isNullOrBlank()) {
+                                    Text(
+                                        text = pairCodeError,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                } else if (!pairCodeSuccess.isNullOrBlank()) {
+                                    Text(
+                                        text = pairCodeSuccess,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                } else if (!isCoupleLinked || currentUserId.isBlank()) {
+                                    Text(
+                                        text = stringResource(
+                                            if (currentUserId.isBlank()) R.string.watch_pair_err_no_session
+                                            else R.string.watch_pair_err_no_link
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        enabled = !pairCodeBusy && currentUserId.isNotBlank() && isCoupleLinked,
+                                        onClick = {
+                                            soundManager?.play(AppSoundEffect.TAP)
+                                            onGenerateWatchPairCode()
+                                        },
+                                        shape = amorControlShape(),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("settings_generate_watch_code_button")
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                when {
+                                                    !pairCodeError.isNullOrBlank() -> R.string.watch_pair_btn_retry
+                                                    activePairCode == null -> R.string.pair_code_btn_generate
+                                                    else -> R.string.pair_code_btn_regenerate
+                                                }
+                                            ),
+                                            fontFamily = AmorMetaSnasmFont
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            soundManager?.play(AppSoundEffect.TAP)
+                                            onRefreshWatchStatus()
+                                        },
+                                        shape = amorControlShape(),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("settings_refresh_watch_status_button")
+                                    ) {
+                                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.watch_pair_btn_refresh), modifier = Modifier.size(18.dp))
+                                    }
+                                }
+
+                                if (watchPaired) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            soundManager?.play(AppSoundEffect.TAP)
+                                            onUnlinkWatch()
+                                        },
+                                        shape = amorControlShape(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("settings_unlink_watch_button")
+                                    ) {
+                                        Text(stringResource(R.string.watch_pair_btn_unlink), fontFamily = AmorMetaSnasmFont)
+                                    }
+                                }
                             }
                         }
                     }

@@ -53,6 +53,9 @@ fun CustomPetCanvas(
     outfit: PetOutfit,
     stage: PetGrowthStage = PetGrowthStage.COMPANION,
     status: String = "active", // "active", "hungry", "runaway", "deceased"
+    activeAction: String = "idle",
+    isSick: Boolean = false,
+    animPhase: Float = 0f,
     sizeDp: Dp = 96.dp,
     modifier: Modifier = Modifier
 ) {
@@ -78,14 +81,20 @@ fun CustomPetCanvas(
         val bodyY = headY + r * 1.18f
         val neckY = headY + r * 0.78f
         val rawPal = paletteFor(species)
-        val pal = if (status == "deceased") {
-            rawPal.copy(
+        val pal = when {
+            status == "deceased" -> rawPal.copy(
                 body = rawPal.body.copy(alpha = 0.65f),
                 secondary = rawPal.secondary.copy(alpha = 0.72f),
                 accent = rawPal.accent.copy(alpha = 0.65f),
                 cheek = Color(0xFFD8D8E6)
             )
-        } else rawPal
+            isSick || activeAction == "sick" -> rawPal.copy(
+                body = androidx.compose.ui.graphics.lerp(rawPal.body, Color(0xFF9EC5A8), 0.36f),
+                secondary = androidx.compose.ui.graphics.lerp(rawPal.secondary, Color(0xFFD4E7D7), 0.35f),
+                cheek = Color(0xFFC0CA9A)
+            )
+            else -> rawPal
+        }
 
         // Subtle shadow at base
         drawOval(
@@ -167,8 +176,8 @@ fun CustomPetCanvas(
         val eyeY = headY - r * 0.06f
         val eyeR = r * 0.145f
 
-        when (status) {
-            "deceased" -> {
+        when {
+            status == "deceased" || activeAction == "sleeping" -> {
                 // Peaceful closed curved eyes
                 listOf(-1f, 1f).forEach { dir ->
                     val ex = cx + eyeOffsetX * dir
@@ -183,7 +192,7 @@ fun CustomPetCanvas(
                     )
                 }
             }
-            "hungry" -> {
+            status == "hungry" || isSick || activeAction == "sick" -> {
                 listOf(-1f, 1f).forEach { dir ->
                     val ex = cx + eyeOffsetX * dir
                     drawCircle(color = pal.outline, radius = eyeR, center = Offset(ex, eyeY))
@@ -246,6 +255,126 @@ fun CustomPetCanvas(
             )
         } else {
             drawCenteredOutfit(outfit, cx, headY, neckY, r, eyeOffsetX, eyeY)
+            drawPet91Overlay(activeAction, isSick, animPhase, cx, headY, bodyY, r)
+        }
+    }
+}
+
+private fun DrawScope.drawPet91Overlay(
+    activeAction: String,
+    isSick: Boolean,
+    phase: Float,
+    cx: Float,
+    headY: Float,
+    bodyY: Float,
+    r: Float
+) {
+    val wave = sin(phase * 6.28318f)
+    when {
+        activeAction == "bathing" -> {
+            // Rising soap bubbles + foam cap
+            val bubbles = listOf(
+                Triple(-1.05f, -0.45f, 0.20f),
+                Triple(1.08f, -0.25f, 0.24f),
+                Triple(-0.82f, 0.72f, 0.18f),
+                Triple(0.86f, 0.85f, 0.22f),
+                Triple(0.05f, -1.25f, 0.17f)
+            )
+            bubbles.forEachIndexed { idx, (bx, by, br) ->
+                val lift = ((phase + idx * 0.19f) % 1f) * r * 0.48f
+                val center = Offset(cx + r * bx, headY + r * by - lift)
+                drawCircle(color = Color(0x99E0F7FA), radius = r * br, center = center)
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.9f),
+                    radius = r * br,
+                    center = center,
+                    style = Stroke(width = r * 0.045f)
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = r * br * 0.28f,
+                    center = center + Offset(-r * br * 0.3f, -r * br * 0.3f)
+                )
+            }
+            // Foam puffs atop head
+            listOf(-0.32f, 0f, 0.32f).forEach { fx ->
+                drawCircle(
+                    color = Color(0xEFFFFFFF),
+                    radius = r * 0.24f,
+                    center = Offset(cx + r * fx, headY - r * 0.88f)
+                )
+            }
+        }
+        activeAction == "eating" -> {
+            // Animated cookie/treat bobbing by mouth + crumbs
+            val treatCenter = Offset(cx + r * 0.44f, headY + r * 0.36f + wave * r * 0.10f)
+            drawCircle(color = Color(0xFFFF6B8B), radius = r * 0.25f, center = treatCenter)
+            drawCircle(color = Color(0xFFFFD1DC), radius = r * 0.08f, center = treatCenter + Offset(-r * 0.06f, -r * 0.06f))
+            listOf(-0.18f, 0.18f, 0.35f).forEachIndexed { i, dx ->
+                val cy = treatCenter.y + r * (0.28f + ((phase + i * 0.3f) % 1f) * 0.32f)
+                drawCircle(color = Color(0xFFFFB74D), radius = r * 0.06f, center = Offset(treatCenter.x + r * dx, cy))
+            }
+        }
+        activeAction == "playing" -> {
+            // Cheerful sparkles orbiting around pet
+            listOf(-1.15f to -0.6f, 1.15f to -0.5f, 0f to -1.35f).forEachIndexed { i, (sx, sy) ->
+                val pulse = 0.7f + 0.35f * sin((phase + i * 0.33f) * 6.28318f)
+                val center = Offset(cx + r * sx, headY + r * sy + wave * r * 0.14f)
+                drawCircle(color = Color(0xFFFFD54F), radius = r * 0.14f * pulse, center = center)
+                drawCircle(color = Color.White, radius = r * 0.06f * pulse, center = center)
+            }
+        }
+        activeAction == "curing" -> {
+            // Healing green/pink halo sparkles
+            listOf(-0.95f to -0.65f, 0.95f to -0.65f, 0f to -1.30f).forEachIndexed { i, (hx, hy) ->
+                val lift = ((phase + i * 0.25f) % 1f) * r * 0.38f
+                val center = Offset(cx + r * hx, headY + r * hy - lift)
+                drawLine(
+                    color = Color(0xFF2ECC71),
+                    start = center + Offset(-r * 0.14f, 0f),
+                    end = center + Offset(r * 0.14f, 0f),
+                    strokeWidth = r * 0.09f,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color(0xFF2ECC71),
+                    start = center + Offset(0f, -r * 0.14f),
+                    end = center + Offset(0f, r * 0.14f),
+                    strokeWidth = r * 0.09f,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+        activeAction == "sleeping" -> {
+            // Floating cozy sleep dots / moon
+            val drift = (phase % 1f) * r * 0.45f
+            drawCircle(color = Color(0xFFB39DDB), radius = r * 0.12f, center = Offset(cx + r * 0.85f, headY - r * 0.95f - drift))
+            drawCircle(color = Color(0xFFD1C4E9), radius = r * 0.08f, center = Offset(cx + r * 1.12f, headY - r * 1.20f - drift * 0.7f))
+        }
+        isSick || activeAction == "sick" -> {
+            // Little thermometer leaning out from cheek + sweat drop
+            drawLine(
+                color = Color.White,
+                start = Offset(cx + r * 0.15f, headY + r * 0.36f),
+                end = Offset(cx + r * 0.85f, headY + r * 0.56f),
+                strokeWidth = r * 0.14f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = Color(0xFFE53935),
+                start = Offset(cx + r * 0.32f, headY + r * 0.41f),
+                end = Offset(cx + r * 0.82f, headY + r * 0.55f),
+                strokeWidth = r * 0.06f,
+                cap = StrokeCap.Round
+            )
+            drawCircle(color = Color(0xFFE53935), radius = r * 0.10f, center = Offset(cx + r * 0.85f, headY + r * 0.56f))
+            // Cold sweat droplet
+            val dropY = headY - r * 0.45f + (phase % 1f) * r * 0.25f
+            drawOval(
+                color = Color(0xFF4FC3F7),
+                topLeft = Offset(cx - r * 1.02f, dropY),
+                size = Size(r * 0.18f, r * 0.26f)
+            )
         }
     }
 }

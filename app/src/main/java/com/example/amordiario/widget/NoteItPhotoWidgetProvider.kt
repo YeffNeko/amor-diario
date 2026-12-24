@@ -34,9 +34,17 @@ class NoteItPhotoWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val prefs = context.getSharedPreferences(AmorWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
-            val title = prefs.getString(AmorWidgetProvider.KEY_COUPLE_TITLE, "🎨 NoteIt Amor Diario") ?: "🎨 NoteIt Amor Diario"
-            val caption = prefs.getString(AmorWidgetProvider.KEY_NOTEIT_CAPTION, "💖 Toca para dibujar o enviar foto")
-                ?: "💖 Toca para dibujar o enviar foto"
+            val isLoggedIn = prefs.getBoolean(AmorWidgetProvider.KEY_IS_LOGGED_IN, false)
+            val hasCouple = prefs.getBoolean(AmorWidgetProvider.KEY_HAS_COUPLE, false)
+            val title = if (isLoggedIn) {
+                prefs.getString(AmorWidgetProvider.KEY_COUPLE_TITLE, "🎨 NoteIt Amor Diario") ?: "🎨 NoteIt Amor Diario"
+            } else "🎨 NoteIt Amor Diario"
+            val caption = when {
+                !isLoggedIn -> "🔒 Toca para iniciar sesión"
+                !hasCouple -> "💞 Vincula a tu pareja para compartir NoteIt"
+                else -> prefs.getString(AmorWidgetProvider.KEY_NOTEIT_CAPTION, "💖 Toca para dibujar o enviar foto")
+                    ?: "💖 Toca para dibujar o enviar foto"
+            }
             val themeKey = prefs.getString(AmorWidgetProvider.KEY_THEME_KEY, "rose_classic") ?: "rose_classic"
             val style = AmorWidgetProvider.remoteStyleForTheme(themeKey, R.drawable.widget_bg_noteit)
 

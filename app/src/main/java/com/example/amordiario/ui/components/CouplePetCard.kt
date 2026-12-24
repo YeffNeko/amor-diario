@@ -31,8 +31,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,8 +54,11 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,7 +76,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.amordiario.R
+import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.CoupleRoomDoc
+import com.example.amordiario.data.Pet91Action
+import com.example.amordiario.data.Pet91Engine
+import com.example.amordiario.data.PetCoopWeeklyEngine
 import com.example.amordiario.data.PetGestureType
 import com.example.amordiario.data.PetLifecycleHelper
 import com.example.amordiario.data.PetOutfit
@@ -79,6 +89,8 @@ import com.example.amordiario.data.PetSpecies
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import com.example.amordiario.util.AppSoundEffect
+import com.example.amordiario.util.PetSfxPlayer
+import com.example.amordiario.util.PetSfxType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -119,6 +131,12 @@ fun CouplePetCard(
             "¡${fit.displayName} ${fit.emoji} equipado!"
         )
     },
+    memories: List<CoupleMemoryDoc> = emptyList(),
+    onSavePet91State: (jsonBody: String) -> Unit = {},
+    currentUserId: String = "",
+    partnerUid: String = "",
+    partnerName: String = "Tu pareja",
+    onSavePetCoopState: (jsonBody: String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val computed = remember(coupleRoom, daysTogether) {
@@ -130,7 +148,48 @@ fun CouplePetCard(
     val scope = rememberCoroutineScope()
     val playSound = rememberPlaySound()
 
+    val sfxPlayer = remember { PetSfxPlayer() }
+    var sfxMuted by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose { sfxPlayer.release() }
+    }
+
+    val remotePet91Doc = remember(memories) {
+        memories.firstOrNull { it.id == Pet91Engine.DOC_ID }
+    }
+    var pet91 by remember(coupleRoom?.id) {
+        mutableStateOf(Pet91Engine.fromJson(remotePet91Doc?.body, coupleRoom))
+    }
+    LaunchedEffect(remotePet91Doc?.body, remotePet91Doc?.eventTimestamp) {
+        if (remotePet91Doc != null) {
+            val parsed = Pet91Engine.fromJson(remotePet91Doc.body, coupleRoom)
+            if (parsed.updatedAtMs >= pet91.updatedAtMs) {
+                pet91 = parsed
+            }
+        }
+    }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val remoteCoopDoc = remember(memories) {
+        memories.firstOrNull { it.id == PetCoopWeeklyEngine.DOC_ID }
+    }
+    var coopState by remember(coupleRoom?.id) {
+        mutableStateOf(
+            remoteCoopDoc?.body?.let { PetCoopWeeklyEngine.fromJson(it) }
+                ?: PetCoopWeeklyEngine.loadCache(context)
+        )
+    }
+    LaunchedEffect(remoteCoopDoc?.body, remoteCoopDoc?.eventTimestamp) {
+        if (remoteCoopDoc != null) {
+            val parsed = PetCoopWeeklyEngine.fromJson(remoteCoopDoc.body)
+            if (parsed.updatedAtMs >= coopState.updatedAtMs || parsed.weekKey != coopState.weekKey) {
+                coopState = parsed
+                PetCoopWeeklyEngine.saveCache(context, parsed)
+            }
+        }
+    }
     var showCustomize by remember { mutableStateOf(false) }
+    var showMiniGames by remember { mutableStateOf(false) }
     var dialogTab by remember { mutableIntStateOf(0) } // 0 = Tienda de Ropa, 1 = Animalitos y Nombre
     var bounceTrigger by remember { mutableStateOf(false) }
     var doubleTapHop by remember { mutableStateOf(false) }
@@ -142,8 +201,8 @@ fun CouplePetCard(
                 species = species,
                 petName = petName,
                 status = computed.status,
-                happiness = computed.effectiveHappiness,
-                hunger = computed.effectiveHunger,
+                happiness = pet91.happiness,
+                hunger = pet91.hunger,
                 gesture = null,
                 hasUnreadNoteOrMessage = hasUnreadNoteOrMessage,
                 partnerMoodEmoji = partnerMoodEmoji
@@ -151,12 +210,130 @@ fun CouplePetCard(
         )
     }
 
+    fun contributeCoop(points: Int, tag: String, nowMs: Long = System.currentTimeMillis()) {
+        if (currentUserId.isBlank()) return
+        val res = PetCoopWeeklyEngine.addPoints(
+            current = coopState,
+            uid = currentUserId,
+            points = points,
+            contribId = "${tag}_${currentUserId.take(6)}_${nowMs / 1500L}",
+            nowMs = nowMs
+        ) ?: return
+        val (nextCoop, justCompleted) = res
+        coopState = nextCoop
+        PetCoopWeeklyEngine.saveCache(context, nextCoop)
+        onSavePetCoopState(nextCoop.toJson())
+        if (justCompleted) {
+            sfxPlayer.play(PetSfxType.MINIGAME_WIN)
+            speechLine = "¡Logramos la meta semanal! Desbloqueamos ${PetCoopWeeklyEngine.REWARD_NAME}"
+        }
+    }
+
+    val actionQueue = remember { mutableStateListOf<Pet91Action>() }
+    var queueNotice by remember { mutableStateOf<String?>(null) }
+    var activeNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    fun executePet91Action(action: Pet91Action, fromQueue: Boolean = false) {
+        val now = System.currentTimeMillis()
+        activeNowMs = now
+        val next = Pet91Engine.applyAction(pet91, action, now)
+        pet91 = next
+        onSavePet91State(next.toJson())
+        bounceTrigger = true
+
+        when (action) {
+            Pet91Action.EATING -> {
+                sfxPlayer.play(PetSfxType.EAT)
+                speechLine = "¡Qué rico snack, ñam ñam! 🍓"
+                contributeCoop(6, "feed", now)
+                onUpdatePet(species.key, petName, outfit.key, 6L, 4L, 26L, true, 5L, "active", false, "¡Alimentaste a $petName! +5 XP (+6 pts reto)")
+            }
+            Pet91Action.BATHING -> {
+                sfxPlayer.play(PetSfxType.BATH)
+                speechLine = "¡Burbujas frescas! Qué bien huelo 🫧"
+                contributeCoop(6, "bath", now)
+                onUpdatePet(species.key, petName, outfit.key, 7L, 0L, 0L, false, 4L, null, false, "¡Bañaste a $petName! +Higiene 🫧 (+6 pts reto)")
+            }
+            Pet91Action.PLAYING -> {
+                sfxPlayer.play(PetSfxType.PLAY)
+                speechLine = "¡Jugar juntos es lo mejor! 🎾"
+                onUpdatePet(species.key, petName, outfit.key, 12L, -5L, -4L, false, 6L, null, false, "¡Jugaron con $petName! +6 XP")
+            }
+            Pet91Action.SLEEPING -> {
+                sfxPlayer.play(PetSfxType.SLEEP)
+                speechLine = if (next.isSleeping) "Zzz... recargando energía con amor 😴" else "¡Buenos días! Ya desperté ☀️"
+                onUpdatePet(species.key, petName, outfit.key, 4L, if (next.isSleeping) 18L else 0L, 0L, false, 3L, null, false, if (next.isSleeping) "$petName está durmiendo 😴" else "$petName despertó feliz")
+            }
+            Pet91Action.CURING -> {
+                sfxPlayer.play(PetSfxType.CURE)
+                speechLine = "¡Ya me siento muchísimo mejor! Gracias 💊💖"
+                contributeCoop(10, "cure", now)
+                onUpdatePet(species.key, petName, outfit.key, 10L, 10L, 10L, true, 8L, "active", false, "¡Curaste a $petName! Salud restaurada 💊 (+10 pts reto)")
+            }
+            else -> Unit
+        }
+        if (fromQueue) {
+            queueNotice = "Ejecutando: ${action.label} ${action.emoji}"
+        }
+    }
+
+    fun requestPetAction(action: Pet91Action) {
+        val now = System.currentTimeMillis()
+        val running = pet91.effectiveAction(now)
+        val isTimedBusy = running in setOf(Pet91Action.EATING, Pet91Action.BATHING, Pet91Action.PLAYING, Pet91Action.CURING)
+        if (isTimedBusy && action != Pet91Action.CURING) {
+            if (actionQueue.size < 2 && action !in actionQueue) {
+                actionQueue.add(action)
+                queueNotice = "En cola: ${action.label} ${action.emoji}"
+                sfxPlayer.play(PetSfxType.TAP)
+            } else {
+                queueNotice = "Espera un segundo: ${running.label} ${running.emoji}"
+            }
+            return
+        }
+        executePet91Action(action)
+    }
+
+    // Periodic clock tick for offline decay & draining queued actions without cutting animations
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(500L)
+            val now = System.currentTimeMillis()
+            activeNowMs = now
+            val currentEff = pet91.effectiveAction(now)
+            val isBusy = currentEff in setOf(Pet91Action.EATING, Pet91Action.BATHING, Pet91Action.PLAYING, Pet91Action.CURING)
+            if (!isBusy && actionQueue.isNotEmpty()) {
+                val nextAct = actionQueue.removeAt(0)
+                executePet91Action(nextAct, fromQueue = true)
+            } else if (!isBusy && queueNotice != null) {
+                queueNotice = null
+            }
+            if (now - pet91.lastTickAt >= 60_000L) {
+                val decayed = Pet91Engine.applyOfflineDecay(pet91, now)
+                if (decayed.isSick && !pet91.isSick) {
+                    sfxPlayer.play(PetSfxType.SICK)
+                }
+                pet91 = decayed
+            }
+        }
+    }
+
+    val effectiveAction = pet91.effectiveAction(activeNowMs)
     val infiniteTransition = rememberInfiniteTransition(label = "pet_idle")
+    val animPhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1600),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "pet_action_phase"
+    )
     val idleBob by infiniteTransition.animateFloat(
         initialValue = -3f,
         targetValue = 3f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1400),
+            animation = tween(if (effectiveAction == Pet91Action.PLAYING) 520 else 1400),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pet_bob"
@@ -179,15 +356,17 @@ fun CouplePetCard(
         targetValue = when {
             doubleTapHop -> 9f
             cuddleSquish -> -7f
+            effectiveAction == Pet91Action.SICK -> -4f
             else -> 0f
         },
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "pet_gesture_tilt"
     )
 
-    val containerColor = when (computed.status) {
-        "deceased" -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
-        "runaway", "hungry" -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.42f)
+    val containerColor = when {
+        computed.status == "deceased" -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
+        pet91.isSick -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.48f)
+        computed.status == "runaway" || computed.status == "hungry" -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.42f)
         else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
     }
 
@@ -285,6 +464,9 @@ fun CouplePetCard(
                             outfit = outfit,
                             stage = computed.stage,
                             status = computed.status,
+                            activeAction = effectiveAction.key,
+                            isSick = pet91.isSick,
+                            animPhase = animPhase,
                             sizeDp = 88.dp
                         )
                     }
@@ -334,15 +516,30 @@ fun CouplePetCard(
                     }
                 }
 
-                IconButton(
-                    onClick = {
-                        playSound(AppSoundEffect.CARD_OPEN)
-                        dialogTab = 1
-                        showCustomize = true
-                    },
-                    modifier = Modifier.testTag("customize_pet_button")
-                ) {
-                    Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.pet_customize_desc))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            sfxMuted = !sfxMuted
+                            sfxPlayer.isMuted = sfxMuted
+                            if (!sfxMuted) sfxPlayer.play(PetSfxType.TAP)
+                        },
+                        modifier = Modifier.testTag("pet_sfx_mute_button")
+                    ) {
+                        Icon(
+                            imageVector = if (sfxMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = if (sfxMuted) "Activar sonidos de mascota" else "Silenciar sonidos de mascota"
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            playSound(AppSoundEffect.CARD_OPEN)
+                            dialogTab = 1
+                            showCustomize = true
+                        },
+                        modifier = Modifier.testTag("customize_pet_button")
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.pet_customize_desc))
+                    }
                 }
             }
 
@@ -467,7 +664,21 @@ fun CouplePetCard(
                 }
 
                 else -> {
-                    if (computed.status == "hungry") {
+                    if (pet91.isSick) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "🤒 $petName está enfermito. Dale Medicina 💊 y báñalo para recuperar su salud.",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    } else if (computed.status == "hungry") {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
@@ -483,70 +694,88 @@ fun CouplePetCard(
                         }
                     }
 
-                    PetStatBar(label = stringResource(R.string.pet_stat_love), value = computed.effectiveHappiness.toLong())
-                    PetStatBar(label = stringResource(R.string.pet_stat_energy), value = computed.effectiveEnergy.toLong())
-                    PetStatBar(label = stringResource(R.string.pet_stat_belly), value = computed.effectiveHunger.toLong())
+                    AnimatedVisibility(visible = !queueNotice.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "⏳ ${queueNotice.orEmpty()}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = AmorMetaSnasmFont,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    PetStatBar(label = stringResource(R.string.pet_stat_love), value = pet91.happiness.toLong())
+                    PetStatBar(label = stringResource(R.string.pet_stat_energy), value = pet91.energy.toLong())
+                    PetStatBar(label = stringResource(R.string.pet_stat_belly), value = pet91.hunger.toLong())
+                    PetStatBar(label = "🫧 Higiene", value = pet91.hygiene.toLong())
+                    PetStatBar(label = if (pet91.isSick) "🤒 Salud (¡Enfermo!)" else "💚 Salud", value = pet91.health.toLong())
+
+                    if (coopState.equippedEffect && coopState.isCompleted) {
+                        Text(
+                            text = "Efecto equipado: ${PetCoopWeeklyEngine.REWARD_NAME}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    WeeklyPetCoopSection(
+                        coop = coopState,
+                        myUid = currentUserId,
+                        partnerUid = partnerUid,
+                        partnerName = partnerName,
+                        onToggleEquipEffect = {
+                            val toggled = PetCoopWeeklyEngine.toggleEquipped(coopState)
+                            coopState = toggled
+                            PetCoopWeeklyEngine.saveCache(context, toggled)
+                            onSavePetCoopState(toggled.toJson())
+                            sfxPlayer.play(PetSfxType.TAP)
+                        }
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            onClick = {
-                                playSound(AppSoundEffect.TAP)
-                                bounceTrigger = true
-                                speechLine = "¡Qué rico snack, gracias!"
-                                onUpdatePet(
-                                    species.key, petName, outfit.key,
-                                    6L, 4L, 28L, true, 5L, "active", false,
-                                    "¡Alimentaste a $petName! +5 XP y +8 🪙"
-                                )
-                            },
+                            onClick = { requestPetAction(Pet91Action.EATING) },
                             shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("pet_feed_button")
                         ) {
-                            Text(stringResource(R.string.pet_btn_snack), fontFamily = AmorMetaSnasmFont)
+                            Text("🍓 Comer", fontFamily = AmorMetaSnasmFont, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
-                            onClick = {
-                                playSound(AppSoundEffect.SPIN)
-                                bounceTrigger = true
-                                speechLine = "¡Jugar juntos es lo mejor!"
-                                onUpdatePet(
-                                    species.key, petName, outfit.key,
-                                    10L, -5L, -4L, false, 6L, null, false,
-                                    "¡Jugaron con $petName! +6 XP y +8 🪙"
-                                )
-                            },
+                            onClick = { requestPetAction(Pet91Action.BATHING) },
                             shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
-                                .testTag("pet_play_button")
+                                .testTag("pet_bath_button")
                         ) {
-                            Text(stringResource(R.string.pet_btn_play), fontFamily = AmorMetaSnasmFont)
+                            Text("🫧 Bañar", fontFamily = AmorMetaSnasmFont, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
-                            onClick = {
-                                playSound(AppSoundEffect.SLEEP_LOG)
-                                bounceTrigger = true
-                                speechLine = "Zzz... recargando energía con amor"
-                                onUpdatePet(
-                                    species.key, petName, outfit.key,
-                                    4L, 20L, 0L, false, 3L, null, false,
-                                    "$petName descansó feliz +3 XP y +5 🪙"
-                                )
-                            },
+                            onClick = { requestPetAction(Pet91Action.SLEEPING) },
                             shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("pet_rest_button")
                         ) {
-                            Text(stringResource(R.string.pet_btn_nap), fontFamily = AmorMetaSnasmFont)
+                            Text(if (pet91.isSleeping) "☀️ Despertar" else "😴 Dormir", fontFamily = AmorMetaSnasmFont, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
 
@@ -555,6 +784,54 @@ fun CouplePetCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
+                            onClick = {
+                                sfxPlayer.play(PetSfxType.PLAY)
+                                showMiniGames = true
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("pet_minigames_button")
+                        ) {
+                            Icon(Icons.Default.SportsEsports, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Minijuegos", fontFamily = AmorMetaSnasmFont, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (pet91.isSick || pet91.health < 75) {
+                            Button(
+                                onClick = { requestPetAction(Pet91Action.CURING) },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("pet_medicine_button")
+                            ) {
+                                Text("💊 Medicina", fontFamily = AmorMetaSnasmFont, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { requestPetAction(Pet91Action.PLAYING) },
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("pet_play_button")
+                            ) {
+                                Text(stringResource(R.string.pet_btn_play), fontFamily = AmorMetaSnasmFont, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
                             onClick = {
                                 playSound(AppSoundEffect.CARD_OPEN)
                                 dialogTab = 0
@@ -601,6 +878,34 @@ fun CouplePetCard(
                 }
             }
         }
+    }
+
+    if (showMiniGames) {
+        PetMiniGamesDialog(
+            petName = petName,
+            petEmoji = species.emoji,
+            sfxPlayer = sfxPlayer,
+            sfxMuted = sfxMuted,
+            onToggleMute = {
+                sfxMuted = !sfxMuted
+                sfxPlayer.isMuted = sfxMuted
+            },
+            onWinReward = { gameName, happy, hunger, hygiene, energy ->
+                val rewarded = Pet91Engine.applyMiniGameReward(pet91, happy, hunger, hygiene, energy)
+                pet91 = rewarded
+                onSavePet91State(rewarded.toJson())
+                val coopPts = if (gameName.contains("Ritmo", ignoreCase = true)) 12 else 10
+                contributeCoop(coopPts, "mg_${gameName.take(6).lowercase()}", System.currentTimeMillis())
+                bounceTrigger = true
+                speechLine = "¡Qué divertido $gameName! 🎉"
+                onUpdatePet(
+                    species.key, petName, outfit.key,
+                    happy.toLong(), energy.toLong(), hunger.toLong(), false, 8L, null, false,
+                    "¡Ganaste en $gameName! +8 XP y +$coopPts pts reto 🪙"
+                )
+            },
+            onDismiss = { showMiniGames = false }
+        )
     }
 
     if (showCustomize) {

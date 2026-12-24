@@ -150,6 +150,11 @@ fun OurLoveHubScreen(
         feedbackMessage: String?
     ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _ -> },
     onPurchaseOrEquipOutfit: (PetOutfit) -> Unit = {},
+    onSavePet91State: (jsonBody: String) -> Unit = {},
+    partnerUid: String = "",
+    onSavePetCoopState: (jsonBody: String) -> Unit = {},
+    challengeHistory: com.example.amordiario.data.ChallengeHistoryEngine.HistoryState = com.example.amordiario.data.ChallengeHistoryEngine.HistoryState(),
+    onOpenInvasion: () -> Unit = {},
     sleepLogs: List<SleepRecordDoc> = emptyList(),
     hasUnreadNoteOrMessage: Boolean = false,
     partnerMoodEmoji: String? = null,
@@ -439,7 +444,23 @@ fun OurLoveHubScreen(
                                 hasUnreadNoteOrMessage = hasUnreadNoteOrMessage,
                                 partnerMoodEmoji = partnerMoodEmoji,
                                 onPetGesture = onPetGesture,
-                                onPurchaseOrEquipOutfit = onPurchaseOrEquipOutfit
+                                onPurchaseOrEquipOutfit = onPurchaseOrEquipOutfit,
+                                memories = memories,
+                                onSavePet91State = onSavePet91State,
+                                currentUserId = currentUserId,
+                                partnerUid = partnerUid,
+                                partnerName = partnerName,
+                                onSavePetCoopState = onSavePetCoopState
+                            )
+                        }
+
+                        item {
+                            com.example.amordiario.ui.components.ChallengeHistoryCard(
+                                history = challengeHistory,
+                                myUid = currentUserId,
+                                partnerName = partnerName,
+                                isLinked = partnerUid.isNotBlank() && (coupleRoom?.memberUids?.size ?: 0) >= 2,
+                                onOpenInvasion = onOpenInvasion
                             )
                         }
                     }
@@ -469,7 +490,10 @@ fun OurLoveHubScreen(
                     4 -> {
                         item {
                             val noteItDrawings = remember(memories) {
-                                memories.filter { it.memoryType == "noteit" }
+                                memories
+                                    .filter { it.memoryType == "noteit" && !it.imageBase64.isNullOrBlank() }
+                                    .sortedByDescending { it.eventTimestamp ?: it.updatedAt?.toDate()?.time ?: it.createdAt?.toDate()?.time ?: 0L }
+                                    .distinctBy { it.id }
                             }
                             NoteItDrawingStudio(
                                 savedDrawings = noteItDrawings,

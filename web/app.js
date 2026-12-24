@@ -90,7 +90,7 @@ const voiceRecorder = new WebVoiceRecorder();
 const voicePlayer = new WebVoicePlayer();
 
 // ---------------------------------------------------------------------------
-// Constants matching Android com.example.amordiario (v9.0)
+// Constants matching Android com.example.amordiario (v9.1)
 // ---------------------------------------------------------------------------
 const FIRESTORE_DB_ID = "ai-studio-android-amordiar-1a8c6604-314f-4792-bf00-a9ec158ac92f";
 const CACHE_KEY = "amor_diario_web_cache_v8";
@@ -579,6 +579,7 @@ const state = {
   coupleSyncConfirmed: false,
   lastSyncAtMs: 0,
   clearingCoupleId: "",
+  clearedInvalidIds: new Set(),
   serverOffsetMs: 0,
   syncError: null, // { code, message, area }
   authResolved: false,
@@ -594,6 +595,7 @@ const state = {
     searchResult: null, // { ownerUid, handle, handleKey, displayName }
     unlinkedNotice: "",
     busy: false,
+    unlinkBusy: false,
     incomingRequests: [],
     outgoingRequests: [],
     completingIds: new Set(),
@@ -623,6 +625,9 @@ const state = {
     lastTypingWriteMs: 0,
     lastReadSentMs: 0,
     isSendCooldown: false,
+    enteringMsgIds: new Set(),
+    enteringMsgMap: new Map(),
+    recentLocalSentKeys: [],
     highlightMsgId: "",
     presenceTimerId: null,
     showBgPicker: false,
@@ -1928,7 +1933,7 @@ function subscribeToCoupleRoom(coupleId, user) {
       saveCachedPartnerAvatar(partner);
     }
     persistCache();
-    render();
+    scheduleRender();
   }, onSnapError("members")));
 
   const memQ = fsMod.query(
@@ -1961,17 +1966,13 @@ function subscribeToCoupleRoom(coupleId, user) {
         const parsed = JSON.parse(remoteTheme.body);
         const remoteMs = Number(parsed.updatedAtMs || remoteTheme.eventTimestamp || 0);
         if (remoteMs > state.lastAppliedThemeSyncMs) {
-          state.lastAppliedThemeSyncMs = remoteMs;
-          try { localStorage.setItem("amor_diario_theme_sync_ms", String(remoteMs)); } catch { /* ignore */ }
           const next = {
             themePreset: getThemePreset(parsed.themePreset || state.themePrefs.themePreset).key,
             colorAccentPreset: getColorAccent(parsed.colorAccentPreset || state.themePrefs.colorAccentPreset).key,
             quietModeEnabled: typeof parsed.quietModeEnabled === "boolean" ? parsed.quietModeEnabled : state.themePrefs.quietModeEnabled,
             fontPreset: getFontPreset(parsed.fontPreset || state.themePrefs.fontPreset).key
           };
-          state.themePrefs = next;
-          saveThemePrefs(next);
-          applyThemeToDocument(next);
+          applyAndSyncThemePrefs(next, { syncCloud: false, playSfx: false, persistSyncMs: remoteMs, useScheduledRender: true });
         }
       } catch {
         // ignore malformed theme json
@@ -1990,7 +1991,7 @@ function subscribeToCoupleRoom(coupleId, user) {
     }
 
     persistCache();
-    render();
+    scheduleRender();
   }, onSnapError("memories")));
 
   const bqQ = fsMod.query(
@@ -2008,7 +2009,7 @@ function subscribeToCoupleRoom(coupleId, user) {
       };
     });
     persistCache();
-    render();
+    scheduleRender();
   }, onSnapError("blindQuestions")));
 
   const msgQ = fsMod.query(
@@ -2028,11 +2029,35 @@ function subscribeToCoupleRoom(coupleId, user) {
     });
     list.sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
     const prevCount = state.messages.length;
-    const newPartnerMsgs = msgSnapInitialized
-      ? list.filter((m) => !knownMsgIds.has(m.id) && m.senderUid && m.senderUid !== user.uid)
+    const newAllMsgs = msgSnapInitialized
+      ? list.filter((m) => !knownMsgIds.has(m.id))
       : [];
+    const newPartnerMsgs = newAllMsgs.filter((m) => m.senderUid && m.senderUid !== user.uid);
     const hasNewPartnerMsg = newPartnerMsgs.length > 0;
     const newestMsg = list[list.length - 1];
+    if (newAllMsgs.length > 0) {
+      if (!state.chat.enteringMsgMap) state.chat.enteringMsgMap = new Map();
+      const nowPerf = performance.now();
+      const nowWall = Date.now();
+      state.chat.recentLocalSentKeys = (state.chat.recentLocalSentKeys || []).filter((k) => nowWall - k.ts < 8000);
+      newAllMsgs.forEach((m) => {
+        if (!m.id) return;
+        const fp = `${m.senderUid || ""}|${m.msgType || ""}|${String(m.messageText || "").slice(0, 40)}`;
+        const matchIdx = m.senderUid === user.uid
+          ? state.chat.recentLocalSentKeys.findIndex((k) => k.fp === fp)
+          : -1;
+        if (matchIdx >= 0) {
+          state.chat.recentLocalSentKeys.splice(matchIdx, 1);
+          return;
+        }
+        state.chat.enteringMsgIds.add(m.id);
+        state.chat.enteringMsgMap.set(m.id, nowPerf);
+        setTimeout(() => {
+          state.chat.enteringMsgIds?.delete(m.id);
+          state.chat.enteringMsgMap?.delete(m.id);
+        }, 700);
+      });
+    }
     list.forEach((m) => knownMsgIds.add(m.id));
     msgSnapInitialized = true;
     state.messages = list.slice(-200);
@@ -2060,12 +2085,12 @@ function subscribeToCoupleRoom(coupleId, user) {
       }
     }
     persistCache();
-    render();
+    scheduleRender();
     if (state.tab === "chat") {
       if (shouldScroll) {
         state.chat.initialScrollDone = true;
         state.chat.unreadWhileScrolledUp = 0;
-        scrollChatToBottom();
+        requestAnimationFrame(() => scrollChatToBottom());
       }
       markLatestPartnerMessagesRead();
     }
@@ -2202,8 +2227,9 @@ async function clearInvalidCoupleLink(badCoupleId, reason = "not-found") {
   if (state.pairing.busy || state.pairing.completingIds.size > 0) return;
 
   const key = String(badCoupleId || "").trim() || "__empty__";
-  if (state.clearingCoupleId === key) return;
+  if (state.clearingCoupleId === key || state.clearedInvalidIds.has(key)) return;
   state.clearingCoupleId = key;
+  state.clearedInvalidIds.add(key);
 
   const { db, fsMod } = state.fb;
   const uid = state.user.uid;
@@ -2260,6 +2286,109 @@ async function clearInvalidCoupleLink(badCoupleId, reason = "not-found") {
     if (state.clearingCoupleId === key) {
       state.clearingCoupleId = "";
     }
+  }
+}
+
+function openUnlinkConfirmDialog(coupleId, partnerLabel) {
+  state.modal = {
+    type: "custom",
+    render: () => el("div", {
+      class: "modal-card stack-md",
+      role: "alertdialog",
+      "aria-modal": "true",
+      "aria-labelledby": "unlink-dialog-title"
+    }, [
+      el("h3", { id: "unlink-dialog-title", class: "card-title", text: "¿Eliminar vínculo de pareja?" }),
+      el("p", {
+        class: "card-subtitle",
+        text: `Se desvinculará tu cuenta de ${partnerLabel || coupleId}. Podrán volver a vincularse más tarde con @usuario y una nueva solicitud.`
+      }),
+      el("div", { class: "row-gap", style: { justifyContent: "flex-end" } }, [
+        el("button", {
+          type: "button",
+          class: "btn btn-ghost",
+          text: "Cancelar",
+          onclick: () => { playSound("TAP"); state.modal = null; render(); }
+        }),
+        el("button", {
+          type: "button",
+          class: "btn btn-danger",
+          disabled: state.pairing.unlinkBusy,
+          text: state.pairing.unlinkBusy ? "Eliminando..." : "Eliminar",
+          onclick: async () => {
+            await unlinkCurrentPartner(coupleId);
+            state.modal = null;
+            render();
+          }
+        })
+      ])
+    ])
+  };
+  render();
+}
+
+async function unlinkCurrentPartner(coupleId) {
+  if (!state.fb || !state.user || !coupleId || state.pairing.unlinkBusy) return;
+  const { db, fsMod } = state.fb;
+  const uid = state.user.uid;
+  state.pairing.unlinkBusy = true;
+  render();
+  try {
+    detachCoupleListeners();
+    // 1. Delete matching friendshipRequests owned/received by current user
+    const reqRef = fsMod.collection(db, "friendshipRequests");
+    const [fromSnap, toSnap] = await Promise.all([
+      fsMod.getDocs(fsMod.query(reqRef, fsMod.where("fromUid", "==", uid))),
+      fsMod.getDocs(fsMod.query(reqRef, fsMod.where("toUid", "==", uid)))
+    ]);
+    const delPromises = [];
+    for (const d of [...fromSnap.docs, ...toSnap.docs]) {
+      const data = d.data() || {};
+      if (!data.coupleId || data.coupleId === coupleId) {
+        delPromises.push(fsMod.deleteDoc(d.ref).catch(() => {}));
+      }
+    }
+    await Promise.all(delPromises);
+    // 2. Delete own membership doc safely
+    await fsMod.deleteDoc(fsMod.doc(db, "couples", coupleId, "members", uid)).catch(() => {});
+    // 3. Clear couple link fields on users/{uid}
+    const deleteFieldFn = typeof fsMod.deleteField === "function" ? fsMod.deleteField : () => null;
+    await fsMod.setDoc(
+      fsMod.doc(db, "users", uid),
+      {
+        coupleId: deleteFieldFn(),
+        partnerUid: deleteFieldFn(),
+        partnerHandle: deleteFieldFn(),
+        partnerLoveId: deleteFieldFn(),
+        updatedAt: fsMod.serverTimestamp()
+      },
+      { merge: true }
+    );
+    state.couple = null;
+    state.members = [];
+    state.memories = [];
+    state.blindQuestions = [];
+    state.messages = [];
+    state.treeDraft = null;
+    state.coupleSyncConfirmed = false;
+    state.activeCoupleSubId = "";
+    const nextProfile = { ...(state.profile || {}), userId: uid };
+    delete nextProfile.partnerUid;
+    delete nextProfile.partnerHandle;
+    delete nextProfile.partnerLoveId;
+    nextProfile.coupleId = "";
+    state.profile = nextProfile;
+    state.pairing.unlinkedNotice = "Vínculo con tu pareja eliminado correctamente.";
+    persistCache();
+    playSound("TAP");
+    showToast("Vínculo eliminado correctamente.");
+  } catch (err) {
+    console.warn("unlinkCurrentPartner error:", err);
+    playSound("ERROR");
+    showToast(`No se pudo eliminar el vínculo: ${err?.message || "Error"}`);
+  } finally {
+    state.pairing.unlinkBusy = false;
+    render();
   }
 }
 
@@ -2740,6 +2869,19 @@ async function sendChatMessage(rawTextOrOpts, legacyStickerEmoji = null) {
   state.chat.replyingTo = null;
   state.chat.activeReactionPickerId = null;
   state.chat.unreadWhileScrolledUp = 0;
+  if (!state.chat.enteringMsgMap) state.chat.enteringMsgMap = new Map();
+  if (!state.chat.enteringMsgIds) state.chat.enteringMsgIds = new Set();
+  if (!state.chat.recentLocalSentKeys) state.chat.recentLocalSentKeys = [];
+  state.chat.enteringMsgIds.add(msgId);
+  state.chat.enteringMsgMap.set(msgId, performance.now());
+  state.chat.recentLocalSentKeys.push({
+    fp: `${uid}|${msgType}|${finalText.slice(0, 40)}`,
+    ts: now
+  });
+  setTimeout(() => {
+    state.chat.enteringMsgIds?.delete(msgId);
+    state.chat.enteringMsgMap?.delete(msgId);
+  }, 700);
   state.messages = [...state.messages, localMsg].slice(-200);
   persistCache();
   render();
@@ -3742,11 +3884,39 @@ async function deleteWishlistInCloud(itemId) {
 
 async function saveNoteItGalleryInCloud(title, imageBase64) {
   const uid = myUid();
+  if (!uid) {
+    playSound("ERROR");
+    showToast(state.lang === "en" ? "Sign in to save NoteIt drawings." : "Inicia sesión para guardar dibujos NoteIt.");
+    return false;
+  }
   const docId = resolveCoupleDocId(state.profile?.coupleId || "") || "preview";
-  const memId = makeLocalId("noteit");
+  if (isCloudReady() && docId !== "preview") {
+    const members = memberUids();
+    if (members.length && !members.includes(uid)) {
+      playSound("ERROR");
+      showToast(state.lang === "en" ? "UID mismatch with couple room." : "Tu sesión (UID) no coincide con la sala de pareja.");
+      return false;
+    }
+  }
   const cleanTitle = String(title || "Dibujo NoteIt").trim().slice(0, 160);
   const safeImg = sanitizeBase64(imageBase64).slice(0, 280000);
-  if (!safeImg) return false;
+  if (!safeImg) {
+    playSound("ERROR");
+    showToast(state.lang === "en" ? "Invalid or empty drawing." : "El dibujo está vacío o no es válido.");
+    return false;
+  }
+  const duplicate = state.memories.find((m) =>
+    m.memoryType === "noteit" &&
+    m.imageBase64 &&
+    m.imageBase64.length === safeImg.length &&
+    m.imageBase64.slice(0, 120) === safeImg.slice(0, 120)
+  );
+  if (duplicate) {
+    showToast(state.lang === "en" ? "Drawing is already in gallery 🎨" : "Ese dibujo ya está guardado en tu galería 🎨");
+    return true;
+  }
+  const memId = makeLocalId("noteit");
+  const nowMs = Date.now();
   const local = {
     id: memId,
     coupleId: docId,
@@ -3757,13 +3927,20 @@ async function saveNoteItGalleryInCloud(title, imageBase64) {
     body: "Dibujo NoteIt",
     imageBase64: safeImg,
     emoji: "🎨",
-    createdAtMs: Date.now(),
-    updatedAtMs: Date.now()
+    createdAtMs: nowMs,
+    updatedAtMs: nowMs
   };
-  state.memories = [local, ...state.memories];
+  const deduped = new Map([[local.id, local]]);
+  state.memories.forEach((m) => { if (!deduped.has(m.id)) deduped.set(m.id, m); });
+  state.memories = Array.from(deduped.values());
   persistCache();
-  render();
-  if (!isCloudReady()) return true;
+  scheduleRender();
+  if (!isCloudReady() || !navigator.onLine) {
+    if (!navigator.onLine) {
+      showToast(state.lang === "en" ? "Offline: saved in local cache." : "Sin conexión: guardado en caché local.");
+    }
+    return true;
+  }
   try {
     const { db, fsMod } = state.fb;
     await fsMod.setDoc(fsMod.doc(db, "couples", docId, "memories", memId), {
@@ -3779,12 +3956,13 @@ async function saveNoteItGalleryInCloud(title, imageBase64) {
       updatedAt: fsMod.serverTimestamp()
     });
     state.syncError = null;
+    playSound("SUCCESS");
     return true;
   } catch (err) {
     playSound("ERROR");
     state.syncError = describeFirebaseError(err, "noteit_write");
     showToast(`${state.syncError.code}: ${state.syncError.message}`);
-    render();
+    scheduleRender();
     return false;
   }
 }
@@ -4124,7 +4302,18 @@ async function saveChatLetterToJar(msg) {
 }
 
 async function saveChatNoteItToGallery(msg) {
-  if (!msg.imageBase64) return;
+  const safeImg = sanitizeBase64(msg?.imageBase64 || "");
+  if (!safeImg) return;
+  const existing = state.memories.find((m) =>
+    m.memoryType === "noteit" &&
+    m.imageBase64 &&
+    m.imageBase64.length === safeImg.length &&
+    m.imageBase64.slice(0, 120) === safeImg.slice(0, 120)
+  );
+  if (existing) {
+    showToast(state.lang === "en" ? "Already saved in gallery 🎨" : "Este NoteIt ya está en tu galería 🎨");
+    return;
+  }
   const title = state.lang === "en"
     ? `NoteIt from ${msg.senderName || "Partner"}`
     : `NoteIt de ${msg.senderName || "Tu pareja"}`;
@@ -4133,7 +4322,7 @@ async function saveChatNoteItToGallery(msg) {
     title,
     body: "NoteIt guardado desde el chat",
     emoji: "🎨",
-    imageBase64: msg.imageBase64
+    imageBase64: safeImg
   });
 }
 
@@ -4468,6 +4657,383 @@ async function saveTurnGameStateToCloud(gameKey, title, jsonBody, emoji = "🎮"
       state.syncError = describeFirebaseError(err, "memories");
       showToast(`${state.syncError.code}: ${state.syncError.message}`);
     }
+    scheduleRender();
+  }
+  if (safeKey === "ttt" || safeKey === "c4" || safeKey === "rps" || safeKey === "kiss") {
+    recordChallengeHistoryWeb(safeKey, cleanBody);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// v9.1 Social Modules: Screen Invasion (turngame_invasion) & Challenge History
+// ---------------------------------------------------------------------------
+const INVASION_SEEN_KEY = "amor_diario_invasion_seen_ids";
+const HISTORY_CACHE_KEY = "amor_diario_challenge_history_v1";
+const INVASION_COOLDOWN_MS = 4000;
+const INVASION_MAX_AGE_MS = 30 * 60 * 1000;
+const INVASION_STICKERS = [
+  ["🐙", "Pulpito travieso"],
+  ["🐱", "Michi curioso"],
+  ["👻", "Fantasmita dulce"],
+  ["🧸", "Osito abrazo"],
+  ["🦋", "Mariposa rápida"],
+  ["🐸", "Ranita saltarina"],
+  ["💖", "Lluvia de amor"],
+  ["✨", "Chispa mágica"]
+];
+let lastInvasionSentAtMs = 0;
+let lastNotifiedInvasionId = "";
+
+function loadSeenInvasionIds() {
+  try {
+    const raw = localStorage.getItem(INVASION_SEEN_KEY) || "";
+    return new Set(raw.split(",").map((s) => s.trim()).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
+function markInvasionSeen(eventId) {
+  if (!eventId) return;
+  const set = loadSeenInvasionIds();
+  set.add(eventId);
+  const next = Array.from(set).slice(-60);
+  try { localStorage.setItem(INVASION_SEEN_KEY, next.join(",")); } catch { /* ignore */ }
+}
+
+function getActivePartnerUidForSocial() {
+  const pm = typeof getPartnerMember === "function" ? getPartnerMember() : null;
+  return (pm?.userId || state.profile?.partnerUid || "").trim();
+}
+
+function isCoupleLinkedForSocial() {
+  const pUid = getActivePartnerUidForSocial();
+  const members = Array.isArray(state.couple?.memberUids) ? state.couple.memberUids.filter(Boolean) : [];
+  return Boolean(pUid && myUid() && pUid !== myUid() && members.length >= 2);
+}
+
+function getValidIncomingInvasion() {
+  if (!isCoupleLinkedForSocial()) return null;
+  const doc = (state.memories || []).find((m) => m.id === "turngame_invasion");
+  if (!doc?.body) return null;
+  try {
+    const ev = JSON.parse(doc.body);
+    const id = String(ev?.eventId || "").trim();
+    const sender = String(ev?.senderUid || "").trim();
+    const target = String(ev?.targetUid || "").trim();
+    const pUid = getActivePartnerUidForSocial();
+    const uId = myUid();
+    if (!id || sender !== pUid || target !== uId) return null;
+    if (loadSeenInvasionIds().has(id)) return null;
+    const created = Number(ev?.createdAtMs || 0);
+    if (created > 0 && Date.now() - created > INVASION_MAX_AGE_MS) return null;
+    return ev;
+  } catch {
+    return null;
+  }
+}
+
+async function sendScreenInvasion(sticker, label, reaction = "", kind = "invasion") {
+  if (!isCoupleLinkedForSocial()) {
+    showToast("Vincula a tu pareja antes de enviar invasiones.");
+    return;
+  }
+  const now = Date.now();
+  if (now - lastInvasionSentAtMs < INVASION_COOLDOWN_MS) {
+    showToast("Espera unos segundos antes de volver a invadir.");
+    return;
+  }
+  lastInvasionSentAtMs = now;
+  const ev = {
+    eventId: `inv_${now}_${Math.random().toString(36).slice(2, 10)}`,
+    senderUid: myUid(),
+    targetUid: getActivePartnerUidForSocial(),
+    sticker: String(sticker || "🐙").slice(0, 12),
+    label: String(label || (kind === "love_tap" ? "¡Cariño enviado!" : "¡Te invadí!")).slice(0, 40),
+    reaction: String(reaction || "").trim().slice(0, 60),
+    kind: kind === "love_tap" ? "love_tap" : "invasion",
+    createdAtMs: now
+  };
+  playSound(kind === "love_tap" ? "HEARTBEAT" : "MSG_SENT");
+  if (kind === "love_tap") triggerHeartPulse();
+  await saveTurnGameStateToCloud("invasion", kind === "love_tap" ? "Cariño enviado" : "Invasión de pantalla", JSON.stringify(ev), ev.sticker);
+  showToast(kind === "love_tap" ? "Cariño enviado 💖" : `¡Invasión ${ev.sticker} enviada!`);
+}
+
+function openSendInvasionDialog() {
+  if (!isCoupleLinkedForSocial()) {
+    showToast("Vincula a tu pareja antes de enviar invasiones.");
+    return;
+  }
+  let chosen = INVASION_STICKERS[0];
+  let noteText = "";
+  const build = () => {
+    const input = el("input", {
+      type: "text",
+      class: "input",
+      maxlength: 60,
+      value: noteText,
+      placeholder: "Reacción corta opcional (ej: ¡Vine a saludar!)",
+      oninput: (e) => { noteText = e.target.value; }
+    });
+    const grid = el("div", { class: "invasion-picker-grid" }, INVASION_STICKERS.map((opt) =>
+      el("button", {
+        type: "button",
+        class: `btn btn-sm ${chosen[0] === opt[0] ? "btn-primary" : "btn-ghost"}`,
+        text: `${opt[0]} ${opt[1]}`,
+        onclick: () => {
+          chosen = opt;
+          playSound("CHIP_SELECT");
+          state.modal = { type: "custom", content: build() };
+          renderModal();
+        }
+      })
+    ));
+    return el("div", { class: "modal-card stack-sm", role: "dialog", "aria-modal": "true" }, [
+      el("h3", { class: "card-title", text: "🐙 Invadir pantalla" }),
+      el("p", { class: "card-subtitle", text: "Elige un sticker o criatura pequeña para aparecer en la pantalla de tu pareja." }),
+      grid,
+      input,
+      el("div", { class: "row-gap", style: { justifyContent: "flex-end" } }, [
+        el("button", {
+          type: "button",
+          class: "btn btn-ghost",
+          text: "Cerrar",
+          onclick: () => { state.modal = null; renderModal(); }
+        }),
+        el("button", {
+          type: "button",
+          class: "btn btn-primary",
+          text: `Enviar ${chosen[0]}`,
+          onclick: async () => {
+            state.modal = null;
+            renderModal();
+            await sendScreenInvasion(chosen[0], chosen[1], noteText, "invasion");
+          }
+        })
+      ])
+    ]);
+  };
+  state.modal = { type: "custom", content: build() };
+  renderModal();
+}
+
+function renderScreenInvasionOverlay() {
+  let root = document.getElementById("screen-invasion-root");
+  if (!root) {
+    root = document.createElement("div");
+    root.id = "screen-invasion-root";
+    root.className = "screen-invasion-root";
+    document.body.appendChild(root);
+  }
+  if (document.hidden || state.modal) {
+    root.replaceChildren();
+    return;
+  }
+  const ev = getValidIncomingInvasion();
+  if (!ev) {
+    if (root.childNodes.length) root.replaceChildren();
+    return;
+  }
+  if (lastNotifiedInvasionId !== ev.eventId) {
+    lastNotifiedInvasionId = ev.eventId;
+    playSound(ev.kind === "love_tap" ? "HEARTBEAT" : "CHIP_SELECT");
+  }
+  const isLove = ev.kind === "love_tap";
+  const partnerName = state.profile?.girlfriendNickname || state.profile?.girlfriendName || "Tu pareja";
+  const card = el("div", { class: `invasion-card ${isLove ? "is-love" : ""}`, role: "status", "aria-live": "polite" }, [
+    el("div", { class: "invasion-head" }, [
+      el("span", { class: "invasion-sticker", text: ev.sticker || "🐙" }),
+      el("div", { class: "invasion-copy" }, [
+        el("strong", { text: isLove ? `Cariño de ${partnerName}` : `¡Invasión de ${partnerName}!` }),
+        el("div", { class: "small muted", text: ev.reaction || ev.label || "¡Hola!" })
+      ]),
+      el("button", {
+        type: "button",
+        class: "btn btn-ghost btn-sm invasion-close-btn",
+        "aria-label": "Espantar invasión",
+        text: "✕",
+        onclick: () => {
+          markInvasionSeen(ev.eventId);
+          playSound("TAP");
+          renderScreenInvasionOverlay();
+        }
+      })
+    ]),
+    el("div", { class: "invasion-actions" }, [
+      el("button", {
+        type: "button",
+        class: "btn btn-ghost btn-sm",
+        text: "Devolver",
+        onclick: async () => {
+          markInvasionSeen(ev.eventId);
+          renderScreenInvasionOverlay();
+          await sendScreenInvasion("🐙", "¡Te devolví la invasión!", "¡Ahí va de vuelta!", "invasion");
+        }
+      }),
+      el("button", {
+        type: "button",
+        class: "btn btn-primary btn-sm",
+        text: "💖 Cariño",
+        onclick: async () => {
+          markInvasionSeen(ev.eventId);
+          renderScreenInvasionOverlay();
+          await sendScreenInvasion("💖", "¡Cariño enviado!", "Te mandó un toque de cariño", "love_tap");
+        }
+      })
+    ])
+  ]);
+  root.replaceChildren(card);
+}
+
+function loadChallengeHistoryState() {
+  const doc = (state.memories || []).find((m) => m.id === "turngame_history");
+  if (doc?.body) {
+    try {
+      const parsed = JSON.parse(doc.body);
+      try { localStorage.setItem(HISTORY_CACHE_KEY, JSON.stringify(parsed)); } catch { /* ignore */ }
+      return { entries: Array.isArray(parsed.entries) ? parsed.entries : [], streaks: parsed.streaks || {}, updatedAtMs: Number(parsed.updatedAtMs || 0) };
+    } catch { /* ignore */ }
+  }
+  try {
+    const raw = localStorage.getItem(HISTORY_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return { entries: Array.isArray(parsed.entries) ? parsed.entries : [], streaks: parsed.streaks || {}, updatedAtMs: Number(parsed.updatedAtMs || 0) };
+    }
+  } catch { /* ignore */ }
+  return { entries: [], streaks: {}, updatedAtMs: 0 };
+}
+
+function recordChallengeHistoryWeb(gameKey, jsonBody) {
+  try {
+    const obj = JSON.parse(jsonBody);
+    const uId = myUid();
+    const pUid = getActivePartnerUidForSocial();
+    let entryId = "";
+    let winnerUid = "";
+    let actorUid = obj.actorUid || obj.lastActorUid || uId;
+    let summary = "";
+    if (gameKey === "ttt" || gameKey === "c4") {
+      if (!obj.winnerUid) return;
+      const r = Number(obj.round || 1);
+      entryId = `${gameKey}_r${r}_${String(obj.winnerUid).slice(0, 6)}`;
+      winnerUid = String(obj.winnerUid);
+      summary = `Ronda ${r}`;
+    } else if (gameKey === "rps") {
+      if (!obj.revealed || !obj.lastRoundWinnerUid) return;
+      const r = Number(obj.round || 1);
+      entryId = `rps_r${r}_${String(obj.lastRoundWinnerUid).slice(0, 6)}`;
+      winnerUid = String(obj.lastRoundWinnerUid);
+      summary = `Ronda ${r}`;
+    } else if (gameKey === "kiss") {
+      const scores = obj.scores || {};
+      const mySc = Number(scores[uId] || 0);
+      const pSc = pUid ? Number(scores[pUid] || 0) : 0;
+      const total = mySc + pSc;
+      if (total <= 0 || total % 5 !== 0) return;
+      winnerUid = mySc > pSc ? uId : (pSc > mySc ? (pUid || "DRAW") : "DRAW");
+      actorUid = obj.senderUid || uId;
+      entryId = `kiss_t${total}_r${Number(obj.round || 1)}`;
+      summary = `${mySc}-${pSc} 💋`;
+    } else {
+      return;
+    }
+    const curr = loadChallengeHistoryState();
+    if (curr.entries.some((e) => e.id === entryId)) return;
+    const now = Date.now();
+    const nextStreaks = { ...(curr.streaks || {}) };
+    if (winnerUid && winnerUid !== "DRAW") {
+      nextStreaks[winnerUid] = (Number(nextStreaks[winnerUid]) || 0) + 1;
+      if (pUid && pUid !== winnerUid) nextStreaks[pUid] = 0;
+      if (actorUid && actorUid !== winnerUid) nextStreaks[actorUid] = 0;
+    }
+    const nextState = {
+      entries: [{ id: entryId, mode: gameKey, winnerUid, actorUid, ts: now, summary }, ...curr.entries].slice(0, 18),
+      streaks: nextStreaks,
+      updatedAtMs: now
+    };
+    try { localStorage.setItem(HISTORY_CACHE_KEY, JSON.stringify(nextState)); } catch { /* ignore */ }
+    saveTurnGameStateToCloud("history", "Historial de retos", JSON.stringify(nextState).slice(0, 3900), "🏆");
+  } catch {
+    // ignore malformed payload
+  }
+}
+
+function renderChallengeHistoryCard() {
+  const hist = loadChallengeHistoryState();
+  const uId = myUid();
+  const partnerName = state.profile?.girlfriendNickname || state.profile?.girlfriendName || "Tu pareja";
+  const myStreak = Number(hist.streaks?.[uId] || 0);
+  const modeNames = { ttt: "3 en raya", c4: "Conecta 4", rps: "Piedra, papel o tijera", kiss: "Reto de besos" };
+  return el("div", { class: "pairing-box stack-sm" }, [
+    el("div", { class: "pairing-req-head" }, [
+      el("strong", { text: "🏆 Historial de retos" }),
+      el("button", {
+        type: "button",
+        class: "btn btn-ghost btn-sm",
+        disabled: !isCoupleLinkedForSocial(),
+        text: "🐙 Invadir",
+        onclick: () => { playSound("TAP"); openSendInvasionDialog(); }
+      })
+    ]),
+    myStreak > 0 ? el("div", { class: "small", style: { fontWeight: "800", color: "var(--primary)" }, text: `🔥 Tu racha actual: ${myStreak}` }) : null,
+    hist.entries.length === 0
+      ? el("div", { class: "pairing-status info", text: "Aún no hay partidas registradas. Juega Arena 3D o Reto de besos para llenar el historial." })
+      : el("div", { class: "history-mini-list" }, hist.entries.slice(0, 5).map((entry) => {
+          const outcome = entry.winnerUid === "DRAW" ? "Empate" : (entry.winnerUid === uId ? "Ganaste" : `Ganó ${partnerName}`);
+          const d = entry.ts ? new Date(entry.ts).toLocaleString("es", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+          return el("div", { class: "history-mini-row" }, [
+            el("div", {}, [
+              el("div", { style: { fontWeight: "700", fontSize: "0.84rem" }, text: `${modeNames[entry.mode] || entry.mode} · ${outcome}` }),
+              el("div", { class: "small muted", text: d })
+            ]),
+            entry.summary ? el("span", { class: "pairing-pill accepted", text: entry.summary }) : null
+          ]);
+        }))
+  ]);
+}
+
+function applyAndSyncThemePrefs(nextPrefs, {
+  syncCloud = false,
+  playSfx = false,
+  sfxKey = "CHIP_SELECT",
+  persistSyncMs = null,
+  useScheduledRender = false,
+  preserveDarkPref = null
+} = {}) {
+  const resolvedInput = {
+    themePreset: getThemePreset(nextPrefs?.themePreset || state.themePrefs.themePreset).key,
+    colorAccentPreset: getColorAccent(nextPrefs?.colorAccentPreset || state.themePrefs.colorAccentPreset).key,
+    quietModeEnabled: typeof nextPrefs?.quietModeEnabled === "boolean"
+      ? nextPrefs.quietModeEnabled
+      : Boolean(state.themePrefs.quietModeEnabled),
+    fontPreset: getFontPreset(nextPrefs?.fontPreset || state.themePrefs.fontPreset).key
+  };
+  const syncMs = persistSyncMs ?? Date.now();
+  state.lastAppliedThemeSyncMs = syncMs;
+  state.themePrefs = resolvedInput;
+  const resolvedTheme = saveThemePrefs(resolvedInput);
+  try {
+    localStorage.setItem("amor_diario_theme_sync_ms", String(syncMs));
+    if (typeof preserveDarkPref === "boolean") {
+      localStorage.setItem("is_dark_mode", String(preserveDarkPref));
+    } else if (resolvedInput.themePreset === "fallout_vault3") {
+      localStorage.setItem("is_dark_mode", "true");
+    } else {
+      localStorage.setItem("is_dark_mode", String(Boolean(resolvedTheme.isDark)));
+    }
+  } catch {
+    // ignore storage quota / private mode errors
+  }
+  applyThemeToDocument(resolvedInput);
+  syncAnimationDataset();
+  ambientBg.update();
+  if (playSfx) playSound(sfxKey);
+  if (syncCloud) syncUserThemeConfigToCloud(resolvedInput);
+  if (useScheduledRender) {
+    scheduleRender();
+  } else {
     render();
   }
 }
@@ -5195,7 +5761,7 @@ function renderSidebar() {
         el("span", { class: "pill-dot" }),
         el("span", { text: badge.text })
       ]),
-      el("span", { text: "com.example.amordiario · v9.0" })
+      el("span", { text: "com.example.amordiario · v9.1" })
     ])
   );
 }
@@ -6138,9 +6704,16 @@ function renderChatView() {
       const cachedSelfAvatar = loadCachedSelfAvatar();
       const resolvedSelfB64 = selfStatus?.avatarBase64 || cachedSelfAvatar?.avatarBase64 || null;
       const resolvedSelfUrl = selfStatus?.photoUrl || cachedSelfAvatar?.photoUrl || null;
+      const enterStartPerf = state.chat.enteringMsgMap?.get(m.id);
+      const enterElapsedMs = typeof enterStartPerf === "number" ? Math.max(0, performance.now() - enterStartPerf) : Infinity;
+      const isEntering = enterElapsedMs < 620 || Boolean(state.chat.enteringMsgIds && state.chat.enteringMsgIds.has(m.id) && enterElapsedMs === Infinity);
+      const enterDelayStyle = isEntering && Number.isFinite(enterElapsedMs) && enterElapsedMs > 16
+        ? { animationDelay: `-${Math.round(enterElapsedMs)}ms` }
+        : undefined;
       msgItems.push(el("div", {
         id: `chat-msg-${m.id}`,
-        class: `chat-msg-col ${mine ? "mine" : "partner"}${state.chat.highlightMsgId === m.id ? " is-highlight" : ""}`
+        class: `chat-msg-col ${mine ? "mine" : "partner"}${isEntering ? " is-entering" : ""}${isEntering && isStickerOnly ? " is-sticker-enter" : ""}${isEntering && isHug ? " is-hug-enter" : ""}${isEntering && isSpecialBubble ? " is-special-enter" : ""}${state.chat.highlightMsgId === m.id ? " is-highlight" : ""}`,
+        style: enterDelayStyle
       }, [
         reactionPicker,
         el("div", { class: "chat-msg-line" }, [
@@ -6837,20 +7410,36 @@ function renderPairingCard() {
       ? el("div", { class: "pairing-status info", text: state.pairing.unlinkedNotice })
       : null,
 
-    // Current linked state
+    // Current linked state with Eliminar unlink button
     coupleId ? el("div", { class: "pairing-linked-badge" }, [
-      el("div", { style: { minWidth: "0" } }, [
+      el("div", { style: { minWidth: "0", flex: "1" } }, [
         el("div", { style: { fontWeight: "800" }, text: `✅ ${t(state.lang, "pairLinkedTitle")}` }),
         el("div", {
           style: { fontSize: "0.8rem", wordBreak: "break-all" },
           text: partnerLabel ? `${t(state.lang, "pairLinkedPartner")}: ${partnerLabel}` : `Couple ID: ${coupleId}`
         })
       ]),
-      el("span", { class: "pairing-pill linked", text: coupleId })
+      el("div", { class: "row-gap", style: { alignItems: "center", flexShrink: "0" } }, [
+        el("span", { class: "pairing-pill linked", text: coupleId }),
+        el("button", {
+          type: "button",
+          class: "btn btn-danger btn-sm",
+          disabled: state.pairing.unlinkBusy,
+          "aria-label": "Eliminar vínculo de pareja",
+          text: state.pairing.unlinkBusy ? "..." : "Eliminar",
+          onclick: () => {
+            playSound("TAP");
+            openUnlinkConfirmDialog(coupleId, partnerLabel);
+          }
+        })
+      ])
     ]) : null,
 
     // 6-digit single-use pairing code (5 min) shared across App, Wear OS & Web
     renderPairCodeBox(),
+
+    // v9.1 Challenge history summary & bidirectional screen invasion trigger
+    renderChallengeHistoryCard(),
 
     // Step 1: Create / update @usuario
     el("div", { class: "pairing-box" }, [
@@ -7101,17 +7690,11 @@ function renderSettingsView() {
   const sortedThemes = getSortedThemes(state.themeFilter);
 
   const updateThemePrefs = (patch) => {
-    const now = Date.now();
-    state.lastAppliedThemeSyncMs = now;
-    try { localStorage.setItem("amor_diario_theme_sync_ms", String(now)); } catch { /* ignore */ }
-    state.themePrefs = { ...state.themePrefs, ...patch };
-    saveThemePrefs(state.themePrefs);
-    applyThemeToDocument(state.themePrefs);
-    syncAnimationDataset();
-    ambientBg.update();
-    playSound("CHIP_SELECT");
-    syncUserThemeConfigToCloud(state.themePrefs);
-    render();
+    applyAndSyncThemePrefs({ ...state.themePrefs, ...patch }, {
+      syncCloud: true,
+      playSfx: true,
+      sfxKey: "CHIP_SELECT"
+    });
   };
 
   const quietModeToggle = el("input", {
@@ -7130,20 +7713,22 @@ function renderSettingsView() {
     "data-testid": "settings_dark_mode_switch",
     onchange: (e) => {
       const enabled = e.target.checked;
-      const now = Date.now();
-      state.lastAppliedThemeSyncMs = now;
-      try {
-        localStorage.setItem("is_dark_mode", String(enabled));
-        localStorage.setItem("amor_diario_theme_sync_ms", String(now));
-      } catch { /* ignore */ }
       if (state.themePrefs.themePreset === "fallout_vault3" && enabled) {
-        playSound("SWITCH_TOGGLE");
-        syncUserThemeConfigToCloud(state.themePrefs);
-        render();
+        applyAndSyncThemePrefs(state.themePrefs, {
+          syncCloud: true,
+          playSfx: true,
+          sfxKey: "SWITCH_TOGGLE",
+          preserveDarkPref: true
+        });
         return;
       }
       const nextPreset = enabled ? "starry_night" : "rose_classic";
-      updateThemePrefs({ themePreset: nextPreset });
+      applyAndSyncThemePrefs({ ...state.themePrefs, themePreset: nextPreset }, {
+        syncCloud: true,
+        playSfx: true,
+        sfxKey: "SWITCH_TOGGLE",
+        preserveDarkPref: enabled
+      });
     }
   });
 
@@ -7733,6 +8318,8 @@ function renderModal() {
     panel = buildEditChatMsgModal(state.modal.payload);
   } else if (state.modal.type === "delete_chat_msg") {
     panel = buildDeleteChatMsgModal(state.modal.payload);
+  } else if (state.modal.type === "custom" && typeof state.modal.render === "function") {
+    panel = state.modal.render();
   }
   else return closeModal();
 
@@ -7982,6 +8569,15 @@ function syncSnowState() {
   snowController.sync(showSnow);
 }
 
+let _renderRafId = 0;
+function scheduleRender() {
+  if (_renderRafId) return;
+  _renderRafId = requestAnimationFrame(() => {
+    _renderRafId = 0;
+    render();
+  });
+}
+
 function render() {
   const activeEl = document.activeElement;
   const preserveIds = new Set([
@@ -8024,6 +8620,7 @@ function render() {
   }
   syncSnowState();
   ensureChatPresenceTimer();
+  renderScreenInvasionOverlay();
 }
 
 // ---------------------------------------------------------------------------
@@ -8035,7 +8632,7 @@ syncAnimationDataset();
 installAudioUnlock();
 window.addEventListener("pagehide", stopAllAudio);
 ambientBg.start();
-runEntrySplash(state.themePrefs.themePreset, "v9.0");
+runEntrySplash(state.themePrefs.themePreset, "v9.1");
 playSound("WELCOME");
 render();
 
@@ -8048,8 +8645,13 @@ window.addEventListener("offline", () => { state.online = false; render(); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     setTypingActive(false);
+    voicePlayer.stop();
+    ambientBg.update();
+    renderScreenInvasionOverlay();
     updateMyPresence({ onlineNow: false, lastActiveAtMillis: Date.now(), typingUntilMillis: 0 });
   } else {
+    ambientBg.update();
+    renderScreenInvasionOverlay();
     updateMyPresence({ onlineNow: true, lastActiveAtMillis: Date.now() });
     if (state.tab === "chat") markLatestPartnerMessagesRead();
   }
@@ -8065,8 +8667,9 @@ window.addEventListener("beforeinstallprompt", (e) => {
   if (state.tab === "settings") render();
 });
 
-// Keep countdowns fresh every 30s without disrupting focused inputs
+// Keep countdowns fresh every 30s without disrupting hidden tabs or focused inputs
 setInterval(() => {
+  if (document.hidden) return;
   if (!state.modal && (state.tab === "tree" || state.tab === "home") && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName || "")) {
     render();
   }

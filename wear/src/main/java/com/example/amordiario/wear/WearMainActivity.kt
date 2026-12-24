@@ -1163,7 +1163,10 @@ private fun WearAmorWatchApp(
                                     .transformedHeight(this, transformationSpec)
                             ) {
                                 Text(
-                                    text = stringResource(R.string.wear_pair_code_btn),
+                                    text = stringResource(
+                                        if (snapshot.isPairLinked) R.string.wear_pair_code_linked_btn
+                                        else R.string.wear_pair_code_btn
+                                    ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1760,6 +1763,7 @@ private fun WearAmorWatchApp(
 
                         item {
                             WearPairCodeSection(
+                                snapshot = snapshot,
                                 onClearFeedback = { WearStateStore.clearPairResult() }
                             )
                         }
@@ -1771,21 +1775,67 @@ private fun WearAmorWatchApp(
 }
 
 @Composable
-private fun WearPairCodeSection(onClearFeedback: () -> Unit) {
+private fun WearPairCodeSection(
+    snapshot: WearCoupleSnapshot,
+    onClearFeedback: () -> Unit
+) {
     val context = LocalContext.current
     val pairResult by WearStateStore.pairResult.collectAsStateWithLifecycle()
     var code by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
+    var timedOut by remember { mutableStateOf(false) }
     var localNote by remember { mutableStateOf<String?>(null) }
+    var lastIsError by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         onDispose { onClearFeedback() }
     }
 
     LaunchedEffect(pairResult) {
-        if (pairResult != null) {
-            sending = false
-            localNote = pairResult?.message
+        val result = pairResult ?: return@LaunchedEffect
+        sending = false
+        timedOut = false
+        lastIsError = !result.ok
+        val lowerMsg = result.message.lowercase()
+        localNote = if (!result.ok && (lowerMsg.contains("uid") || lowerMsg.contains("mismatch") || lowerMsg.contains("no coincide"))) {
+            context.getString(R.string.wear_pair_code_uid_mismatch)
+        } else {
+            result.message
+        }
+    }
+
+    LaunchedEffect(sending) {
+        if (sending) {
+            timedOut = false
+            kotlinx.coroutines.delay(12_000L)
+            if (sending) {
+                sending = false
+                timedOut = true
+                lastIsError = true
+                localNote = context.getString(R.string.wear_pair_code_timeout)
+            }
+        }
+    }
+
+    fun submitCode() {
+        val clean = code.filter { it in '0'..'9' }.take(6)
+        if (clean.length != 6) {
+            lastIsError = true
+            localNote = context.getString(R.string.wear_pair_code_invalid)
+            return
+        }
+        WearHaptics.performHeartbeatPulse(context)
+        timedOut = false
+        lastIsError = false
+        sending = true
+        localNote = context.getString(R.string.wear_pair_code_sending)
+        WearStateStore.sendPairCodeToPhone(context, clean) { dispatched ->
+            if (!dispatched) {
+                sending = false
+                timedOut = true
+                lastIsError = true
+                localNote = context.getString(R.string.wear_pair_code_offline)
+            }
         }
     }
 
@@ -1796,6 +1846,17 @@ private fun WearPairCodeSection(onClearFeedback: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Text(
+            text = stringResource(
+                if (snapshot.isPairLinked) R.string.wear_pair_code_linked_badge
+                else R.string.wear_pair_code_unlinked_badge
+            ),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (snapshot.isPairLinked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
         Text(
             text = stringResource(R.string.wear_pair_code_hint),
             style = MaterialTheme.typography.bodySmall,
@@ -1834,6 +1895,8 @@ private fun WearPairCodeSection(onClearFeedback: () -> Unit) {
                             when (keyLabel) {
                                 "C" -> {
                                     code = ""
+                                    timedOut = false
+                                    lastIsError = false
                                     localNote = null
                                     onClearFeedback()
                                 }
@@ -1857,27 +1920,44 @@ private fun WearPairCodeSection(onClearFeedback: () -> Unit) {
 
         Button(
             enabled = !sending && code.length == 6,
-            onClick = {
-                WearHaptics.performHeartbeatPulse(context)
-                sending = true
-                localNote = context.getString(R.string.wear_pair_code_sending)
-                WearStateStore.sendPairCodeToPhone(context, code) { dispatched ->
-                    if (!dispatched) {
-                        sending = false
-                        localNote = context.getString(R.string.wear_pair_code_offline)
-                    }
-                }
-            },
+            onClick = { submitCode() },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(stringResource(R.string.wear_pair_code_submit), fontWeight = FontWeight.Bold)
+            Text(
+                text = stringResource(
+                    if (timedOut) R.string.wear_pair_code_retry
+                    else R.string.wear_pair_code_submit
+                ),
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        if (snapshot.isPairLinked) {
+            FilledTonalButton(
+                onClick = {
+                    WearHaptics.performSoftTap(context)
+                    sending = false
+                    timedOut = false
+                    code = ""
+                    WearStateStore.clearLocalPairLink(context)
+                    lastIsError = false
+                    localNote = context.getString(R.string.wear_pair_code_disconnected)
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(R.string.wear_pair_code_disconnect),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         if (!localNote.isNullOrBlank()) {
             Text(
                 text = localNote.orEmpty(),
                 style = MaterialTheme.typography.labelSmall,
-                color = if (pairResult?.ok == true) {
+                color = if (!lastIsError && (pairResult?.ok == true || snapshot.isPairLinked)) {
                     MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.secondary

@@ -1221,6 +1221,39 @@ class LoveRepository(
     }
 
     /**
+     * Revokes a 6-digit pairing code if it belongs to the currently authenticated user.
+     */
+    suspend fun revokePairCode(rawCode: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val code = PairCodeHelper.sanitizeInput(rawCode)
+        if (!PairCodeHelper.isValidCode(code)) {
+            return@withContext Result.failure(IllegalArgumentException("Código inválido."))
+        }
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return@withContext Result.failure(e)
+        }
+        val docRef = db.collection("pairCodes").document(code)
+        try {
+            val snap = docRef.get().await()
+            if (!snap.exists()) {
+                return@withContext Result.success(Unit)
+            }
+            val ownerUid = snap.getString("ownerUid").orEmpty()
+            if (ownerUid.isNotBlank() && ownerUid != uid) {
+                return@withContext Result.failure(IllegalStateException("El código pertenece a otra sesión (UID no coincide)."))
+            }
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(FirestoreOperationException(OperationType.DELETE, docRef.path, e))
+        }
+    }
+
+    /**
      * Atomically redeems a 6-digit pairing code (single-use, 5-minute TTL).
      * Validates existence, `used == false`, not expired, and non-self owner.
      */
@@ -1420,6 +1453,68 @@ class LoveRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, currentOp, path)
             Result.failure(FirestoreOperationException(currentOp, path, e))
+        }
+    }
+
+    /**
+     * Safely unlinks the current user from their paired partner while complying strictly with firestore.rules.
+     * Clears coupleId/partnerUid/partnerHandle/partnerLoveId on users/{uid}, deletes own members/{uid} doc,
+     * and deletes any friendshipRequests linked to this coupleId where the current user is a participant.
+     */
+    suspend fun unlinkPartner(coupleId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return@withContext Result.failure(IllegalStateException("Inicia sesión para desvincular."))
+        val userRef = db.collection("users").document(uid)
+        val cleanCoupleId = coupleId.trim()
+        return@withContext try {
+            // 1. Delete matching friendshipRequests owned/received by current user
+            if (cleanCoupleId.isNotBlank()) {
+                val fromQ = db.collection("friendshipRequests")
+                    .whereEqualTo("fromUid", uid)
+                    .get()
+                    .await()
+                val toQ = db.collection("friendshipRequests")
+                    .whereEqualTo("toUid", uid)
+                    .get()
+                    .await()
+                val toDelete = (fromQ.documents + toQ.documents)
+                    .distinctBy { it.id }
+                    .filter { doc ->
+                        val docCouple = doc.getString("coupleId").orEmpty()
+                        val status = doc.getString("status").orEmpty()
+                        docCouple == cleanCoupleId || status in listOf("accepted", "linked")
+                    }
+                for (reqDoc in toDelete) {
+                    runCatching { reqDoc.reference.delete().await() }
+                }
+
+                // 2. Remove own member presence document in the shared room
+                runCatching {
+                    db.collection("couples")
+                        .document(cleanCoupleId)
+                        .collection("members")
+                        .document(uid)
+                        .delete()
+                        .await()
+                }
+            }
+
+            // 3. Clear partner link fields on users/{uid} (strictly owner-only update)
+            userRef.update(
+                mapOf(
+                    "coupleId" to FieldValue.delete(),
+                    "partnerUid" to FieldValue.delete(),
+                    "partnerHandle" to FieldValue.delete(),
+                    "partnerLoveId" to FieldValue.delete(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, userRef.path)
+            Result.failure(FirestoreOperationException(OperationType.UPDATE, userRef.path, e))
         }
     }
 
@@ -3047,7 +3142,9 @@ class LoveRepository(
                 if (res.isSuccess) {
                     val linkedId = res.getOrDefault("")
                     if (ctx != null) {
-                        LovePreferences(ctx).saveLastPairedCoupleId(linkedId)
+                        val prefs = LovePreferences(ctx)
+                        prefs.saveLastPairedCoupleId(linkedId)
+                        prefs.saveWatchLinkState(paired = true, ownerUid = uid, coupleId = linkedId)
                         PhoneWearSyncManager.sendPairResultToWatch(
                             context = ctx,
                             ok = true,

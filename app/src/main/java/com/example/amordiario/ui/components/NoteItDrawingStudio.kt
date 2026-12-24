@@ -2,10 +2,14 @@ package com.example.amordiario.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -57,6 +61,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -145,6 +150,27 @@ fun NoteItDrawingStudio(
     var captionText by remember { mutableStateOf("") }
     var artworkTitle by remember { mutableStateOf("") }
     var canvasSize by remember { mutableStateOf(IntSize(1, 1)) }
+    var inlineStatus by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+
+    val reducedMotion = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+
+    val dedupedDrawings = remember(savedDrawings) {
+        val byId = LinkedHashMap<String, CoupleMemoryDoc>()
+        savedDrawings
+            .filter { !it.imageBase64.isNullOrBlank() }
+            .sortedByDescending { it.eventTimestamp ?: it.updatedAt?.toDate()?.time ?: it.createdAt?.toDate()?.time ?: 0L }
+            .forEach { doc -> byId.putIfAbsent(doc.id, doc) }
+        byId.values.toList()
+    }
+
+    val cardShape = amorCardShape()
+    val subcardShape = amorSubcardShape()
+    val controlShape = amorControlShape()
+    val cardBorder = amorCardBorder()
 
     val strokes = remember { mutableStateListOf<DrawingStroke>() }
     val undoneStrokes = remember { mutableStateListOf<DrawingStroke>() }
@@ -235,6 +261,39 @@ fun NoteItDrawingStudio(
             }
         }
 
+        AnimatedVisibility(
+            visible = inlineStatus != null,
+            enter = if (reducedMotion) fadeIn(androidx.compose.animation.core.snap()) else fadeIn(),
+            exit = if (reducedMotion) fadeOut(androidx.compose.animation.core.snap()) else fadeOut()
+        ) {
+            inlineStatus?.let { (message, isError) ->
+                Surface(
+                    shape = controlShape,
+                    color = if (isError) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    },
+                    border = cardBorder,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("noteit_status_banner")
+                ) {
+                    Text(
+                        text = message,
+                        color = if (isError) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontFamily = AmorMetaSnasmFont,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+
         // Photo import & paper styles row
         Row(
             modifier = Modifier
@@ -250,8 +309,10 @@ fun NoteItDrawingStudio(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
                 },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.testTag("noteit_pick_photo_button")
+                shape = controlShape,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("noteit_pick_photo_button")
             ) {
                 Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -296,7 +357,8 @@ fun NoteItDrawingStudio(
         // Photo Editor Filters & Adjustments (visible when photo loaded)
         if (loadedPhoto != null) {
             Card(
-                shape = RoundedCornerShape(18.dp),
+                shape = subcardShape,
+                border = cardBorder,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
                 ),
@@ -359,9 +421,9 @@ fun NoteItDrawingStudio(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(24.dp))
+                .clip(cardShape)
                 .background(Color(paperStyle.colorInt))
-                .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
+                .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), cardShape)
                 .onSizeChanged { canvasSize = it }
                 .pointerInput(activeTool, selectedSticker, strokes.size) {
                     if (activeTool == StudioTool.STICKER) {
@@ -581,6 +643,7 @@ fun NoteItDrawingStudio(
                         val isSel = selectedColorInt == col
                         Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(if (isSel) 34.dp else 28.dp)
                                 .clip(CircleShape)
                                 .background(Color(col))
@@ -668,6 +731,12 @@ fun NoteItDrawingStudio(
         ) {
             Button(
                 onClick = {
+                    val hasContent = loadedPhoto != null || strokes.isNotEmpty() || placedStickers.isNotEmpty() || captionText.isNotBlank()
+                    if (!hasContent) {
+                        playSound(AppSoundEffect.ERROR)
+                        inlineStatus = "Dibuja algo o escribe una nota antes de enviar." to true
+                        return@Button
+                    }
                     val b64 = exportBase64()
                     if (b64 != null) {
                         playSound(AppSoundEffect.MSG_SENT)
@@ -675,13 +744,16 @@ fun NoteItDrawingStudio(
                             captionText.trim().ifBlank { "Dibujo NoteIt" }
                         }
                         onSendNoteItToChat(finalTitle, b64)
+                        inlineStatus = "Dibujo enviado al chat 💗" to false
                         onDismiss?.invoke()
                     } else {
                         playSound(AppSoundEffect.ERROR)
-                        Toast.makeText(context, context.getString(R.string.noteit_too_large), Toast.LENGTH_SHORT).show()
+                        val errMsg = context.getString(R.string.noteit_too_large)
+                        inlineStatus = errMsg to true
+                        Toast.makeText(context, errMsg, Toast.LENGTH_SHORT).show()
                     }
                 },
-                shape = RoundedCornerShape(14.dp),
+                shape = controlShape,
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
@@ -693,6 +765,12 @@ fun NoteItDrawingStudio(
             }
             OutlinedButton(
                 onClick = {
+                    val hasContent = loadedPhoto != null || strokes.isNotEmpty() || placedStickers.isNotEmpty() || captionText.isNotBlank()
+                    if (!hasContent) {
+                        playSound(AppSoundEffect.ERROR)
+                        inlineStatus = "Añade trazos o una nota antes de guardar." to true
+                        return@OutlinedButton
+                    }
                     val b64 = exportBase64()
                     if (b64 != null) {
                         playSound(AppSoundEffect.SUCCESS)
@@ -700,11 +778,13 @@ fun NoteItDrawingStudio(
                             captionText.trim().ifBlank { "Obra de Amor 🎨" }
                         }
                         onSaveNoteItToGallery(finalTitle, captionText.ifBlank { "Creado en Estudio NoteIt" }, b64)
+                        inlineStatus = "Guardado en tu galería NoteIt ✓" to false
                     } else {
                         playSound(AppSoundEffect.ERROR)
+                        inlineStatus = context.getString(R.string.noteit_too_large) to true
                     }
                 },
-                shape = RoundedCornerShape(14.dp),
+                shape = controlShape,
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
@@ -717,9 +797,9 @@ fun NoteItDrawingStudio(
         }
 
         // Gallery of Couple NoteIt Drawings & Edited Photos
-        if (showGallery && savedDrawings.isNotEmpty()) {
+        if (showGallery && dedupedDrawings.isNotEmpty()) {
             Text(
-                text = stringResource(R.string.noteit_gallery_fmt, savedDrawings.size),
+                text = stringResource(R.string.noteit_gallery_fmt, dedupedDrawings.size),
                 style = MaterialTheme.typography.titleMedium,
                 fontFamily = AmorDisplayLetterFont,
                 fontWeight = FontWeight.Bold
@@ -729,14 +809,15 @@ fun NoteItDrawingStudio(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                savedDrawings.forEach { art ->
-                    val bmp = remember(art.imageBase64) {
+                dedupedDrawings.forEach { art ->
+                    val bmp = remember(art.id, art.imageBase64) {
                         ImageAndDrawingCodec.decodeBase64ToBitmap(art.imageBase64)
                     }
                     Card(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = subcardShape,
+                        border = cardBorder,
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
                         ),
                         modifier = Modifier.fillMaxWidth(0.48f)
                     ) {
@@ -752,14 +833,14 @@ fun NoteItDrawingStudio(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .aspectRatio(1f)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(controlShape)
                                         .clickable {
                                             playSound(AppSoundEffect.TAP)
                                             loadedPhoto = bmp
                                             strokes.clear()
                                             placedStickers.clear()
                                             artworkTitle = art.title
-                                            Toast.makeText(context, "Cargado en el editor para editar", Toast.LENGTH_SHORT).show()
+                                            inlineStatus = "Cargado en el editor para editar" to false
                                         }
                                 )
                             }
@@ -770,16 +851,24 @@ fun NoteItDrawingStudio(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
+                            if (art.body.isNotBlank()) {
+                                Text(
+                                    text = art.body,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceEvenly
                             ) {
                                 IconButton(
                                     onClick = {
                                         playSound(AppSoundEffect.SUCCESS)
                                         art.imageBase64?.let { onPinWidgetWithImage(it) }
-                                    },
-                                    modifier = Modifier.size(34.dp)
+                                        inlineStatus = "Enviado al widget ✓" to false
+                                    }
                                 ) {
                                     Icon(Icons.Default.Widgets, contentDescription = "Poner en Widget", modifier = Modifier.size(18.dp))
                                 }
@@ -787,8 +876,8 @@ fun NoteItDrawingStudio(
                                     onClick = {
                                         playSound(AppSoundEffect.MSG_SENT)
                                         art.imageBase64?.let { onSendNoteItToChat(art.title, it) }
-                                    },
-                                    modifier = Modifier.size(34.dp)
+                                        inlineStatus = "Reenviado al chat 💗" to false
+                                    }
                                 ) {
                                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Enviar al chat", modifier = Modifier.size(18.dp))
                                 }
@@ -796,8 +885,7 @@ fun NoteItDrawingStudio(
                                     onClick = {
                                         playSound(AppSoundEffect.TAP)
                                         onDeleteDrawing(art.id)
-                                    },
-                                    modifier = Modifier.size(34.dp)
+                                    }
                                 ) {
                                     Icon(Icons.Default.Delete, contentDescription = "Eliminar", modifier = Modifier.size(18.dp))
                                 }
@@ -821,7 +909,8 @@ fun NoteItStudioDialog(
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = amorCardShape(),
+            border = amorCardBorder(),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp,
             modifier = Modifier

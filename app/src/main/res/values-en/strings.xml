@@ -1202,4 +1202,21 @@
     <string name="pair_code_btn_link">Link</string>
     <string name="pair_code_linked_ok">Linked successfully with code!</string>
     <string name="pair_code_err_invalid">Enter all 6 numeric digits.</string>
+    <string name="watch_pair_card_title">Link watch (6-digit code)</string>
+    <string name="watch_pair_card_sub">Generate a code tied to your account and couple link to enter on Wear OS (5 min).</string>
+    <string name="watch_pair_status_linked">✅ Watch linked</string>
+    <string name="watch_pair_status_unlinked">⏳ Watch not linked</string>
+    <string name="watch_pair_nodes_connected_fmt">Detected nodes: %1$d</string>
+    <string name="watch_pair_last_sync_fmt">Last sync: %1$s</string>
+    <string name="watch_pair_never_synced">Not synced yet</string>
+    <string name="watch_pair_btn_revoke">Revoke</string>
+    <string name="watch_pair_btn_unlink">Unlink watch</string>
+    <string name="watch_pair_btn_refresh">Refresh status</string>
+    <string name="watch_pair_btn_retry">Retry</string>
+    <string name="watch_pair_revoked_ok">Code revoked.</string>
+    <string name="watch_pair_unlinked_ok">Watch unlinked locally.</string>
+    <string name="watch_pair_err_no_session">Sign in to generate a watch code.</string>
+    <string name="watch_pair_err_no_link">Link your partner first to generate a watch code.</string>
+    <string name="watch_pair_err_uid_mismatch">The saved code belongs to another account (UID mismatch).</string>
+    <string name="watch_pair_err_timeout">Timed out (12 s). Check your connection and retry.</string>
 </resources>

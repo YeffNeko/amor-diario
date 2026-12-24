@@ -114,25 +114,32 @@ private fun TurnStatusHeader(
                 )
             }
             if (canSync) {
-                FilterChip(
-                    selected = localMode,
-                    onClick = onToggleLocal,
-                    leadingIcon = {
+                Surface(
+                    shape = amorControlShape(),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Icon(
-                            imageVector = if (localMode) Icons.Default.Lock else Icons.Default.Sync,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            imageVector = Icons.Default.Sync,
+                            contentDescription = "Partida sincronizada por turnos",
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(14.dp)
                         )
-                    },
-                    label = {
                         Text(
-                            text = if (localMode) "Local" else "Sync",
+                            text = "Por UID",
+                            style = MaterialTheme.typography.labelSmall,
                             fontFamily = AmorMetaSnasmFont,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
                             maxLines = 1
                         )
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                )
+                    }
+                }
             }
         }
 
@@ -246,22 +253,19 @@ fun SyncedTicTacToeSection(
     onSaveTurnGame: (gameKey: String, title: String, jsonBody: String, emoji: String) -> Unit,
     onCelebrate: () -> Unit
 ) {
-    val canSync = myUid.isNotBlank() && partnerUid.isNotBlank()
-    val safeMyUid = myUid.ifBlank { "p1" }
-    val safePartnerUid = partnerUid.ifBlank { "p2" }
-    var localMode by remember(canSync) { mutableStateOf(!canSync) }
+    val canSync = myUid.isNotBlank() && partnerUid.isNotBlank() && myUid != partnerUid
     var blockedNotice by remember { mutableStateOf<String?>(null) }
 
     val remoteDoc = remember(memories) {
         memories.firstOrNull { it.id == TurnGameSync.docIdFor(TurnGameSync.GAME_TTT) }
     }
-    var state by remember {
-        mutableStateOf(TurnGameSync.TttState.fromJson(remoteDoc?.body, safeMyUid, safePartnerUid))
+    var state by remember(myUid, partnerUid) {
+        mutableStateOf(TurnGameSync.TttState.fromJson(remoteDoc?.body, myUid, partnerUid))
     }
 
-    LaunchedEffect(remoteDoc?.body, remoteDoc?.eventTimestamp) {
-        if (remoteDoc != null && !localMode) {
-            val parsed = TurnGameSync.TttState.fromJson(remoteDoc.body, safeMyUid, safePartnerUid)
+    LaunchedEffect(remoteDoc?.body, remoteDoc?.eventTimestamp, myUid, partnerUid) {
+        if (remoteDoc != null && canSync) {
+            val parsed = TurnGameSync.TttState.fromJson(remoteDoc.body, myUid, partnerUid)
             if (parsed.updatedAtMs >= state.updatedAtMs) {
                 state = parsed
                 blockedNotice = null
@@ -269,29 +273,34 @@ fun SyncedTicTacToeSection(
         }
     }
 
+    val (defaultX, defaultO) = remember(myUid, partnerUid) { TurnGameSync.assignRoles(myUid, partnerUid) }
+    val xUid = state.xUid.ifBlank { defaultX }
+    val oUid = state.oUid.ifBlank { defaultO }
     val isGameOver = state.winnerUid != null
-    val isMyTurn = state.turnUid == safeMyUid
-    val xUid = state.xUid.ifBlank { safeMyUid }
-    val oUid = state.oUid.ifBlank { safePartnerUid }
-    val myMark = if (safeMyUid == xUid) "❤️" else "💋"
-    val partnerMark = if (safePartnerUid == xUid) "❤️" else "💋"
+    val isMyTurn = canSync && state.turnUid == myUid && !isGameOver
+    val myMark = if (myUid == xUid) "✕" else "○"
+    val partnerMark = if (partnerUid == xUid) "✕" else "○"
 
-    fun symbolForUid(uid: String): String = if (uid == xUid) "❤️" else "💋"
-    fun nameForUid(uid: String): String = if (uid == safeMyUid) myName else partnerName
+    fun symbolForUid(uid: String): String = when (uid) {
+        xUid -> "❤️"
+        oUid -> "💋"
+        else -> ""
+    }
+    fun markForUid(uid: String): String = if (uid == xUid) "✕" else "○"
+    fun nameForUid(uid: String): String = if (uid == myUid) myName else partnerName
 
     fun commitState(next: TurnGameSync.TttState) {
+        if (!canSync) return
         state = next
-        if (canSync && !localMode) {
-            onSaveTurnGame(TurnGameSync.GAME_TTT, "3 en Raya · R${next.round}", next.toJson(), "⭕")
-        }
+        onSaveTurnGame(TurnGameSync.GAME_TTT, "3 en Raya · R${next.round}", next.toJson(), "⭕")
     }
 
     val statusText = when {
+        !canSync -> "🔒 Vincula a tu pareja para jugar por turnos"
         state.winnerUid == "DRAW" -> "¡Empate! Pide revancha 🤝"
-        state.winnerUid != null -> "¡Ganó ${nameForUid(state.winnerUid!!)} ${symbolForUid(state.winnerUid!!)}!"
-        localMode -> "Turno: ${nameForUid(state.turnUid)} (${symbolForUid(state.turnUid)})"
-        isMyTurn -> "Tu turno ($myMark) — toca una casilla"
-        else -> "Turno de $partnerName ($partnerMark) — esperando..."
+        state.winnerUid != null -> "¡Ganó ${nameForUid(state.winnerUid!!)} (${markForUid(state.winnerUid!!)})!"
+        isMyTurn -> "Tu turno ($myMark ${symbolForUid(myUid)}) — toca una casilla"
+        else -> "Turno de tu pareja ($partnerMark · $partnerName)"
     }
 
     Card(
@@ -312,23 +321,19 @@ fun SyncedTicTacToeSection(
                 statusText = statusText,
                 isMyTurn = isMyTurn,
                 isGameOver = isGameOver,
-                localMode = localMode,
+                localMode = false,
                 canSync = canSync,
-                onToggleLocal = {
-                    soundManager.play(GameSoundEffect.CHIP_SELECT)
-                    localMode = !localMode
-                    blockedNotice = null
-                },
+                onToggleLocal = {},
                 round = state.round,
-                myName = myName,
-                myWins = state.wins[safeMyUid] ?: 0,
-                partnerName = partnerName,
-                partnerWins = state.wins[safePartnerUid] ?: 0,
+                myName = "$myName ($myMark)",
+                myWins = state.wins[myUid] ?: 0,
+                partnerName = "$partnerName ($partnerMark)",
+                partnerWins = state.wins[partnerUid] ?: 0,
                 draws = state.draws,
                 blockedNotice = blockedNotice
             )
 
-            // 3x3 board
+            // 3x3 board — strictly locked when not current user's turn or missing session/partner UID
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (r in 0..2) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -336,6 +341,7 @@ fun SyncedTicTacToeSection(
                             val idx = r * 3 + c
                             val cellUid = state.board[idx]
                             val isWinCell = idx in state.winLine
+                            val cellEnabled = canSync && !isGameOver && isMyTurn && cellUid.isEmpty()
                             val cellScale by animateFloatAsState(
                                 targetValue = if (cellUid.isNotEmpty()) 1f else 0.98f,
                                 animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
@@ -343,13 +349,18 @@ fun SyncedTicTacToeSection(
                             )
                             Surface(
                                 onClick = {
+                                    if (!canSync) {
+                                        blockedNotice = "Falta la sesión o el vínculo de tu pareja."
+                                        soundManager.play(GameSoundEffect.ALERT)
+                                        return@Surface
+                                    }
                                     if (isGameOver) {
                                         blockedNotice = "Ronda terminada. Pulsa Revancha para jugar otra."
                                         soundManager.play(GameSoundEffect.ALERT)
                                         return@Surface
                                     }
-                                    if (!localMode && !isMyTurn) {
-                                        blockedNotice = "Espera tu turno — le toca a $partnerName."
+                                    if (state.turnUid != myUid) {
+                                        blockedNotice = "Turno de tu pareja ($partnerName)."
                                         soundManager.play(GameSoundEffect.ALERT)
                                         return@Surface
                                     }
@@ -358,7 +369,7 @@ fun SyncedTicTacToeSection(
                                         return@Surface
                                     }
                                     blockedNotice = null
-                                    val mover = if (localMode) state.turnUid else safeMyUid
+                                    val mover = myUid
                                     val nextBoard = state.board.toMutableList().apply { this[idx] = mover }
                                     val (rawWin, winLine) = TurnGameSync.TttState.checkWinner(nextBoard)
                                     val nextWins = state.wins.toMutableMap()
@@ -377,7 +388,10 @@ fun SyncedTicTacToeSection(
                                     commitState(
                                         state.copy(
                                             board = nextBoard,
+                                            xUid = xUid,
+                                            oUid = oUid,
                                             turnUid = if (rawWin == null) nextTurn else state.turnUid,
+                                            lastActorUid = mover,
                                             winnerUid = rawWin,
                                             winLine = winLine,
                                             wins = nextWins,
@@ -386,6 +400,7 @@ fun SyncedTicTacToeSection(
                                         )
                                     )
                                 },
+                                enabled = cellEnabled,
                                 shape = RoundedCornerShape(
                                     topStart = 18.dp,
                                     topEnd = 6.dp,
@@ -394,13 +409,14 @@ fun SyncedTicTacToeSection(
                                 ),
                                 color = when {
                                     isWinCell -> MaterialTheme.colorScheme.primaryContainer
-                                    cellUid.isNotEmpty() -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f)
+                                    cellUid.isNotEmpty() -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                                    !cellEnabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
+                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f)
                                 },
                                 border = BorderStroke(
                                     width = if (isWinCell) 2.2.dp else 1.dp,
                                     color = if (isWinCell) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+                                    else MaterialTheme.colorScheme.outline.copy(alpha = if (cellEnabled) 0.35f else 0.16f)
                                 ),
                                 modifier = Modifier
                                     .size(86.dp)
@@ -426,14 +442,18 @@ fun SyncedTicTacToeSection(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
                     onClick = {
+                        if (!canSync) return@Button
                         soundManager.play(GameSoundEffect.CARD_OPEN)
                         blockedNotice = null
                         val nextStarter = if (state.starterUid == xUid) oUid else xUid
                         commitState(
                             state.copy(
                                 board = List(9) { "" },
+                                xUid = xUid,
+                                oUid = oUid,
                                 starterUid = nextStarter,
                                 turnUid = nextStarter,
+                                lastActorUid = myUid,
                                 winnerUid = null,
                                 winLine = emptyList(),
                                 round = state.round + 1,
@@ -441,6 +461,7 @@ fun SyncedTicTacToeSection(
                             )
                         )
                     },
+                    enabled = canSync,
                     shape = amorControlShape(),
                     modifier = Modifier
                         .weight(1f)
@@ -471,22 +492,19 @@ fun SyncedConnect4Section(
     onSaveTurnGame: (gameKey: String, title: String, jsonBody: String, emoji: String) -> Unit,
     onCelebrate: () -> Unit
 ) {
-    val canSync = myUid.isNotBlank() && partnerUid.isNotBlank()
-    val safeMyUid = myUid.ifBlank { "p1" }
-    val safePartnerUid = partnerUid.ifBlank { "p2" }
-    var localMode by remember(canSync) { mutableStateOf(!canSync) }
+    val canSync = myUid.isNotBlank() && partnerUid.isNotBlank() && myUid != partnerUid
     var blockedNotice by remember { mutableStateOf<String?>(null) }
 
     val remoteDoc = remember(memories) {
         memories.firstOrNull { it.id == TurnGameSync.docIdFor(TurnGameSync.GAME_C4) }
     }
-    var state by remember {
-        mutableStateOf(TurnGameSync.Connect4State.fromJson(remoteDoc?.body, safeMyUid, safePartnerUid))
+    var state by remember(myUid, partnerUid) {
+        mutableStateOf(TurnGameSync.Connect4State.fromJson(remoteDoc?.body, myUid, partnerUid))
     }
 
-    LaunchedEffect(remoteDoc?.body, remoteDoc?.eventTimestamp) {
-        if (remoteDoc != null && !localMode) {
-            val parsed = TurnGameSync.Connect4State.fromJson(remoteDoc.body, safeMyUid, safePartnerUid)
+    LaunchedEffect(remoteDoc?.body, remoteDoc?.eventTimestamp, myUid, partnerUid) {
+        if (remoteDoc != null && canSync) {
+            val parsed = TurnGameSync.Connect4State.fromJson(remoteDoc.body, myUid, partnerUid)
             if (parsed.updatedAtMs >= state.updatedAtMs) {
                 state = parsed
                 blockedNotice = null
@@ -494,10 +512,11 @@ fun SyncedConnect4Section(
         }
     }
 
-    val p1Uid = state.p1Uid.ifBlank { safeMyUid }
-    val p2Uid = state.p2Uid.ifBlank { safePartnerUid }
+    val (defaultP1, defaultP2) = remember(myUid, partnerUid) { TurnGameSync.assignRoles(myUid, partnerUid) }
+    val p1Uid = state.p1Uid.ifBlank { defaultP1 }
+    val p2Uid = state.p2Uid.ifBlank { defaultP2 }
     val isGameOver = state.winnerUid != null
-    val isMyTurn = state.turnUid == safeMyUid
+    val isMyTurn = canSync && state.turnUid == myUid && !isGameOver
 
     fun colorForUid(uid: String): Color =
         if (uid == p1Uid) Color(0xFFFF4F79) else Color(0xFFFFC845)
@@ -505,21 +524,20 @@ fun SyncedConnect4Section(
     fun emojiForUid(uid: String): String =
         if (uid == p1Uid) "🔴" else "🟡"
 
-    fun nameForUid(uid: String): String = if (uid == safeMyUid) myName else partnerName
+    fun nameForUid(uid: String): String = if (uid == myUid) myName else partnerName
 
     fun commitState(next: TurnGameSync.Connect4State) {
+        if (!canSync) return
         state = next
-        if (canSync && !localMode) {
-            onSaveTurnGame(TurnGameSync.GAME_C4, "Conecta 4 · R${next.round}", next.toJson(), "🔴")
-        }
+        onSaveTurnGame(TurnGameSync.GAME_C4, "Conecta 4 · R${next.round}", next.toJson(), "🔴")
     }
 
     val statusText = when {
+        !canSync -> "🔒 Vincula a tu pareja para jugar por turnos"
         state.winnerUid == "DRAW" -> "¡Tablero lleno! Empate 🤝"
         state.winnerUid != null -> "¡4 en línea! Ganó ${nameForUid(state.winnerUid!!)} ${emojiForUid(state.winnerUid!!)}"
-        localMode -> "Turno: ${nameForUid(state.turnUid)} ${emojiForUid(state.turnUid)}"
-        isMyTurn -> "Tu turno ${emojiForUid(safeMyUid)} — elige columna"
-        else -> "Turno de $partnerName ${emojiForUid(safePartnerUid)} — esperando..."
+        isMyTurn -> "Tu turno ${emojiForUid(myUid)} — elige columna"
+        else -> "Turno de tu pareja ${emojiForUid(partnerUid)} ($partnerName)"
     }
 
     Card(
@@ -540,38 +558,40 @@ fun SyncedConnect4Section(
                 statusText = statusText,
                 isMyTurn = isMyTurn,
                 isGameOver = isGameOver,
-                localMode = localMode,
+                localMode = false,
                 canSync = canSync,
-                onToggleLocal = {
-                    soundManager.play(GameSoundEffect.CHIP_SELECT)
-                    localMode = !localMode
-                    blockedNotice = null
-                },
+                onToggleLocal = {},
                 round = state.round,
                 myName = myName,
-                myWins = state.wins[safeMyUid] ?: 0,
+                myWins = state.wins[myUid] ?: 0,
                 partnerName = partnerName,
-                partnerWins = state.wins[safePartnerUid] ?: 0,
+                partnerWins = state.wins[partnerUid] ?: 0,
                 draws = state.draws,
                 blockedNotice = blockedNotice
             )
 
-            // Column drop headers
+            // Column drop headers — strictly locked when out of turn or unlinked
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 for (c in 0 until TurnGameSync.Connect4State.COLS) {
                     val full = TurnGameSync.Connect4State.dropRow(state.board, c) < 0
+                    val colEnabled = canSync && !isGameOver && isMyTurn && !full
                     Surface(
                         onClick = {
+                            if (!canSync) {
+                                blockedNotice = "Falta la sesión o el vínculo de tu pareja."
+                                soundManager.play(GameSoundEffect.ALERT)
+                                return@Surface
+                            }
                             if (isGameOver) {
                                 blockedNotice = "Partida terminada. Toca Revancha."
                                 soundManager.play(GameSoundEffect.ALERT)
                                 return@Surface
                             }
-                            if (!localMode && !isMyTurn) {
-                                blockedNotice = "Espera tu turno — le toca a $partnerName."
+                            if (state.turnUid != myUid) {
+                                blockedNotice = "Turno de tu pareja ($partnerName)."
                                 soundManager.play(GameSoundEffect.ALERT)
                                 return@Surface
                             }
@@ -581,7 +601,7 @@ fun SyncedConnect4Section(
                                 return@Surface
                             }
                             blockedNotice = null
-                            val mover = if (localMode) state.turnUid else safeMyUid
+                            val mover = myUid
                             val dropIdx = targetRow * TurnGameSync.Connect4State.COLS + c
                             val nextBoard = state.board.toMutableList().apply { this[dropIdx] = mover }
                             val (rawWin, winCells) = TurnGameSync.Connect4State.checkWinner(nextBoard)
@@ -601,7 +621,10 @@ fun SyncedConnect4Section(
                             commitState(
                                 state.copy(
                                     board = nextBoard,
+                                    p1Uid = p1Uid,
+                                    p2Uid = p2Uid,
                                     turnUid = if (rawWin == null) nextTurn else state.turnUid,
+                                    lastActorUid = mover,
                                     winnerUid = rawWin,
                                     winCells = winCells,
                                     wins = nextWins,
@@ -611,9 +634,9 @@ fun SyncedConnect4Section(
                                 )
                             )
                         },
-                        enabled = !full,
+                        enabled = colEnabled,
                         shape = RoundedCornerShape(10.dp),
-                        color = if (full) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                        color = if (!colEnabled) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
                         else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
                         modifier = Modifier
                             .weight(1f)
@@ -625,7 +648,7 @@ fun SyncedConnect4Section(
                                 text = "▼",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (full) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                                color = if (!colEnabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
                                 else MaterialTheme.colorScheme.primary
                             )
                         }
@@ -692,14 +715,18 @@ fun SyncedConnect4Section(
 
             Button(
                 onClick = {
+                    if (!canSync) return@Button
                     soundManager.play(GameSoundEffect.CARD_OPEN)
                     blockedNotice = null
                     val nextStarter = if (state.starterUid == p1Uid) p2Uid else p1Uid
                     commitState(
                         state.copy(
                             board = List(TurnGameSync.Connect4State.ROWS * TurnGameSync.Connect4State.COLS) { "" },
+                            p1Uid = p1Uid,
+                            p2Uid = p2Uid,
                             starterUid = nextStarter,
                             turnUid = nextStarter,
+                            lastActorUid = myUid,
                             winnerUid = null,
                             winCells = emptyList(),
                             lastDropIdx = -1,
@@ -708,6 +735,7 @@ fun SyncedConnect4Section(
                         )
                     )
                 },
+                enabled = canSync,
                 shape = amorControlShape(),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -737,22 +765,18 @@ fun SyncedRpsSection(
     onSaveTurnGame: (gameKey: String, title: String, jsonBody: String, emoji: String) -> Unit,
     onCelebrate: () -> Unit
 ) {
-    val canSync = myUid.isNotBlank() && partnerUid.isNotBlank()
-    val safeMyUid = myUid.ifBlank { "p1" }
-    val safePartnerUid = partnerUid.ifBlank { "p2" }
-    var localMode by remember(canSync) { mutableStateOf(!canSync) }
+    val canSync = myUid.isNotBlank() && partnerUid.isNotBlank() && myUid != partnerUid
     var blockedNotice by remember { mutableStateOf<String?>(null) }
-    var localTurnUid by remember { mutableStateOf(safeMyUid) }
 
     val remoteDoc = remember(memories) {
         memories.firstOrNull { it.id == TurnGameSync.docIdFor(TurnGameSync.GAME_RPS) }
     }
-    var state by remember {
+    var state by remember(myUid, partnerUid) {
         mutableStateOf(TurnGameSync.RpsState.fromJson(remoteDoc?.body))
     }
 
-    LaunchedEffect(remoteDoc?.body, remoteDoc?.eventTimestamp) {
-        if (remoteDoc != null && !localMode) {
+    LaunchedEffect(remoteDoc?.body, remoteDoc?.eventTimestamp, myUid, partnerUid) {
+        if (remoteDoc != null && canSync) {
             val parsed = TurnGameSync.RpsState.fromJson(remoteDoc.body)
             if (parsed.updatedAtMs >= state.updatedAtMs) {
                 state = parsed
@@ -776,28 +800,25 @@ fun SyncedRpsSection(
     }
 
     fun commitState(next: TurnGameSync.RpsState) {
+        if (!canSync) return
         state = next
-        if (canSync && !localMode) {
-            onSaveTurnGame(TurnGameSync.GAME_RPS, "Piedra, Papel o Tijera · R${next.round}", next.toJson(), "✌️")
-        }
+        onSaveTurnGame(TurnGameSync.GAME_RPS, "Piedra, Papel o Tijera · R${next.round}", next.toJson(), "✌️")
     }
 
-    val activePickerUid = if (localMode) localTurnUid else safeMyUid
-    val myChoice = state.choices[safeMyUid]
-    val partnerChoice = state.choices[safePartnerUid]
+    val myChoice = state.choices[myUid]
+    val partnerChoice = state.choices[partnerUid]
     val isRevealed = state.revealed
-    val isMyTurn = !isRevealed && state.choices[activePickerUid] == null
+    val isMyTurn = canSync && !isRevealed && myChoice == null
 
     val statusText = when {
+        !canSync -> "🔒 Vincula a tu pareja para jugar en tiempo real"
         isRevealed && state.lastRoundWinnerUid == "DRAW" -> "¡Empate en ronda ${state.round}! 🤝"
         isRevealed && state.lastRoundWinnerUid != null -> {
-            val wName = if (state.lastRoundWinnerUid == safeMyUid) myName else partnerName
+            val wName = if (state.lastRoundWinnerUid == myUid) myName else partnerName
             "¡Ganó $wName! 🏆"
         }
-        localMode && myChoice == null -> "Turno secreto de $myName — elige sin que vean"
-        localMode && partnerChoice == null -> "Turno secreto de $partnerName — elige"
-        !localMode && myChoice == null -> "Tu turno — elige en secreto"
-        !localMode && partnerChoice == null -> "Elección guardada 🔒 Esperando a $partnerName..."
+        myChoice == null -> "Tu turno — elige en secreto"
+        partnerChoice == null -> "Elección guardada 🔒 Turno de tu pareja ($partnerName)"
         else -> "Revelando..."
     }
 
@@ -825,82 +846,80 @@ fun SyncedRpsSection(
                 statusText = statusText,
                 isMyTurn = isMyTurn,
                 isGameOver = isRevealed,
-                localMode = localMode,
+                localMode = false,
                 canSync = canSync,
-                onToggleLocal = {
-                    soundManager.play(GameSoundEffect.CHIP_SELECT)
-                    localMode = !localMode
-                    localTurnUid = safeMyUid
-                    blockedNotice = null
-                },
+                onToggleLocal = {},
                 round = state.round,
                 myName = myName,
-                myWins = state.wins[safeMyUid] ?: 0,
+                myWins = state.wins[myUid] ?: 0,
                 partnerName = partnerName,
-                partnerWins = state.wins[safePartnerUid] ?: 0,
+                partnerWins = state.wins[partnerUid] ?: 0,
                 draws = state.draws,
                 blockedNotice = blockedNotice
             )
 
             // Dual secret/reveal slots
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val showMine = isRevealed || (!localMode && myChoice != null)
+                val showMine = isRevealed || myChoice != null
                 val showPartner = isRevealed
                 RpsSlotCard(
                     playerName = myName,
                     emoji = when {
-                        showMine -> pickEmoji(if (isRevealed) state.lastPicks[safeMyUid] else myChoice)
-                        myChoice != null -> "🔒"
+                        showMine -> pickEmoji(if (isRevealed) state.lastPicks[myUid] else myChoice)
                         else -> "❔"
                     },
                     subtitle = when {
-                        isRevealed -> pickLabel(state.lastPicks[safeMyUid])
-                        myChoice != null && !localMode -> "Bloqueado"
-                        myChoice != null -> "Listo"
+                        isRevealed -> pickLabel(state.lastPicks[myUid])
+                        myChoice != null -> "Bloqueado"
                         else -> "Eligiendo..."
                     },
-                    highlighted = isRevealed && state.lastRoundWinnerUid == safeMyUid,
+                    highlighted = isRevealed && state.lastRoundWinnerUid == myUid,
                     modifier = Modifier.weight(1f)
                 )
                 RpsSlotCard(
                     playerName = partnerName,
                     emoji = when {
-                        showPartner -> pickEmoji(state.lastPicks[safePartnerUid])
+                        showPartner -> pickEmoji(state.lastPicks[partnerUid])
                         partnerChoice != null -> "🔒"
                         else -> "❔"
                     },
                     subtitle = when {
-                        isRevealed -> pickLabel(state.lastPicks[safePartnerUid])
+                        isRevealed -> pickLabel(state.lastPicks[partnerUid])
                         partnerChoice != null -> "Listo"
                         else -> "Esperando..."
                     },
-                    highlighted = isRevealed && state.lastRoundWinnerUid == safePartnerUid,
+                    highlighted = isRevealed && state.lastRoundWinnerUid == partnerUid,
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            // Pick buttons
+            // Pick buttons — strictly locked until partner reveals or user hasn't picked
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 options.forEach { (key, emoji, label) ->
-                    val enabled = !isRevealed && state.choices[activePickerUid] == null
+                    val enabled = canSync && !isRevealed && myChoice == null
                     Surface(
                         onClick = {
-                            if (isRevealed) {
-                                blockedNotice = "Pulsa Siguiente ronda para jugar de nuevo."
+                            if (!canSync) {
+                                blockedNotice = "Falta la sesión o el vínculo de tu pareja."
                                 soundManager.play(GameSoundEffect.ALERT)
                                 return@Surface
                             }
-                            if (state.choices[activePickerUid] != null) {
+                            if (isRevealed) {
+                                blockedNotice = "Pulsa Revancha para jugar de nuevo."
+                                soundManager.play(GameSoundEffect.ALERT)
+                                return@Surface
+                            }
+                            if (state.choices[myUid] != null) {
                                 blockedNotice = "Ya elegiste en esta ronda. Esperando a $partnerName."
                                 soundManager.play(GameSoundEffect.ALERT)
                                 return@Surface
                             }
                             blockedNotice = null
-                            val nextChoices = state.choices.toMutableMap().apply { put(activePickerUid, key) }
-                            val p1Pick = nextChoices[safeMyUid]
-                            val p2Pick = nextChoices[safePartnerUid]
+                            val nextChoices = state.choices.toMutableMap().apply { put(myUid, key) }
+                            val p1Pick = nextChoices[myUid]
+                            val p2Pick = nextChoices[partnerUid]
                             if (p1Pick != null && p2Pick != null) {
-                                val winner = TurnGameSync.RpsState.resolve(safeMyUid, p1Pick, safePartnerUid, p2Pick)
+                                val winner = TurnGameSync.RpsState.resolve(myUid, p1Pick, partnerUid, p2Pick)
                                 val nextWins = state.wins.toMutableMap()
                                 var nextDraws = state.draws
                                 if (winner == "DRAW") {
@@ -914,8 +933,9 @@ fun SyncedRpsSection(
                                 commitState(
                                     state.copy(
                                         choices = emptyMap(),
-                                        lastPicks = mapOf(safeMyUid to p1Pick, safePartnerUid to p2Pick),
+                                        lastPicks = mapOf(myUid to p1Pick, partnerUid to p2Pick),
                                         lastRoundWinnerUid = winner,
+                                        lastActorUid = myUid,
                                         wins = nextWins,
                                         draws = nextDraws,
                                         revealed = true,
@@ -924,16 +944,17 @@ fun SyncedRpsSection(
                                 )
                             } else {
                                 soundManager.play(GameSoundEffect.CHIP_SELECT)
-                                if (localMode) localTurnUid = if (activePickerUid == safeMyUid) safePartnerUid else safeMyUid
                                 commitState(
                                     state.copy(
                                         choices = nextChoices,
+                                        lastActorUid = myUid,
                                         revealed = false,
                                         updatedAtMs = System.currentTimeMillis()
                                     )
                                 )
                             }
                         },
+                        enabled = enabled,
                         shape = RoundedCornerShape(
                             topStart = 16.dp,
                             topEnd = 6.dp,
@@ -941,11 +962,11 @@ fun SyncedRpsSection(
                             bottomStart = 6.dp
                         ),
                         color = if (enabled) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
                         border = BorderStroke(
                             1.dp,
                             if (enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -973,18 +994,20 @@ fun SyncedRpsSection(
             if (isRevealed) {
                 Button(
                     onClick = {
+                        if (!canSync) return@Button
                         soundManager.play(GameSoundEffect.CARD_OPEN)
                         blockedNotice = null
-                        localTurnUid = safeMyUid
                         commitState(
                             state.copy(
                                 round = state.round + 1,
                                 choices = emptyMap(),
+                                lastActorUid = myUid,
                                 revealed = false,
                                 updatedAtMs = System.currentTimeMillis()
                             )
                         )
                     },
+                    enabled = canSync,
                     shape = amorControlShape(),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -995,15 +1018,15 @@ fun SyncedRpsSection(
                     Spacer(Modifier.width(6.dp))
                     Text("Revancha", fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.Bold)
                 }
-            } else if (state.choices.isNotEmpty()) {
+            } else if (state.choices.isNotEmpty() && canSync) {
                 OutlinedButton(
                     onClick = {
                         soundManager.play(GameSoundEffect.TAP)
                         blockedNotice = null
-                        localTurnUid = safeMyUid
                         commitState(
                             state.copy(
                                 choices = emptyMap(),
+                                lastActorUid = myUid,
                                 revealed = false,
                                 updatedAtMs = System.currentTimeMillis()
                             )

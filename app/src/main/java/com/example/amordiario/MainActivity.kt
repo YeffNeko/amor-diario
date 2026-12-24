@@ -605,10 +605,15 @@ private fun AuthenticatedAmorApp(
     val searchHandleResult by viewModel.searchHandleResult.collectAsStateWithLifecycle()
     val searchHandleLoading by viewModel.searchHandleLoading.collectAsStateWithLifecycle()
     val searchHandleError by viewModel.searchHandleError.collectAsStateWithLifecycle()
+    val unlinkBusy by viewModel.unlinkBusy.collectAsStateWithLifecycle()
     val activePairCode by viewModel.activePairCode.collectAsStateWithLifecycle()
     val pairCodeBusy by viewModel.pairCodeBusy.collectAsStateWithLifecycle()
     val pairCodeError by viewModel.pairCodeError.collectAsStateWithLifecycle()
     val pairCodeSuccess by viewModel.pairCodeSuccess.collectAsStateWithLifecycle()
+    val activePairCodeOwnerUid by viewModel.activePairCodeOwnerUid.collectAsStateWithLifecycle()
+    val watchPaired by viewModel.watchPaired.collectAsStateWithLifecycle()
+    val watchConnectedNodes by viewModel.watchConnectedNodes.collectAsStateWithLifecycle()
+    val watchLastSyncMs by viewModel.watchLastSyncMs.collectAsStateWithLifecycle()
     val soundMuted by viewModel.soundMuted.collectAsStateWithLifecycle()
     val soundVolume by viewModel.soundVolume.collectAsStateWithLifecycle()
     val christmasMusicEnabled by viewModel.christmasMusicEnabled.collectAsStateWithLifecycle()
@@ -685,6 +690,132 @@ private fun AuthenticatedAmorApp(
     var showWidgetCenter by remember { mutableStateOf(false) }
     var pendingOutgoingCallType by remember { mutableStateOf<CallType?>(null) }
     var cupidoAiMode by remember { mutableStateOf<CupidoAiMode?>(null) }
+    var showSendInvasionDialog by remember { mutableStateOf(false) }
+    var isAppForeground by remember { mutableStateOf(true) }
+    var seenInvasionIds by remember(user.uid) {
+        mutableStateOf(com.example.amordiario.data.ScreenInvasionEngine.loadSeenIds(context))
+    }
+    var lastInvasionSentAtMs by remember { mutableStateOf(0L) }
+    val activePartnerUid = partnerStatus?.userId?.takeIf { it.isNotBlank() } ?: profile?.partnerUid.orEmpty()
+    val isCoupleLinked = activePartnerUid.isNotBlank() && (coupleRoom?.memberUids?.size ?: 0) >= 2
+    val remoteHistoryDoc = remember(memories) {
+        memories.firstOrNull { it.id == com.example.amordiario.data.ChallengeHistoryEngine.DOC_ID }
+    }
+    var challengeHistory by remember(coupleRoom?.id) {
+        mutableStateOf(
+            remoteHistoryDoc?.body?.let { com.example.amordiario.data.ChallengeHistoryEngine.fromJson(it) }
+                ?: com.example.amordiario.data.ChallengeHistoryEngine.loadCache(context)
+        )
+    }
+    LaunchedEffect(remoteHistoryDoc?.body, remoteHistoryDoc?.eventTimestamp) {
+        if (remoteHistoryDoc != null) {
+            val parsed = com.example.amordiario.data.ChallengeHistoryEngine.fromJson(remoteHistoryDoc.body)
+            if (parsed.updatedAtMs >= challengeHistory.updatedAtMs) {
+                challengeHistory = parsed
+                com.example.amordiario.data.ChallengeHistoryEngine.saveCache(context, parsed)
+            }
+        }
+    }
+    val activeInvasion = remember(memories, user.uid, activePartnerUid, seenInvasionIds, isCoupleLinked) {
+        if (!isCoupleLinked) null
+        else {
+            val raw = memories.firstOrNull { it.id == com.example.amordiario.data.ScreenInvasionEngine.DOC_ID }?.body
+            val ev = com.example.amordiario.data.ScreenInvasionEngine.fromJson(raw)
+            if (ev != null && !seenInvasionIds.contains(ev.eventId) && ev.isValidFor(user.uid, activePartnerUid)) ev else null
+        }
+    }
+    LaunchedEffect(activeInvasion?.eventId, isAppForeground) {
+        if (activeInvasion != null && isAppForeground) {
+            soundManager.play(if (activeInvasion.kind == "love_tap") AppSoundEffect.HEARTBEAT else AppSoundEffect.CHIP_SELECT)
+        }
+    }
+    fun sendInvasion(sticker: String, label: String, reaction: String, kind: String = "invasion") {
+        if (!isCoupleLinked) return
+        val now = System.currentTimeMillis()
+        if (now - lastInvasionSentAtMs < com.example.amordiario.data.ScreenInvasionEngine.COOLDOWN_MS) return
+        lastInvasionSentAtMs = now
+        val ev = com.example.amordiario.data.ScreenInvasionEngine.createEvent(
+            senderUid = user.uid,
+            targetUid = activePartnerUid,
+            sticker = sticker,
+            label = label,
+            reaction = reaction,
+            kind = kind,
+            nowMs = now
+        )
+        viewModel.saveTurnGameState(
+            com.example.amordiario.data.ScreenInvasionEngine.GAME_KEY,
+            if (kind == "love_tap") "Cariño enviado" else "Invasión de pantalla",
+            ev.toJson(),
+            ev.sticker
+        )
+        soundManager.play(if (kind == "love_tap") AppSoundEffect.HEARTBEAT else AppSoundEffect.MSG_SENT)
+    }
+    fun recordMatchHistoryIfCompleted(gameKey: String, jsonBody: String) {
+        try {
+            val obj = org.json.JSONObject(jsonBody)
+            var entryId = ""
+            var winnerUid = ""
+            var actorUid = obj.optString("actorUid", obj.optString("lastActorUid", user.uid))
+            var summary = ""
+            when (gameKey) {
+                com.example.amordiario.data.TurnGameSync.GAME_TTT,
+                com.example.amordiario.data.TurnGameSync.GAME_C4 -> {
+                    val w = if (obj.isNull("winnerUid")) "" else obj.optString("winnerUid", "")
+                    if (w.isBlank()) return
+                    val round = obj.optInt("round", 1)
+                    entryId = "${gameKey}_r${round}_${w.take(6)}"
+                    winnerUid = w
+                    summary = "Ronda $round"
+                }
+                com.example.amordiario.data.TurnGameSync.GAME_RPS -> {
+                    if (!obj.optBoolean("revealed", false)) return
+                    val w = if (obj.isNull("lastRoundWinnerUid")) "" else obj.optString("lastRoundWinnerUid", "")
+                    if (w.isBlank()) return
+                    val round = obj.optInt("round", 1)
+                    entryId = "rps_r${round}_${w.take(6)}"
+                    winnerUid = w
+                    summary = "Ronda $round"
+                }
+                com.example.amordiario.data.TurnGameSync.GAME_KISS -> {
+                    val scores = obj.optJSONObject("scores") ?: return
+                    val myScore = scores.optInt(user.uid, 0)
+                    val pScore = if (activePartnerUid.isNotBlank()) scores.optInt(activePartnerUid, 0) else 0
+                    val total = myScore + pScore
+                    if (total == 0 || total % 5 != 0) return
+                    val w = when {
+                        myScore > pScore -> user.uid
+                        pScore > myScore -> activePartnerUid.ifBlank { "DRAW" }
+                        else -> "DRAW"
+                    }
+                    entryId = "kiss_t${total}_r${obj.optInt("round", 1)}"
+                    winnerUid = w
+                    actorUid = obj.optString("senderUid", user.uid)
+                    summary = "$myScore-$pScore 💋"
+                }
+                else -> return
+            }
+            val updated = com.example.amordiario.data.ChallengeHistoryEngine.recordResult(
+                current = challengeHistory,
+                entryId = entryId,
+                mode = gameKey,
+                winnerUid = winnerUid,
+                actorUid = actorUid,
+                summary = summary,
+                partnerUid = activePartnerUid
+            ) ?: return
+            challengeHistory = updated
+            com.example.amordiario.data.ChallengeHistoryEngine.saveCache(context, updated)
+            viewModel.saveTurnGameState(
+                com.example.amordiario.data.ChallengeHistoryEngine.GAME_KEY,
+                "Historial de retos",
+                updated.toJson(),
+                "🏆"
+            )
+        } catch (_: Exception) {
+            // ignore malformed JSON
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -791,9 +922,11 @@ private fun AuthenticatedAmorApp(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
+                    isAppForeground = true
                     viewModel.ensureInitializedIfNeeded()
                     viewModel.setPresenceOnline(true)
                     viewModel.refreshHealthConnectStatus()
+                    viewModel.refreshWatchConnectionStatus()
                     scope.launch(Dispatchers.IO) {
                         runCatching {
                             com.example.amordiario.sleep.AutoSleepMonitor.onAppResumed(context)
@@ -802,6 +935,7 @@ private fun AuthenticatedAmorApp(
                     }
                 }
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    isAppForeground = false
                     viewModel.setPresenceOnline(false)
                 }
                 else -> Unit
@@ -1122,7 +1256,8 @@ private fun AuthenticatedAmorApp(
             weeklyGoalDone = weeklyRecap.weeklyGoal.totalProgress,
             weeklyGoalTarget = weeklyRecap.weeklyGoal.weeklyTarget,
             weeklyActiveDays = weeklyRecap.activeDaysCount,
-            windDownActive = windDownState.mode == com.example.amordiario.data.NightReminderMode.ACTIVE_WIND_DOWN
+            windDownActive = windDownState.mode == com.example.amordiario.data.NightReminderMode.ACTIVE_WIND_DOWN,
+            coupleId = coupleRoom?.id.orEmpty()
         )
     }
 
@@ -1211,7 +1346,7 @@ private fun AuthenticatedAmorApp(
     }
 
     BackHandler(enabled = currentTab != NavDestination.HOME) {
-        soundManager.play(AppSoundEffect.NAV_TAB)
+        soundManager.playTab(NavDestination.HOME.name)
         currentTab = NavDestination.HOME
     }
 
@@ -1294,7 +1429,9 @@ private fun AuthenticatedAmorApp(
                             isPipBoyTheme = isPipBoyTheme,
                             isPokedexTheme = isPokedexTheme,
                             onSelectTab = { dest ->
-                                soundManager.playTab(dest.name)
+                                if (showFriendsSpace || currentTab != dest) {
+                                    soundManager.playTab(dest.name)
+                                }
                                 showFriendsSpace = false
                                 currentTab = dest
                             }
@@ -1334,7 +1471,9 @@ private fun AuthenticatedAmorApp(
                                 NavigationRailItem(
                                     selected = !showFriendsSpace && currentTab == dest,
                                     onClick = {
-                                        soundManager.playTab(dest.name)
+                                        if (showFriendsSpace || currentTab != dest) {
+                                            soundManager.playTab(dest.name)
+                                        }
                                         showFriendsSpace = false
                                         currentTab = dest
                                     },
@@ -1553,11 +1692,11 @@ private fun AuthenticatedAmorApp(
                                         currentTab = NavDestination.CHAT
                                     },
                                     onNavigateToDistance = {
-                                        soundManager.play(AppSoundEffect.NAV_TAB)
+                                        soundManager.playTab(NavDestination.DISTANCE.name)
                                         currentTab = NavDestination.DISTANCE
                                     },
                                     onOpenHubTab = { tabIndex ->
-                                        soundManager.play(AppSoundEffect.NAV_TAB)
+                                        soundManager.playTab(NavDestination.OUR_LOVE.name)
                                         hubInitialTab = tabIndex
                                         currentTab = NavDestination.OUR_LOVE
                                     },
@@ -1601,7 +1740,7 @@ private fun AuthenticatedAmorApp(
                                     cachedWeeklyGoalFallback = cachedWeeklyGoal,
                                     onWeeklyGoalComputed = { goal -> viewModel.cacheWeeklyGoalIfHigher(goal) },
                                     onOpenChristmasTree = {
-                                        soundManager.play(AppSoundEffect.NAV_TAB)
+                                        soundManager.playTab(NavDestination.TREE.name)
                                         currentTab = NavDestination.TREE
                                     }
                                 )
@@ -1805,13 +1944,14 @@ private fun AuthenticatedAmorApp(
                                     },
                                     onSaveTurnGame = { gameKey, title, jsonBody, emoji ->
                                         viewModel.saveTurnGameState(gameKey, title, jsonBody, emoji)
+                                        recordMatchHistoryIfCompleted(gameKey, jsonBody)
                                     },
                                     blindAnswers = blindAnswers,
                                     chatMessages = chatMessages,
                                     sleepLogs = sleepLogs,
                                     sharedStreakDays = sharedStreakSummary.sharedDaysStreak,
                                     onOpenCapsules = {
-                                        soundManager.play(AppSoundEffect.NAV_TAB)
+                                        soundManager.playTab(NavDestination.OUR_LOVE.name)
                                         hubInitialTab = 7
                                         currentTab = NavDestination.OUR_LOVE
                                     },
@@ -1898,6 +2038,25 @@ private fun AuthenticatedAmorApp(
                                     onPinWidgetWithImage = { imageB64 ->
                                         pinSpecificWidget(AmorWidgetOption.NOTEIT_FRAME, customImageBase64 = imageB64)
                                     },
+                                    onSavePet91State = { jsonBody ->
+                                        viewModel.saveTurnGameState(
+                                            com.example.amordiario.data.Pet91Engine.GAME_KEY,
+                                            "Estado Mascota 9.1",
+                                            jsonBody,
+                                            "🐾"
+                                        )
+                                    },
+                                    partnerUid = activePartnerUid,
+                                    onSavePetCoopState = { jsonBody ->
+                                        viewModel.saveTurnGameState(
+                                            com.example.amordiario.data.PetCoopWeeklyEngine.GAME_KEY,
+                                            "Reto Semanal Mascota",
+                                            jsonBody,
+                                            "✨"
+                                        )
+                                    },
+                                    challengeHistory = challengeHistory,
+                                    onOpenInvasion = { showSendInvasionDialog = true },
                                     onSaveHomeDate = { recipeTitle, movieTitle, ambience, notes ->
                                         viewModel.saveHomeDate(recipeTitle, movieTitle, ambience, notes)
                                     },
@@ -2014,7 +2173,7 @@ private fun AuthenticatedAmorApp(
                                         )
                                     },
                                     onOpenPetHub = {
-                                        soundManager.play(AppSoundEffect.NAV_TAB)
+                                        soundManager.playTab(NavDestination.OUR_LOVE.name)
                                         hubInitialTab = 1
                                         currentTab = NavDestination.OUR_LOVE
                                     },
@@ -2059,6 +2218,7 @@ private fun AuthenticatedAmorApp(
                                         soundManager.play(AppSoundEffect.TAP)
                                         scope.launch {
                                             val synced = PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
+                                            if (synced) viewModel.markWatchSynced()
                                             soundManager.play(if (synced) AppSoundEffect.SUCCESS else AppSoundEffect.ALERT)
                                             snackbarHostState.showSnackbar(
                                                 context.getString(
@@ -2068,6 +2228,20 @@ private fun AuthenticatedAmorApp(
                                             )
                                         }
                                     },
+                                    activePairCode = activePairCode,
+                                    activePairCodeOwnerUid = activePairCodeOwnerUid,
+                                    pairCodeBusy = pairCodeBusy,
+                                    pairCodeError = pairCodeError,
+                                    pairCodeSuccess = pairCodeSuccess,
+                                    currentUserId = user.uid,
+                                    isCoupleLinked = isCoupleLinked,
+                                    watchPaired = watchPaired,
+                                    watchConnectedNodes = watchConnectedNodes,
+                                    watchLastSyncMs = watchLastSyncMs,
+                                    onGenerateWatchPairCode = { viewModel.generatePairCode(requireLinkedCouple = true) },
+                                    onRevokeWatchPairCode = { viewModel.revokeActivePairCode() },
+                                    onUnlinkWatch = { viewModel.unlinkWatchFromPhone() },
+                                    onRefreshWatchStatus = { viewModel.refreshWatchConnectionStatus() },
                                     onSignOut = {
                                         soundManager.play(AppSoundEffect.TAP)
                                         viewModel.prepareSignOut()
@@ -2156,7 +2330,46 @@ private fun AuthenticatedAmorApp(
             }
 
             FloatingHeartsEffect(trigger = heartTrigger)
+
+            val overlayPartnerName = profile?.let { it.girlfriendNickname.ifBlank { it.girlfriendName } }
+                ?.takeIf { it.isNotBlank() } ?: stringResource(R.string.common_my_love)
+            com.example.amordiario.ui.components.ScreenInvasionOverlay(
+                event = activeInvasion,
+                partnerName = overlayPartnerName,
+                isAppForeground = isAppForeground && cupidoAiMode == null && !showFriendRequests && !showVideoCallDialog,
+                onDismiss = {
+                    val id = activeInvasion?.eventId ?: return@ScreenInvasionOverlay
+                    seenInvasionIds = com.example.amordiario.data.ScreenInvasionEngine.markSeen(context, id)
+                    soundManager.play(AppSoundEffect.TAP)
+                },
+                onReturnInvasion = {
+                    val id = activeInvasion?.eventId ?: return@ScreenInvasionOverlay
+                    seenInvasionIds = com.example.amordiario.data.ScreenInvasionEngine.markSeen(context, id)
+                    sendInvasion("🐙", "¡Te devolví la invasión!", "¡Ahí va de vuelta!", "invasion")
+                },
+                onSendLoveTap = {
+                    val id = activeInvasion?.eventId ?: return@ScreenInvasionOverlay
+                    seenInvasionIds = com.example.amordiario.data.ScreenInvasionEngine.markSeen(context, id)
+                    viewModel.triggerHearts()
+                    sendInvasion("💖", "¡Cariño enviado!", "Te mandó un toque de cariño", "love_tap")
+                }
+            )
         }
+    }
+
+    if (showSendInvasionDialog) {
+        val remMs = (com.example.amordiario.data.ScreenInvasionEngine.COOLDOWN_MS - (System.currentTimeMillis() - lastInvasionSentAtMs)).coerceAtLeast(0L)
+        val dialogPartnerName = profile?.let { it.girlfriendNickname.ifBlank { it.girlfriendName } }
+            ?.takeIf { it.isNotBlank() } ?: stringResource(R.string.common_my_love)
+        com.example.amordiario.ui.components.SendInvasionDialog(
+            partnerName = dialogPartnerName,
+            isLinked = isCoupleLinked,
+            cooldownRemainingSec = ((remMs + 999L) / 1000L).toInt(),
+            onSend = { sticker, label, reaction ->
+                sendInvasion(sticker, label, reaction, "invasion")
+            },
+            onDismiss = { showSendInvasionDialog = false }
+        )
     }
 
     if (showFriendRequests) {
@@ -2188,12 +2401,20 @@ private fun AuthenticatedAmorApp(
             pairCodeError = pairCodeError,
             pairCodeSuccess = pairCodeSuccess,
             onGeneratePairCode = { viewModel.generatePairCode() },
-            onRedeemPairCode = { code -> viewModel.redeemPairCode(code) }
+            onRedeemPairCode = { code -> viewModel.redeemPairCode(code) },
+            partnerHandle = profile?.partnerHandle.orEmpty(),
+            unlinkBusy = unlinkBusy,
+            onUnlinkPartner = { viewModel.unlinkPartner() }
         )
     }
 
     if (showNoteItDialog) {
-        val noteItDrawings = remember(memories) { memories.filter { it.memoryType == "noteit" } }
+        val noteItDrawings = remember(memories) {
+            memories
+                .filter { it.memoryType == "noteit" && !it.imageBase64.isNullOrBlank() }
+                .sortedByDescending { it.eventTimestamp ?: it.updatedAt?.toDate()?.time ?: it.createdAt?.toDate()?.time ?: 0L }
+                .distinctBy { it.id }
+        }
         NoteItStudioDialog(
             savedDrawings = noteItDrawings,
             onSendNoteItToChat = { title, imageB64 ->

@@ -46,43 +46,53 @@ class DaysTogetherWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val prefs = context.getSharedPreferences(AmorWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
-            val coupleTitle = prefs.getString(AmorWidgetProvider.KEY_COUPLE_TITLE, "✨ Amor Diario")
-                ?: "✨ Amor Diario"
+            val isLoggedIn = prefs.getBoolean(AmorWidgetProvider.KEY_IS_LOGGED_IN, false)
+            val hasCouple = prefs.getBoolean(AmorWidgetProvider.KEY_HAS_COUPLE, false)
+            val coupleTitle = if (isLoggedIn) {
+                prefs.getString(AmorWidgetProvider.KEY_COUPLE_TITLE, "✨ Amor Diario") ?: "✨ Amor Diario"
+            } else "✨ Amor Diario"
             val anniversaryMillis = prefs.getLong(AmorWidgetProvider.KEY_ANNIVERSARY_MILLIS, 0L)
             val reunionMillis = prefs.getLong(AmorWidgetProvider.KEY_REUNION_MILLIS, 0L)
-            val fallbackDaysCount = prefs.getLong(AmorWidgetProvider.KEY_DAYS_EXACT_COUNT, 1L)
+            val fallbackDaysCount = prefs.getLong(AmorWidgetProvider.KEY_DAYS_EXACT_COUNT, 0L)
             val themeKey = prefs.getString(AmorWidgetProvider.KEY_THEME_KEY, "rose_classic") ?: "rose_classic"
             val bondMode = prefs.getString(AmorWidgetProvider.KEY_BOND_MODE, "couple") ?: "couple"
             val style = AmorWidgetProvider.remoteStyleForTheme(themeKey, R.drawable.widget_bg_days_together)
 
             val now = System.currentTimeMillis()
-            val exactDays = if (anniversaryMillis > 0L) {
+            val connected = isLoggedIn && hasCouple
+            val exactDays = if (connected && anniversaryMillis > 0L) {
                 com.example.amordiario.data.CalendarDateHelper.daysTogether(anniversaryMillis, now)
-            } else {
+            } else if (connected) {
                 max(1L, fallbackDaysCount)
-            }
-
-            val sinceText = if (anniversaryMillis > 0L) {
-                "Desde ${com.example.amordiario.data.CalendarDateHelper.formatStoredDate(anniversaryMillis, "dd MMM yyyy", Locale("es", "ES"))}"
             } else {
-                if (bondMode == "friends") "Nuestra amistad" else "Nuestra historia"
+                0L
             }
 
-            val footerText = if (reunionMillis > 0L) {
-                val daysLeft = com.example.amordiario.data.CalendarDateHelper.signedDaysUntilReunion(reunionMillis, now) ?: 0L
-                when {
-                    daysLeft < 0L -> "✈️ Fecha pasada"
-                    daysLeft == 0L -> "✨ ¡Hoy se ven!"
-                    else -> "✈️ Faltan $daysLeft días"
+            val sinceText = when {
+                !isLoggedIn -> "🔒 Toca para iniciar sesión"
+                !hasCouple -> "Vincula a tu pareja en la app"
+                anniversaryMillis > 0L -> "Desde ${com.example.amordiario.data.CalendarDateHelper.formatStoredDate(anniversaryMillis, "dd MMM yyyy", Locale("es", "ES"))}"
+                else -> if (bondMode == "friends") "Nuestra amistad" else "Nuestra historia"
+            }
+
+            val footerText = when {
+                !isLoggedIn -> "✨ Amor Diario"
+                !hasCouple -> "Sin vínculo activo"
+                reunionMillis > 0L -> {
+                    val daysLeft = com.example.amordiario.data.CalendarDateHelper.signedDaysUntilReunion(reunionMillis, now) ?: 0L
+                    when {
+                        daysLeft < 0L -> "✈️ Fecha pasada"
+                        daysLeft == 0L -> "✨ ¡Hoy se ven!"
+                        else -> "✈️ Faltan $daysLeft días"
+                    }
                 }
-            } else {
-                prefs.getString(AmorWidgetProvider.KEY_REUNION_BADGE, "✈️ Amor Diario") ?: "✈️ Amor Diario"
+                else -> prefs.getString(AmorWidgetProvider.KEY_REUNION_BADGE, "✈️ Amor Diario") ?: "✈️ Amor Diario"
             }
 
-            val unitLabel = if (bondMode == "friends") {
-                if (exactDays == 1L) "día conectados ✨" else "días conectados ✨"
-            } else {
-                if (exactDays == 1L) "día juntos ✨" else "días juntos ✨"
+            val unitLabel = when {
+                !connected -> "días por contar ✨"
+                bondMode == "friends" -> if (exactDays == 1L) "día conectados ✨" else "días conectados ✨"
+                else -> if (exactDays == 1L) "día juntos ✨" else "días juntos ✨"
             }
 
             val views = RemoteViews(context.packageName, R.layout.widget_days_together)

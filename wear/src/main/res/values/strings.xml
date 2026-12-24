@@ -137,4 +137,13 @@
     <string name="wear_pair_code_sending">Validando en el teléfono…</string>
     <string name="wear_pair_code_offline">Sin conexión con el teléfono.</string>
     <string name="wear_pair_code_clear">Borrar</string>
+    <string name="wear_pair_code_linked_badge">✅ Vinculado</string>
+    <string name="wear_pair_code_unlinked_badge">⏳ Sin vincular</string>
+    <string name="wear_pair_code_disconnect">Desvincular reloj</string>
+    <string name="wear_pair_code_disconnected">Reloj desvinculado localmente.</string>
+    <string name="wear_pair_code_retry">Reintentar</string>
+    <string name="wear_pair_code_timeout">Tiempo agotado. Verifica el móvil y reintenta.</string>
+    <string name="wear_pair_code_invalid">Ingresa exactamente 6 dígitos.</string>
+    <string name="wear_pair_code_uid_mismatch">La sesión no coincide con el código. Revisa tu cuenta.</string>
+    <string name="wear_pair_code_linked_btn">✅ Vinculado</string>
 </resources>

@@ -797,6 +797,7 @@ export function applyThemeToDocument(prefs) {
     "--surface-soft": surfaceSoft,
     "--surface-variant": isGlass ? "rgba(229, 243, 255, 0.72)" : palette.surfaceVariant,
     "--border": borderColor,
+    "--border-subtle": hexToRgba(palette.outline, isDark ? 0.34 : 0.28),
     "--border-strong": borderStrong,
 
     "--text-main": palette.onSurface,

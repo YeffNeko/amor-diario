@@ -129,4 +129,21 @@
     <string name="wear_mood_hug_short_label">Hug</string>
     <string name="wear_mood_kiss_label">Kiss</string>
     <string name="wear_mood_sleepy_label">Sleepy</string>
+
+    <string name="wear_pair_code_btn">6-digit code</string>
+    <string name="wear_pair_code_title">Link with code</string>
+    <string name="wear_pair_code_hint">Enter the 6 digits generated on mobile or web (5 min).</string>
+    <string name="wear_pair_code_submit">Link</string>
+    <string name="wear_pair_code_sending">Validating on phone…</string>
+    <string name="wear_pair_code_offline">No connection to phone.</string>
+    <string name="wear_pair_code_clear">Clear</string>
+    <string name="wear_pair_code_linked_badge">✅ Linked</string>
+    <string name="wear_pair_code_unlinked_badge">⏳ Not linked</string>
+    <string name="wear_pair_code_disconnect">Unlink watch</string>
+    <string name="wear_pair_code_disconnected">Watch unlinked locally.</string>
+    <string name="wear_pair_code_retry">Retry</string>
+    <string name="wear_pair_code_timeout">Timed out. Check your phone and retry.</string>
+    <string name="wear_pair_code_invalid">Enter exactly 6 digits.</string>
+    <string name="wear_pair_code_uid_mismatch">Session does not match the code. Check your account.</string>
+    <string name="wear_pair_code_linked_btn">✅ Linked</string>
 </resources>

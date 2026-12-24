@@ -380,9 +380,13 @@ fun CoupleGamesScreen(
                                 onCelebrate = onTriggerHearts
                             )
                             MiniGameTab.KISS_BATTLE -> KissBattleGame(
+                                myUid = currentUserId,
+                                partnerUid = partnerUid,
                                 myName = myName,
                                 partnerName = partnerName,
+                                memories = memories,
                                 soundManager = soundManager,
+                                onSaveTurnGame = onSaveTurnGame,
                                 onCelebrate = onTriggerHearts
                             )
                         }
@@ -984,19 +988,77 @@ private fun TruthOrDareGame(soundManager: GameSoundManager, onCelebrate: () -> U
 
 @Composable
 private fun KissBattleGame(
+    myUid: String,
+    partnerUid: String,
     myName: String,
     partnerName: String,
+    memories: List<com.example.amordiario.data.CoupleMemoryDoc>,
     soundManager: GameSoundManager,
+    onSaveTurnGame: (gameKey: String, title: String, jsonBody: String, emoji: String) -> Unit,
     onCelebrate: () -> Unit
 ) {
-    var scoreA by remember { mutableIntStateOf(0) }
-    var scoreB by remember { mutableIntStateOf(0) }
+    val canSync = myUid.isNotBlank() && partnerUid.isNotBlank() && myUid != partnerUid
+    val remoteDoc = remember(memories) {
+        memories.firstOrNull { it.id == com.example.amordiario.data.TurnGameSync.docIdFor(com.example.amordiario.data.TurnGameSync.GAME_KISS) }
+    }
+    var state by remember(myUid, partnerUid) {
+        mutableStateOf(com.example.amordiario.data.TurnGameSync.KissBattleState.fromJson(remoteDoc?.body, myUid, partnerUid))
+    }
+    androidx.compose.runtime.LaunchedEffect(remoteDoc?.body, remoteDoc?.eventTimestamp, myUid, partnerUid) {
+        if (remoteDoc != null && canSync) {
+            val parsed = com.example.amordiario.data.TurnGameSync.KissBattleState.fromJson(remoteDoc.body, myUid, partnerUid)
+            if (parsed.updatedAtMs >= state.updatedAtMs) {
+                state = parsed
+            }
+        }
+    }
+
+    val myScore = state.scoreFor(myUid)
+    val partnerScore = state.scoreFor(partnerUid)
+    val myOwnerUid = myUid
+    val partnerOwnerUid = partnerUid
+
+    fun sendMyKiss(targetOwnerUid: String) {
+        // Strictly abort if session is missing or attempting to tap partner's button
+        if (myUid.isBlank() || myUid != targetOwnerUid) {
+            soundManager.play(GameSoundEffect.ALERT)
+            return
+        }
+        val nextScore = state.scoreFor(myUid) + 1
+        val nextScores = state.scores.toMutableMap().apply { put(myUid, nextScore) }
+        val (roleA, roleB) = com.example.amordiario.data.TurnGameSync.assignRoles(myUid, partnerUid)
+        val next = state.copy(
+            scores = nextScores,
+            ownerAUid = roleA,
+            ownerBUid = roleB,
+            lastSenderUid = myUid,
+            lastTapAtMs = System.currentTimeMillis(),
+            updatedAtMs = System.currentTimeMillis()
+        )
+        state = next
+        if (canSync) {
+            onSaveTurnGame(
+                com.example.amordiario.data.TurnGameSync.GAME_KISS,
+                "Reto de Besos · R${next.round}",
+                next.toJson(),
+                "💋"
+            )
+        }
+        if (nextScore % 5 == 0) {
+            soundManager.play(GameSoundEffect.SUCCESS)
+            onCelebrate()
+        } else {
+            soundManager.play(GameSoundEffect.KISS)
+        }
+    }
 
     Card(
         shape = amorCardShape(),
         colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
         border = amorCardBorder(),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("kiss_battle_card")
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
@@ -1010,49 +1072,70 @@ private fun KissBattleGame(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = stringResource(R.string.games_kiss_subtitle),
+                text = if (canSync) "Solo puedes pulsar tu propio botón · Sincronizado por UID"
+                else "Inicia sesión y vincula a tu pareja para competir",
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
-                    onClick = {
-                        scoreA++
-                        if (scoreA % 5 == 0) {
-                            soundManager.play(GameSoundEffect.SUCCESS)
-                            onCelebrate()
-                        } else {
-                            soundManager.play(GameSoundEffect.KISS)
-                        }
-                    },
+                    onClick = { sendMyKiss(myOwnerUid) },
+                    enabled = myUid.isNotBlank(),
+                    shape = amorControlShape(),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 56.dp)
+                        .heightIn(min = 68.dp)
+                        .testTag("kiss_my_button")
                 ) {
-                    Text("$myName\n💋 $scoreA", textAlign = TextAlign.Center, fontFamily = AmorMetaSnasmFont)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("💋 $myScore", fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.ExtraBold)
+                        Text(myName, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Text("Tu botón", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
-                Button(
-                    onClick = {
-                        scoreB++
-                        if (scoreB % 5 == 0) {
-                            soundManager.play(GameSoundEffect.SUCCESS)
-                            onCelebrate()
-                        } else {
-                            soundManager.play(GameSoundEffect.KISS)
-                        }
-                    },
+                OutlinedButton(
+                    onClick = { sendMyKiss(partnerOwnerUid) },
+                    enabled = false,
+                    shape = amorControlShape(),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 56.dp)
+                        .heightIn(min = 68.dp)
+                        .testTag("kiss_partner_button")
                 ) {
-                    Text("$partnerName\n💋 $scoreB", textAlign = TextAlign.Center, fontFamily = AmorMetaSnasmFont)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("🔒 $partnerScore", fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.Bold)
+                        Text(partnerName, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Text("Esperando su toque", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
                 }
             }
-            OutlinedButton(onClick = {
-                soundManager.play(GameSoundEffect.TAP)
-                scoreA = 0
-                scoreB = 0
-            }) {
+            OutlinedButton(
+                onClick = {
+                    if (!canSync) return@OutlinedButton
+                    soundManager.play(GameSoundEffect.TAP)
+                    val (roleA, roleB) = com.example.amordiario.data.TurnGameSync.assignRoles(myUid, partnerUid)
+                    val reset = com.example.amordiario.data.TurnGameSync.KissBattleState(
+                        scores = mapOf(myUid to 0, partnerUid to 0),
+                        ownerAUid = roleA,
+                        ownerBUid = roleB,
+                        lastSenderUid = myUid,
+                        lastTapAtMs = System.currentTimeMillis(),
+                        round = state.round + 1,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                    state = reset
+                    onSaveTurnGame(
+                        com.example.amordiario.data.TurnGameSync.GAME_KISS,
+                        "Reto de Besos · R${reset.round}",
+                        reset.toJson(),
+                        "💋"
+                    )
+                },
+                enabled = canSync,
+                shape = amorControlShape(),
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
                 Text(stringResource(R.string.games_kiss_reset_btn), fontFamily = AmorMetaSnasmFont)
             }
         }

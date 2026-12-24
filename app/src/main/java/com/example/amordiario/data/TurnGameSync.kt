@@ -8,6 +8,7 @@ object TurnGameSync {
     const val GAME_TTT = "ttt"
     const val GAME_C4 = "c4"
     const val GAME_RPS = "rps"
+    const val GAME_KISS = "kiss"
 
     fun docIdFor(gameKey: String): String = "turngame_$gameKey"
     fun categoryFor(gameKey: String): String = "$CATEGORY_PREFIX$gameKey"
@@ -15,10 +16,22 @@ object TurnGameSync {
     fun isTurnGameMemory(memory: CoupleMemoryDoc): Boolean =
         memory.category?.startsWith(CATEGORY_PREFIX) == true
 
+    /**
+     * Deterministically assigns player roles (slot A / X and slot B / O) from the two real UIDs
+     * so both devices agree on the exact same role mapping without any editable local selector.
+     */
+    fun assignRoles(myUid: String, partnerUid: String): Pair<String, String> {
+        val a = myUid.trim()
+        val b = partnerUid.trim()
+        if (a.isBlank() || b.isBlank()) return a to b
+        return if (a <= b) a to b else b to a
+    }
+
     data class TttState(
         val board: List<String> = List(9) { "" },
         val starterUid: String = "",
         val turnUid: String = "",
+        val lastActorUid: String = "",
         val winnerUid: String? = null, // uid or "DRAW"
         val winLine: List<Int> = emptyList(),
         val xUid: String = "",
@@ -33,6 +46,9 @@ object TurnGameSync {
             obj.put("board", JSONArray(board))
             obj.put("starterUid", starterUid)
             obj.put("turnUid", turnUid)
+            obj.put("currentTurnUid", turnUid)
+            obj.put("actorUid", lastActorUid)
+            obj.put("lastActorUid", lastActorUid)
             obj.put("winnerUid", winnerUid ?: JSONObject.NULL)
             obj.put("winLine", JSONArray(winLine))
             obj.put("xUid", xUid)
@@ -64,13 +80,12 @@ object TurnGameSync {
             }
 
             fun fromJson(raw: String?, myUid: String, partnerUid: String): TttState {
-                val fallbackX = myUid.ifBlank { "p1" }
-                val fallbackO = partnerUid.ifBlank { "p2" }
+                val (roleX, roleO) = assignRoles(myUid, partnerUid)
                 val empty = TttState(
-                    starterUid = fallbackX,
-                    turnUid = fallbackX,
-                    xUid = fallbackX,
-                    oUid = fallbackO
+                    starterUid = roleX,
+                    turnUid = roleX,
+                    xUid = roleX,
+                    oUid = roleO
                 )
                 if (raw.isNullOrBlank()) return empty
                 return try {
@@ -89,14 +104,20 @@ object TurnGameSync {
                         }
                     }
                     val wRaw = if (obj.isNull("winnerUid")) null else obj.optString("winnerUid", "").takeIf { it.isNotBlank() }
+                    val savedX = obj.optString("xUid", "").ifBlank { roleX }
+                    val savedO = obj.optString("oUid", "").ifBlank { roleO }
+                    val savedTurn = obj.optString("currentTurnUid", "")
+                        .ifBlank { obj.optString("turnUid", savedX) }
+                        .ifBlank { savedX }
                     TttState(
                         board = cells,
-                        starterUid = obj.optString("starterUid", fallbackX).ifBlank { fallbackX },
-                        turnUid = obj.optString("turnUid", fallbackX).ifBlank { fallbackX },
+                        starterUid = obj.optString("starterUid", savedX).ifBlank { savedX },
+                        turnUid = savedTurn,
+                        lastActorUid = obj.optString("actorUid", obj.optString("lastActorUid", "")),
                         winnerUid = wRaw,
                         winLine = wl,
-                        xUid = obj.optString("xUid", fallbackX).ifBlank { fallbackX },
-                        oUid = obj.optString("oUid", fallbackO).ifBlank { fallbackO },
+                        xUid = savedX,
+                        oUid = savedO,
                         wins = winsMap,
                         draws = obj.optInt("draws", 0),
                         round = obj.optInt("round", 1).coerceAtLeast(1),
@@ -110,9 +131,10 @@ object TurnGameSync {
     }
 
     data class Connect4State(
-        val board: List<String> = List(ROWS * COLS) { "" }, // "" | p1Uid | p2Uid or "1"|"2"
+        val board: List<String> = List(ROWS * COLS) { "" },
         val starterUid: String = "",
         val turnUid: String = "",
+        val lastActorUid: String = "",
         val winnerUid: String? = null, // uid or "DRAW"
         val winCells: List<Int> = emptyList(),
         val p1Uid: String = "",
@@ -128,6 +150,9 @@ object TurnGameSync {
             obj.put("board", JSONArray(board))
             obj.put("starterUid", starterUid)
             obj.put("turnUid", turnUid)
+            obj.put("currentTurnUid", turnUid)
+            obj.put("actorUid", lastActorUid)
+            obj.put("lastActorUid", lastActorUid)
             obj.put("winnerUid", winnerUid ?: JSONObject.NULL)
             obj.put("winCells", JSONArray(winCells))
             obj.put("p1Uid", p1Uid)
@@ -179,13 +204,12 @@ object TurnGameSync {
             }
 
             fun fromJson(raw: String?, myUid: String, partnerUid: String): Connect4State {
-                val fallback1 = myUid.ifBlank { "p1" }
-                val fallback2 = partnerUid.ifBlank { "p2" }
+                val (role1, role2) = assignRoles(myUid, partnerUid)
                 val empty = Connect4State(
-                    starterUid = fallback1,
-                    turnUid = fallback1,
-                    p1Uid = fallback1,
-                    p2Uid = fallback2
+                    starterUid = role1,
+                    turnUid = role1,
+                    p1Uid = role1,
+                    p2Uid = role2
                 )
                 if (raw.isNullOrBlank()) return empty
                 return try {
@@ -204,14 +228,20 @@ object TurnGameSync {
                         }
                     }
                     val wRaw = if (obj.isNull("winnerUid")) null else obj.optString("winnerUid", "").takeIf { it.isNotBlank() }
+                    val saved1 = obj.optString("p1Uid", "").ifBlank { role1 }
+                    val saved2 = obj.optString("p2Uid", "").ifBlank { role2 }
+                    val savedTurn = obj.optString("currentTurnUid", "")
+                        .ifBlank { obj.optString("turnUid", saved1) }
+                        .ifBlank { saved1 }
                     Connect4State(
                         board = cells,
-                        starterUid = obj.optString("starterUid", fallback1).ifBlank { fallback1 },
-                        turnUid = obj.optString("turnUid", fallback1).ifBlank { fallback1 },
+                        starterUid = obj.optString("starterUid", saved1).ifBlank { saved1 },
+                        turnUid = savedTurn,
+                        lastActorUid = obj.optString("actorUid", obj.optString("lastActorUid", "")),
                         winnerUid = wRaw,
                         winCells = wc,
-                        p1Uid = obj.optString("p1Uid", fallback1).ifBlank { fallback1 },
-                        p2Uid = obj.optString("p2Uid", fallback2).ifBlank { fallback2 },
+                        p1Uid = saved1,
+                        p2Uid = saved2,
                         wins = winsMap,
                         draws = obj.optInt("draws", 0),
                         round = obj.optInt("round", 1).coerceAtLeast(1),
@@ -227,12 +257,13 @@ object TurnGameSync {
 
     data class RpsState(
         val round: Int = 1,
-        val choices: Map<String, String> = emptyMap(), // uid -> "rock" | "paper" | "scissors"
-        val lastRoundWinnerUid: String? = null, // uid or "DRAW"
+        val choices: Map<String, String> = emptyMap(),
+        val lastRoundWinnerUid: String? = null,
         val lastPicks: Map<String, String> = emptyMap(),
         val wins: Map<String, Int> = emptyMap(),
         val draws: Int = 0,
         val revealed: Boolean = false,
+        val lastActorUid: String = "",
         val updatedAtMs: Long = 0L
     ) {
         fun toJson(): String {
@@ -250,6 +281,7 @@ object TurnGameSync {
             obj.put("wins", wObj)
             obj.put("draws", draws)
             obj.put("revealed", revealed)
+            obj.put("actorUid", lastActorUid)
             obj.put("updatedAtMs", updatedAtMs)
             return obj.toString()
         }
@@ -296,10 +328,68 @@ object TurnGameSync {
                         wins = winsMap,
                         draws = obj.optInt("draws", 0),
                         revealed = obj.optBoolean("revealed", false),
+                        lastActorUid = obj.optString("actorUid", ""),
                         updatedAtMs = obj.optLong("updatedAtMs", 0L)
                     )
                 } catch (_: Exception) {
                     RpsState()
+                }
+            }
+        }
+    }
+
+    data class KissBattleState(
+        val scores: Map<String, Int> = emptyMap(),
+        val ownerAUid: String = "",
+        val ownerBUid: String = "",
+        val lastSenderUid: String = "",
+        val lastTapAtMs: Long = 0L,
+        val round: Int = 1,
+        val updatedAtMs: Long = 0L
+    ) {
+        fun scoreFor(uid: String): Int = scores[uid] ?: 0
+
+        fun toJson(): String {
+            val obj = JSONObject()
+            val scObj = JSONObject()
+            scores.forEach { (k, v) -> scObj.put(k, v) }
+            obj.put("scores", scObj)
+            obj.put("ownerAUid", ownerAUid)
+            obj.put("ownerBUid", ownerBUid)
+            obj.put("senderUid", lastSenderUid)
+            obj.put("lastTapAtMs", lastTapAtMs)
+            obj.put("round", round)
+            obj.put("updatedAtMs", updatedAtMs)
+            return obj.toString()
+        }
+
+        companion object {
+            fun fromJson(raw: String?, myUid: String, partnerUid: String): KissBattleState {
+                val (roleA, roleB) = assignRoles(myUid, partnerUid)
+                val empty = KissBattleState(ownerAUid = roleA, ownerBUid = roleB)
+                if (raw.isNullOrBlank()) return empty
+                return try {
+                    val obj = JSONObject(raw)
+                    val scObj = obj.optJSONObject("scores")
+                    val scMap = mutableMapOf<String, Int>()
+                    if (scObj != null) {
+                        val keys = scObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            scMap[k] = scObj.optInt(k, 0).coerceAtLeast(0)
+                        }
+                    }
+                    KissBattleState(
+                        scores = scMap,
+                        ownerAUid = obj.optString("ownerAUid", "").ifBlank { roleA },
+                        ownerBUid = obj.optString("ownerBUid", "").ifBlank { roleB },
+                        lastSenderUid = obj.optString("senderUid", ""),
+                        lastTapAtMs = obj.optLong("lastTapAtMs", 0L),
+                        round = obj.optInt("round", 1).coerceAtLeast(1),
+                        updatedAtMs = obj.optLong("updatedAtMs", 0L)
+                    )
+                } catch (_: Exception) {
+                    empty
                 }
             }
         }

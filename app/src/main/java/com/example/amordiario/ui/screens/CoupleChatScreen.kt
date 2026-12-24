@@ -8,8 +8,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableStateListOf
+import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -243,6 +251,38 @@ fun CoupleChatScreen(
     var previousMessageCount by remember { mutableIntStateOf(messages.size) }
     var unreadWhileScrolledUp by remember { mutableIntStateOf(0) }
     var lastActionSentBySelf by remember { mutableStateOf(false) }
+    val knownMsgIds = remember { mutableStateListOf<String>() }
+    val enteringMsgIds = remember { mutableStateListOf<String>() }
+    var historySeeded by remember { mutableStateOf(false) }
+    val animationsEnabled = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) > 0f
+        }.getOrDefault(true)
+    }
+
+    LaunchedEffect(messages) {
+        val currentIds = messages.mapIndexed { idx, it ->
+            it.id.ifBlank { "${idx}_${it.senderUid}_${it.createdAt}" }
+        }
+        if (!historySeeded) {
+            if (currentIds.isNotEmpty()) {
+                knownMsgIds.addAll(currentIds)
+                historySeeded = true
+            }
+            return@LaunchedEffect
+        }
+        val added = currentIds.filter { it !in knownMsgIds }
+        if (added.isNotEmpty()) {
+            knownMsgIds.addAll(added)
+            if (animationsEnabled) {
+                enteringMsgIds.addAll(added)
+            }
+        }
+    }
 
     val isAtBottom by remember {
         derivedStateOf {
@@ -1056,6 +1096,7 @@ fun CoupleChatScreen(
                         msg.imageBase64.isNullOrBlank() &&
                         msg.audioBase64.isNullOrBlank()
 
+                    val shouldAnimateEntrance = animationsEnabled && (msgKey in enteringMsgIds)
                     ChatMessageBubble(
                         msg = msg,
                         displayMessageText = effectiveText,
@@ -1072,6 +1113,8 @@ fun CoupleChatScreen(
                         partnerAvatarBitmap = if (isMine) selfAvatarBitmap else partnerAvatarBitmap,
                         partnerPhotoUrl = if (isMine) resolvedSelfPhotoUrl else resolvedPartnerPhotoUrl,
                         showReactionPicker = activeReactionPickerMsgId == msgKey,
+                        animateEntrance = shouldAnimateEntrance,
+                        onEntranceFinished = { enteringMsgIds.remove(msgKey) },
                         onToggleReactionPicker = {
                             playSound(AppSoundEffect.CARD_OPEN)
                             activeReactionPickerMsgId = if (activeReactionPickerMsgId == msgKey) null else msgKey
@@ -1694,6 +1737,8 @@ private fun ChatMessageBubble(
     partnerAvatarBitmap: ImageBitmap?,
     partnerPhotoUrl: String?,
     showReactionPicker: Boolean,
+    animateEntrance: Boolean = false,
+    onEntranceFinished: () -> Unit = {},
     onToggleReactionPicker: () -> Unit,
     onSelectReaction: (String) -> Unit,
     onReplyClick: () -> Unit,
@@ -1726,9 +1771,55 @@ private fun ChatMessageBubble(
         ?: if (msg.heartReaction) "❤️" else null
     val isGlass = isLiquidGlassTheme()
     val isPipBoy = isPipBoyTerminalTheme()
+    val isStickerOnly = msg.msgType == "sticker" && !msg.stickerEmoji.isNullOrBlank()
+    val enterProgress = remember(msg.id) { Animatable(if (animateEntrance) 0f else 1f) }
+    val stickerScale = remember(msg.id) { Animatable(if (animateEntrance && isStickerOnly) 0.42f else 1f) }
+    val stickerRotation = remember(msg.id) { Animatable(if (animateEntrance && isStickerOnly) (if (isMine) 8f else -8f) else 0f) }
+
+    LaunchedEffect(animateEntrance, msg.id) {
+        if (animateEntrance) {
+            launch {
+                enterProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                )
+            }
+            if (isStickerOnly) {
+                launch {
+                    stickerScale.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )
+                }
+                stickerRotation.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+            }
+            delay(500L)
+            onEntranceFinished()
+        }
+    }
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val p = enterProgress.value.coerceIn(0f, 1f)
+                alpha = p
+                val slideSign = if (isMine) 1f else -1f
+                translationX = (1f - p) * 18f * slideSign
+                translationY = (1f - p) * 28f
+                val s = 0.94f + 0.06f * p
+                scaleX = s
+                scaleY = s
+            },
         horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
     ) {
         AnimatedVisibility(visible = showReactionPicker) {
@@ -1933,7 +2024,15 @@ private fun ChatMessageBubble(
                     }
 
                     if (msg.msgType == "sticker" && !msg.stickerEmoji.isNullOrBlank()) {
-                        Text(msg.stickerEmoji, fontSize = 44.sp)
+                        Text(
+                            text = msg.stickerEmoji,
+                            fontSize = 44.sp,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = stickerScale.value
+                                scaleY = stickerScale.value
+                                rotationZ = stickerRotation.value
+                            }
+                        )
                     } else if (isHug) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(

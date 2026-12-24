@@ -129,4 +129,21 @@
     <string name="wear_mood_hug_short_label">ハグ</string>
     <string name="wear_mood_kiss_label">キス</string>
     <string name="wear_mood_sleepy_label">眠い</string>
+
+    <string name="wear_pair_code_btn">6桁コード</string>
+    <string name="wear_pair_code_title">コードで連携</string>
+    <string name="wear_pair_code_hint">スマホまたはWebで生成した6桁を入力 (5分間有効)。</string>
+    <string name="wear_pair_code_submit">連携する</string>
+    <string name="wear_pair_code_sending">スマホで確認中…</string>
+    <string name="wear_pair_code_offline">スマホに接続されていません。</string>
+    <string name="wear_pair_code_clear">クリア</string>
+    <string name="wear_pair_code_linked_badge">✅ 連携済み</string>
+    <string name="wear_pair_code_unlinked_badge">⏳ 未連携</string>
+    <string name="wear_pair_code_disconnect">連携を解除</string>
+    <string name="wear_pair_code_disconnected">ローカルの連携を解除しました。</string>
+    <string name="wear_pair_code_retry">再試行</string>
+    <string name="wear_pair_code_timeout">タイムアウト。スマホを確認して再試行してください。</string>
+    <string name="wear_pair_code_invalid">6桁の数字を入力してください。</string>
+    <string name="wear_pair_code_uid_mismatch">セッションがコードと一致しません。アカウントを確認してください。</string>
+    <string name="wear_pair_code_linked_btn">✅ 連携済み</string>
 </resources>

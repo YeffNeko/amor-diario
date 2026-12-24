@@ -49,7 +49,8 @@ data class WearSummaryPayload(
     val weeklyGoalDone: Int = 0,
     val weeklyGoalTarget: Int = 14,
     val weeklyActiveDays: Int = 0,
-    val windDownActive: Boolean = false
+    val windDownActive: Boolean = false,
+    val coupleId: String = ""
 )
 
 data class WearIncomingAction(
@@ -74,6 +75,7 @@ object PhoneWearSyncManager {
     const val PATH_SUMMARY = "/amor_summary"
     const val PATH_WEAR_ACTION = "/amor_wear_action"
     const val PATH_PAIR_RESULT = "/amor_pair_result"
+    const val WATCH_PAIR_TIMEOUT_MS = 12_000L
 
     suspend fun pushSummaryToWatch(context: Context, payload: WearSummaryPayload): Boolean {
         return try {
@@ -116,6 +118,9 @@ object PhoneWearSyncManager {
                 dataMap.putInt("weeklyGoalTarget", payload.weeklyGoalTarget)
                 dataMap.putInt("weeklyActiveDays", payload.weeklyActiveDays)
                 dataMap.putBoolean("windDownActive", payload.windDownActive)
+                if (payload.coupleId.isNotBlank()) {
+                    dataMap.putString("coupleId", payload.coupleId)
+                }
                 dataMap.putLong("updatedAt", System.currentTimeMillis())
             }.asPutDataRequest().setUrgent()
 
@@ -153,6 +158,62 @@ object PhoneWearSyncManager {
             if (BuildConfig.DEBUG) {
                 Log.d(TAG, "Wear pair result skipped: ${e.message}")
             }
+        }
+    }
+
+    suspend fun checkConnectedWatchNodes(context: Context): Int {
+        return try {
+            val appCtx = context.applicationContext
+            suspendCancellableCoroutine { cont ->
+                Wearable.getNodeClient(appCtx).connectedNodes
+                    .addOnSuccessListener { nodes ->
+                        if (cont.isActive) cont.resume(nodes.size)
+                    }
+                    .addOnFailureListener {
+                        if (cont.isActive) cont.resume(0)
+                    }
+            }
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
+    suspend fun sendWatchUnlink(context: Context, message: String = "Desvinculado desde el teléfono."): Boolean {
+        return try {
+            val cleanMsg = message.replace("|", " ").take(90)
+            val payload = "err|$cleanMsg|".toByteArray(Charsets.UTF_8)
+            val appCtx = context.applicationContext
+            val nodeCount = checkConnectedWatchNodes(appCtx)
+            if (nodeCount == 0) return false
+            val messageClient = Wearable.getMessageClient(appCtx)
+            suspendCancellableCoroutine { cont ->
+                Wearable.getNodeClient(appCtx).connectedNodes
+                    .addOnSuccessListener { nodes ->
+                        if (nodes.isEmpty()) {
+                            if (cont.isActive) cont.resume(false)
+                            return@addOnSuccessListener
+                        }
+                        var sentAny = false
+                        var remaining = nodes.size
+                        nodes.forEach { node ->
+                            messageClient.sendMessage(node.id, PATH_PAIR_RESULT, payload)
+                                .addOnSuccessListener {
+                                    sentAny = true
+                                    remaining--
+                                    if (remaining == 0 && cont.isActive) cont.resume(sentAny)
+                                }
+                                .addOnFailureListener {
+                                    remaining--
+                                    if (remaining == 0 && cont.isActive) cont.resume(sentAny)
+                                }
+                        }
+                    }
+                    .addOnFailureListener {
+                        if (cont.isActive) cont.resume(false)
+                    }
+            }
+        } catch (_: Throwable) {
+            false
         }
     }
 

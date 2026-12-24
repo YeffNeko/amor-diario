@@ -33,14 +33,33 @@ class PetAndMoodWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val prefs = context.getSharedPreferences(AmorWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
-            val petEmoji = prefs.getString(AmorWidgetProvider.KEY_PET_EMOJI, "🐥") ?: "🐥"
-            val petTitle = prefs.getString(AmorWidgetProvider.KEY_PET_TITLE, "Pío · Bebé Tierno") ?: "Pío · Bebé Tierno"
-            val petBars = prefs.getString(AmorWidgetProvider.KEY_PET_BARS, "🍓 Pancita 80% · 💖 Amor 85%")
-                ?: "🍓 Pancita 80% · 💖 Amor 85%"
-            val reunionBadge = prefs.getString(AmorWidgetProvider.KEY_REUNION_BADGE, "✈️ —") ?: "✈️ —"
-            val bothMoods = prefs.getString(AmorWidgetProvider.KEY_BOTH_MOODS, "🥰 Conectados hoy") ?: "🥰 Conectados hoy"
-            val weatherText = prefs.getString(AmorWidgetProvider.KEY_WEATHER, "🌤️ Clima real sincronizado")
-                ?: "🌤️ Clima real sincronizado"
+            val isLoggedIn = prefs.getBoolean(AmorWidgetProvider.KEY_IS_LOGGED_IN, false)
+            val hasCouple = prefs.getBoolean(AmorWidgetProvider.KEY_HAS_COUPLE, false)
+            val petEmoji = if (isLoggedIn && hasCouple) {
+                prefs.getString(AmorWidgetProvider.KEY_PET_EMOJI, "🐥") ?: "🐥"
+            } else "🐾"
+            val petTitle = when {
+                !isLoggedIn -> "Amor Diario"
+                !hasCouple -> "Vincula a tu pareja"
+                else -> prefs.getString(AmorWidgetProvider.KEY_PET_TITLE, "Pío · Bebé Tierno") ?: "Pío · Bebé Tierno"
+            }
+            val petBars = when {
+                !isLoggedIn -> "🔒 Toca para iniciar sesión"
+                !hasCouple -> "Agrega a tu pareja por @usuario"
+                else -> prefs.getString(AmorWidgetProvider.KEY_PET_BARS, "🍓 Pancita 80% · 💖 Amor 85%")
+                    ?: "🍓 Pancita 80% · 💖 Amor 85%"
+            }
+            val reunionBadge = if (isLoggedIn && hasCouple) {
+                prefs.getString(AmorWidgetProvider.KEY_REUNION_BADGE, "✈️ —") ?: "✈️ —"
+            } else "✨ v9.1"
+            val bothMoods = when {
+                !isLoggedIn -> "Sin sesión activa"
+                !hasCouple -> "Esperando vínculo..."
+                else -> prefs.getString(AmorWidgetProvider.KEY_BOTH_MOODS, "🥰 Conectados hoy") ?: "🥰 Conectados hoy"
+            }
+            val weatherText = if (isLoggedIn && hasCouple) {
+                prefs.getString(AmorWidgetProvider.KEY_WEATHER, "—") ?: "—"
+            } else "Sin conexión sincronizada"
             val themeKey = prefs.getString(AmorWidgetProvider.KEY_THEME_KEY, "rose_classic") ?: "rose_classic"
             val style = AmorWidgetProvider.remoteStyleForTheme(themeKey, R.drawable.widget_bg_pet)
 

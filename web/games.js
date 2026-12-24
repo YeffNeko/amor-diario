@@ -1839,9 +1839,12 @@ export function renderGamesView(ctx) {
       ]);
       body.appendChild(wheelCard);
     } else if (gs.selectedGame === "TIC_TAC_TOE" || gs.selectedGame === "CONNECT_4" || gs.selectedGame === "RPS") {
-      const canSync = Boolean(myUid && partnerUid && ctx.onSaveTurnGame);
-      const safeMe = myUid || "p1";
-      const safePartner = partnerUid || "p2";
+      const canSync = Boolean(myUid && partnerUid && myUid !== partnerUid && ctx.onSaveTurnGame);
+      const assignRoles = (a, b) => {
+        if (!a || !b) return [a || "", b || ""];
+        return a <= b ? [a, b] : [b, a];
+      };
+      const [roleA, roleB] = assignRoles(myUid, partnerUid);
       const winsTtt = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 
       const parseMemJson = (gameKey) => {
@@ -1849,29 +1852,22 @@ export function renderGamesView(ctx) {
         if (!doc || !doc.body) return null;
         try { return JSON.parse(doc.body); } catch { return null; }
       };
-      const nameOf = (uid) => (uid === safeMe ? myName : partnerName);
-      const buildTurnHeader = ({ title, round, statusText, isMyTurn, isOver, localMode, onToggleLocal, myWins, partnerWins, draws }) => {
+      const nameOf = (uid) => (uid === myUid ? myName : partnerName);
+      const buildTurnHeader = ({ title, round, statusText, isMyTurn, isOver, myWins, partnerWins, draws }) => {
         return el("div", { class: "turn-header stack-sm" }, [
           el("div", { class: "row-between" }, [
             el("div", {}, [
               el("div", { class: "eyebrow-label", text: `RONDA ${round}` }),
               el("h3", { class: "games-card-title", text: title })
             ]),
-            canSync ? el("button", {
-              type: "button",
-              class: `chip turn-mode-chip ${localMode ? "active" : ""}`,
-              text: localMode ? "🔓 Local" : "🔄 Sync",
-              onclick: () => {
-                playSound("CHIP_SELECT");
-                gs.turnBlockedMsg = "";
-                onToggleLocal();
-                rerender();
-              }
-            }) : null
+            el("span", {
+              class: "chip turn-mode-chip",
+              text: canSync ? "🔒 Por UID" : "⚠️ Sin vínculo"
+            })
           ]),
           el("div", { class: `turn-status-bar ${isOver ? "is-over" : isMyTurn ? "is-mine" : "is-wait"}` }, [
             el("span", { text: statusText }),
-            !localMode && !isMyTurn && !isOver ? el("span", { text: "🔒", "aria-label": "Esperando turno" }) : null
+            !isMyTurn && !isOver ? el("span", { text: "🔒", "aria-label": "Esperando turno" }) : null
           ]),
           el("div", { class: "turn-score-strip" }, [
             el("div", { class: "turn-score-cell" }, [el("span", { text: myName }), el("strong", { text: String(myWins) })]),
@@ -1883,57 +1879,63 @@ export function renderGamesView(ctx) {
       };
 
       if (gs.selectedGame === "TIC_TAC_TOE") {
-        if (gs.tttLocalMode === null) gs.tttLocalMode = !canSync;
-        const localMode = Boolean(gs.tttLocalMode);
-        const remote = !localMode ? parseMemJson("ttt") : null;
+        const remote = canSync ? parseMemJson("ttt") : null;
         if (remote && (!gs.tttLocalState || (remote.updatedAtMs || 0) >= (gs.tttLocalState.updatedAtMs || 0))) {
           gs.tttLocalState = remote;
         }
         const st = gs.tttLocalState || {
           board: ["", "", "", "", "", "", "", "", ""],
-          starterUid: safeMe,
-          turnUid: safeMe,
+          starterUid: roleA,
+          turnUid: roleA,
+          currentTurnUid: roleA,
+          lastActorUid: "",
           winnerUid: null,
           winLine: [],
-          xUid: safeMe,
-          oUid: safePartner,
+          xUid: roleA,
+          oUid: roleB,
           wins: {},
           draws: 0,
           round: 1,
           updatedAtMs: 0
         };
         gs.tttLocalState = st;
-        const xUid = st.xUid || safeMe;
-        const oUid = st.oUid || safePartner;
+        const xUid = st.xUid || roleA;
+        const oUid = st.oUid || roleB;
+        const activeTurnUid = st.currentTurnUid || st.turnUid || xUid;
         const sym = (u) => (u === xUid ? "❤️" : "💋");
+        const markOf = (u) => (u === xUid ? "✕" : "○");
         const isOver = Boolean(st.winnerUid);
-        const isMyTurn = st.turnUid === safeMe;
+        const isMyTurn = canSync && !isOver && activeTurnUid === myUid;
         const saveTtt = (next) => {
+          if (!canSync) return;
           gs.tttLocalState = next;
-          if (canSync && !localMode) ctx.onSaveTurnGame("ttt", `3 en Raya · R${next.round}`, JSON.stringify(next), "⭕");
+          ctx.onSaveTurnGame("ttt", `3 en Raya · R${next.round}`, JSON.stringify(next), "⭕");
         };
-        const statusText = st.winnerUid === "DRAW"
-          ? "¡Empate! Pide revancha 🤝"
-          : st.winnerUid
-            ? `¡Ganó ${nameOf(st.winnerUid)} ${sym(st.winnerUid)}!`
-            : localMode
-              ? `Turno: ${nameOf(st.turnUid)} (${sym(st.turnUid)})`
+        const statusText = !canSync
+          ? "🔒 Vincula a tu pareja para jugar por turnos"
+          : st.winnerUid === "DRAW"
+            ? "¡Empate! Pide revancha 🤝"
+            : st.winnerUid
+              ? `¡Ganó ${nameOf(st.winnerUid)} (${markOf(st.winnerUid)})!`
               : isMyTurn
-                ? `Tu turno (${sym(safeMe)}) — toca una casilla`
-                : `Turno de ${partnerName} (${sym(safePartner)}) — esperando...`;
+                ? `Tu turno (${markOf(myUid)} ${sym(myUid)}) — toca una casilla`
+                : `Turno de tu pareja (${markOf(partnerUid)} · ${partnerName})`;
 
-        const grid = el("div", { class: "ttt-grid" }, st.board.map((cell, idx) =>
-          el("button", {
+        const grid = el("div", { class: "ttt-grid" }, st.board.map((cell, idx) => {
+          const disabled = !canSync || isOver || !isMyTurn || Boolean(cell);
+          return el("button", {
             type: "button",
-            class: `ttt-cell ${cell ? "is-filled" : ""} ${(st.winLine || []).includes(idx) ? "is-win" : ""}`,
+            class: `ttt-cell ${cell ? "is-filled" : ""} ${(st.winLine || []).includes(idx) ? "is-win" : ""} ${disabled && !cell ? "is-locked" : ""}`,
+            disabled,
             "aria-label": `cell ${idx + 1}`,
             text: cell ? sym(cell) : "",
             onclick: () => {
+              if (!canSync) { gs.turnBlockedMsg = "Falta la sesión o el vínculo de tu pareja."; playSound("ALERT"); rerender(); return; }
               if (isOver) { gs.turnBlockedMsg = "Ronda terminada. Pulsa Revancha."; playSound("ALERT"); rerender(); return; }
-              if (!localMode && !isMyTurn) { gs.turnBlockedMsg = `Espera tu turno — le toca a ${partnerName}.`; playSound("ALERT"); rerender(); return; }
+              if (activeTurnUid !== myUid) { gs.turnBlockedMsg = `Turno de tu pareja (${partnerName}).`; playSound("ALERT"); rerender(); return; }
               if (st.board[idx]) { playSound("ALERT"); return; }
               gs.turnBlockedMsg = "";
-              const mover = localMode ? st.turnUid : safeMe;
+              const mover = myUid;
               const nextBoard = [...st.board];
               nextBoard[idx] = mover;
               let winUid = null;
@@ -1950,10 +1952,16 @@ export function renderGamesView(ctx) {
               if (winUid === "DRAW") { nextDraws += 1; playSound("SUCCESS"); }
               else if (winUid) { nextWins[winUid] = (nextWins[winUid] || 0) + 1; playSound("SUCCESS"); triggerHeartPulse(); }
               else { playSound("TAP"); }
+              const nextTurn = winUid ? activeTurnUid : (mover === xUid ? oUid : xUid);
               saveTtt({
                 ...st,
                 board: nextBoard,
-                turnUid: winUid ? st.turnUid : (mover === xUid ? oUid : xUid),
+                xUid,
+                oUid,
+                turnUid: nextTurn,
+                currentTurnUid: nextTurn,
+                actorUid: mover,
+                lastActorUid: mover,
                 winnerUid: winUid,
                 winLine,
                 wins: nextWins,
@@ -1962,8 +1970,8 @@ export function renderGamesView(ctx) {
               });
               rerender();
             }
-          })
-        ));
+          });
+        }));
         body.appendChild(el("div", { class: "card games-center-card stack-md" }, [
           buildTurnHeader({
             title: "3 en Raya por Turnos",
@@ -1971,26 +1979,31 @@ export function renderGamesView(ctx) {
             statusText,
             isMyTurn,
             isOver,
-            localMode,
-            onToggleLocal: () => { gs.tttLocalMode = !localMode; },
-            myWins: (st.wins || {})[safeMe] || 0,
-            partnerWins: (st.wins || {})[safePartner] || 0,
+            myWins: (st.wins || {})[myUid] || 0,
+            partnerWins: (st.wins || {})[partnerUid] || 0,
             draws: st.draws || 0
           }),
           grid,
           el("button", {
             type: "button",
             class: "btn btn-primary",
+            disabled: !canSync,
             text: isOver ? "↻ Revancha" : "↻ Reiniciar",
             onclick: () => {
+              if (!canSync) return;
               playSound("CARD_OPEN");
               gs.turnBlockedMsg = "";
               const nextStarter = st.starterUid === xUid ? oUid : xUid;
               saveTtt({
                 ...st,
                 board: ["", "", "", "", "", "", "", "", ""],
+                xUid,
+                oUid,
                 starterUid: nextStarter,
                 turnUid: nextStarter,
+                currentTurnUid: nextStarter,
+                actorUid: myUid,
+                lastActorUid: myUid,
                 winnerUid: null,
                 winLine: [],
                 round: (st.round || 1) + 1,
@@ -2002,20 +2015,20 @@ export function renderGamesView(ctx) {
         ]));
       } else if (gs.selectedGame === "CONNECT_4") {
         const ROWS = 6; const COLS = 7;
-        if (gs.c4LocalMode === null) gs.c4LocalMode = !canSync;
-        const localMode = Boolean(gs.c4LocalMode);
-        const remote = !localMode ? parseMemJson("c4") : null;
+        const remote = canSync ? parseMemJson("c4") : null;
         if (remote && (!gs.c4LocalState || (remote.updatedAtMs || 0) >= (gs.c4LocalState.updatedAtMs || 0))) {
           gs.c4LocalState = remote;
         }
         const st = gs.c4LocalState || {
           board: Array(ROWS * COLS).fill(""),
-          starterUid: safeMe,
-          turnUid: safeMe,
+          starterUid: roleA,
+          turnUid: roleA,
+          currentTurnUid: roleA,
+          lastActorUid: "",
           winnerUid: null,
           winCells: [],
-          p1Uid: safeMe,
-          p2Uid: safePartner,
+          p1Uid: roleA,
+          p2Uid: roleB,
           wins: {},
           draws: 0,
           round: 1,
@@ -2023,10 +2036,11 @@ export function renderGamesView(ctx) {
           updatedAtMs: 0
         };
         gs.c4LocalState = st;
-        const p1Uid = st.p1Uid || safeMe;
-        const p2Uid = st.p2Uid || safePartner;
+        const p1Uid = st.p1Uid || roleA;
+        const p2Uid = st.p2Uid || roleB;
+        const activeTurnUid = st.currentTurnUid || st.turnUid || p1Uid;
         const isOver = Boolean(st.winnerUid);
-        const isMyTurn = st.turnUid === safeMe;
+        const isMyTurn = canSync && !isOver && activeTurnUid === myUid;
         const em = (u) => (u === p1Uid ? "🔴" : "🟡");
         const dropRow = (board, col) => {
           for (let r = ROWS - 1; r >= 0; r--) if (!board[r * COLS + col]) return r;
@@ -2053,34 +2067,37 @@ export function renderGamesView(ctx) {
           return board.every(Boolean) ? { win: "DRAW", cells: [] } : { win: null, cells: [] };
         };
         const saveC4 = (next) => {
+          if (!canSync) return;
           gs.c4LocalState = next;
-          if (canSync && !localMode) ctx.onSaveTurnGame("c4", `Conecta 4 · R${next.round}`, JSON.stringify(next), "🔴");
+          ctx.onSaveTurnGame("c4", `Conecta 4 · R${next.round}`, JSON.stringify(next), "🔴");
         };
-        const statusText = st.winnerUid === "DRAW"
-          ? "¡Tablero lleno! Empate 🤝"
-          : st.winnerUid
-            ? `¡4 en línea! Ganó ${nameOf(st.winnerUid)} ${em(st.winnerUid)}`
-            : localMode
-              ? `Turno: ${nameOf(st.turnUid)} ${em(st.turnUid)}`
+        const statusText = !canSync
+          ? "🔒 Vincula a tu pareja para jugar por turnos"
+          : st.winnerUid === "DRAW"
+            ? "¡Tablero lleno! Empate 🤝"
+            : st.winnerUid
+              ? `¡4 en línea! Ganó ${nameOf(st.winnerUid)} ${em(st.winnerUid)}`
               : isMyTurn
-                ? `Tu turno ${em(safeMe)} — elige columna`
-                : `Turno de ${partnerName} ${em(safePartner)} — esperando...`;
+                ? `Tu turno ${em(myUid)} — elige columna`
+                : `Turno de tu pareja ${em(partnerUid)} (${partnerName})`;
 
         const dropBar = el("div", { class: "c4-drop-row" }, Array.from({ length: COLS }, (_, c) => {
           const full = dropRow(st.board, c) < 0;
+          const disabled = !canSync || isOver || !isMyTurn || full;
           return el("button", {
             type: "button",
-            class: "c4-drop-btn",
-            disabled: full,
+            class: `c4-drop-btn ${disabled ? "is-locked" : ""}`,
+            disabled,
             text: "▼",
             "aria-label": `Columna ${c + 1}`,
             onclick: () => {
+              if (!canSync) { gs.turnBlockedMsg = "Falta la sesión o el vínculo de tu pareja."; playSound("ALERT"); rerender(); return; }
               if (isOver) { gs.turnBlockedMsg = "Partida terminada. Pulsa Revancha."; playSound("ALERT"); rerender(); return; }
-              if (!localMode && !isMyTurn) { gs.turnBlockedMsg = `Espera tu turno — le toca a ${partnerName}.`; playSound("ALERT"); rerender(); return; }
+              if (activeTurnUid !== myUid) { gs.turnBlockedMsg = `Turno de tu pareja (${partnerName}).`; playSound("ALERT"); rerender(); return; }
               const tr = dropRow(st.board, c);
               if (tr < 0) { playSound("ALERT"); return; }
               gs.turnBlockedMsg = "";
-              const mover = localMode ? st.turnUid : safeMe;
+              const mover = myUid;
               const idx = tr * COLS + c;
               const nextBoard = [...st.board];
               nextBoard[idx] = mover;
@@ -2090,10 +2107,16 @@ export function renderGamesView(ctx) {
               if (res.win === "DRAW") { nextDraws += 1; playSound("SUCCESS"); }
               else if (res.win) { nextWins[res.win] = (nextWins[res.win] || 0) + 1; playSound("SUCCESS"); triggerHeartPulse(); }
               else { playSound("TAP"); }
+              const nextTurn = res.win ? activeTurnUid : (mover === p1Uid ? p2Uid : p1Uid);
               saveC4({
                 ...st,
                 board: nextBoard,
-                turnUid: res.win ? st.turnUid : (mover === p1Uid ? p2Uid : p1Uid),
+                p1Uid,
+                p2Uid,
+                turnUid: nextTurn,
+                currentTurnUid: nextTurn,
+                actorUid: mover,
+                lastActorUid: mover,
                 winnerUid: res.win,
                 winCells: res.cells,
                 wins: nextWins,
@@ -2117,10 +2140,8 @@ export function renderGamesView(ctx) {
             statusText,
             isMyTurn,
             isOver,
-            localMode,
-            onToggleLocal: () => { gs.c4LocalMode = !localMode; },
-            myWins: (st.wins || {})[safeMe] || 0,
-            partnerWins: (st.wins || {})[safePartner] || 0,
+            myWins: (st.wins || {})[myUid] || 0,
+            partnerWins: (st.wins || {})[partnerUid] || 0,
             draws: st.draws || 0
           }),
           dropBar,
@@ -2128,16 +2149,23 @@ export function renderGamesView(ctx) {
           el("button", {
             type: "button",
             class: "btn btn-primary",
+            disabled: !canSync,
             text: isOver ? "↻ Revancha" : "↻ Reiniciar",
             onclick: () => {
+              if (!canSync) return;
               playSound("CARD_OPEN");
               gs.turnBlockedMsg = "";
               const nextStarter = st.starterUid === p1Uid ? p2Uid : p1Uid;
               saveC4({
                 ...st,
                 board: Array(ROWS * COLS).fill(""),
+                p1Uid,
+                p2Uid,
                 starterUid: nextStarter,
                 turnUid: nextStarter,
+                currentTurnUid: nextStarter,
+                actorUid: myUid,
+                lastActorUid: myUid,
                 winnerUid: null,
                 winCells: [],
                 lastDropIdx: -1,
@@ -2149,42 +2177,37 @@ export function renderGamesView(ctx) {
           })
         ]));
       } else {
-        if (gs.rpsLocalMode === null) gs.rpsLocalMode = !canSync;
-        const localMode = Boolean(gs.rpsLocalMode);
-        const remote = !localMode ? parseMemJson("rps") : null;
+        const remote = canSync ? parseMemJson("rps") : null;
         if (remote && (!gs.rpsLocalState || (remote.updatedAtMs || 0) >= (gs.rpsLocalState.updatedAtMs || 0))) {
           gs.rpsLocalState = remote;
         }
         const st = gs.rpsLocalState || { round: 1, choices: {}, lastPicks: {}, lastRoundWinnerUid: null, wins: {}, draws: 0, revealed: false, updatedAtMs: 0 };
         gs.rpsLocalState = st;
-        if (!gs.rpsLocalTurnUid) gs.rpsLocalTurnUid = safeMe;
-        const pickerUid = localMode ? gs.rpsLocalTurnUid : safeMe;
         const choices = st.choices || {};
-        const myPick = choices[safeMe];
-        const partnerPick = choices[safePartner];
+        const myPick = choices[myUid];
+        const partnerPick = choices[partnerUid];
         const isOver = Boolean(st.revealed);
-        const isMyTurn = !isOver && !choices[pickerUid];
+        const isMyTurn = canSync && !isOver && !myPick;
         const pEmoji = (p) => (p === "rock" ? "✊" : p === "paper" ? "✋" : p === "scissors" ? "✌️" : "❓");
         const pLabel = (p) => (p === "rock" ? "Piedra" : p === "paper" ? "Papel" : p === "scissors" ? "Tijera" : "—");
         const resolveRps = (a, b) => {
           if (a === b) return "DRAW";
-          return (a === "rock" && b === "scissors") || (a === "paper" && b === "rock") || (a === "scissors" && b === "paper") ? safeMe : safePartner;
+          return (a === "rock" && b === "scissors") || (a === "paper" && b === "rock") || (a === "scissors" && b === "paper") ? myUid : partnerUid;
         };
         const saveRps = (next) => {
+          if (!canSync) return;
           gs.rpsLocalState = next;
-          if (canSync && !localMode) ctx.onSaveTurnGame("rps", `Piedra, Papel o Tijera · R${next.round}`, JSON.stringify(next), "✌️");
+          ctx.onSaveTurnGame("rps", `Piedra, Papel o Tijera · R${next.round}`, JSON.stringify(next), "✌️");
         };
-        const statusText = isOver && st.lastRoundWinnerUid === "DRAW"
-          ? `¡Empate en ronda ${st.round}! 🤝`
-          : isOver && st.lastRoundWinnerUid
-            ? `¡Ganó ${nameOf(st.lastRoundWinnerUid)}! 🏆`
-            : localMode && !myPick
-              ? `Turno secreto de ${myName}`
-              : localMode && !partnerPick
-                ? `Turno secreto de ${partnerName}`
-                : !myPick
-                  ? "Tu turno — elige en secreto"
-                  : `Elección guardada 🔒 Esperando a ${partnerName}...`;
+        const statusText = !canSync
+          ? "🔒 Vincula a tu pareja para jugar en tiempo real"
+          : isOver && st.lastRoundWinnerUid === "DRAW"
+            ? `¡Empate en ronda ${st.round}! 🤝`
+            : isOver && st.lastRoundWinnerUid
+              ? `¡Ganó ${nameOf(st.lastRoundWinnerUid)}! 🏆`
+              : !myPick
+                ? "Tu turno — elige en secreto"
+                : `Elección guardada 🔒 Turno de tu pareja (${partnerName})`;
 
         body.appendChild(el("div", { class: "card games-center-card stack-md" }, [
           buildTurnHeader({
@@ -2193,60 +2216,64 @@ export function renderGamesView(ctx) {
             statusText,
             isMyTurn,
             isOver,
-            localMode,
-            onToggleLocal: () => { gs.rpsLocalMode = !localMode; gs.rpsLocalTurnUid = safeMe; },
-            myWins: (st.wins || {})[safeMe] || 0,
-            partnerWins: (st.wins || {})[safePartner] || 0,
+            myWins: (st.wins || {})[myUid] || 0,
+            partnerWins: (st.wins || {})[partnerUid] || 0,
             draws: st.draws || 0
           }),
           el("div", { class: "rps-slots-row" }, [
-            el("div", { class: `rps-slot ${isOver && st.lastRoundWinnerUid === safeMe ? "is-win" : ""}` }, [
+            el("div", { class: `rps-slot ${isOver && st.lastRoundWinnerUid === myUid ? "is-win" : ""}` }, [
               el("span", { class: "rps-name", text: myName }),
-              el("span", { class: "rps-emoji", text: isOver ? pEmoji(st.lastPicks?.[safeMe]) : myPick ? (localMode ? "🔒" : pEmoji(myPick)) : "❔" }),
-              el("span", { class: "rps-sub", text: isOver ? pLabel(st.lastPicks?.[safeMe]) : myPick ? "Listo" : "Eligiendo..." })
+              el("span", { class: "rps-emoji", text: isOver ? pEmoji(st.lastPicks?.[myUid]) : myPick ? pEmoji(myPick) : "❔" }),
+              el("span", { class: "rps-sub", text: isOver ? pLabel(st.lastPicks?.[myUid]) : myPick ? "Bloqueado" : "Eligiendo..." })
             ]),
-            el("div", { class: `rps-slot ${isOver && st.lastRoundWinnerUid === safePartner ? "is-win" : ""}` }, [
+            el("div", { class: `rps-slot ${isOver && st.lastRoundWinnerUid === partnerUid ? "is-win" : ""}` }, [
               el("span", { class: "rps-name", text: partnerName }),
-              el("span", { class: "rps-emoji", text: isOver ? pEmoji(st.lastPicks?.[safePartner]) : partnerPick ? "🔒" : "❔" }),
-              el("span", { class: "rps-sub", text: isOver ? pLabel(st.lastPicks?.[safePartner]) : partnerPick ? "Listo" : "Esperando..." })
+              el("span", { class: "rps-emoji", text: isOver ? pEmoji(st.lastPicks?.[partnerUid]) : partnerPick ? "🔒" : "❔" }),
+              el("span", { class: "rps-sub", text: isOver ? pLabel(st.lastPicks?.[partnerUid]) : partnerPick ? "Listo" : "Esperando..." })
             ])
           ]),
           el("div", { class: "rps-picks-row" }, [
             { id: "rock", emoji: "✊", label: "Piedra" },
             { id: "paper", emoji: "✋", label: "Papel" },
             { id: "scissors", emoji: "✌️", label: "Tijera" }
-          ].map((opt) => el("button", {
-            type: "button",
-            class: `rps-pick-btn ${isOver || choices[pickerUid] ? "is-locked" : ""}`,
-            onclick: () => {
-              if (isOver) { gs.turnBlockedMsg = "Pulsa Revancha para nueva ronda."; playSound("ALERT"); rerender(); return; }
-              if (choices[pickerUid]) { gs.turnBlockedMsg = `Ya elegiste. Esperando a ${partnerName}.`; playSound("ALERT"); rerender(); return; }
-              gs.turnBlockedMsg = "";
-              const nextChoices = { ...choices, [pickerUid]: opt.id };
-              if (nextChoices[safeMe] && nextChoices[safePartner]) {
-                const winner = resolveRps(nextChoices[safeMe], nextChoices[safePartner]);
-                const nextWins = { ...(st.wins || {}) };
-                let nextDraws = st.draws || 0;
-                if (winner === "DRAW") { nextDraws += 1; playSound("SUCCESS"); }
-                else { nextWins[winner] = (nextWins[winner] || 0) + 1; playSound("SUCCESS"); triggerHeartPulse(); }
-                saveRps({
-                  ...st,
-                  choices: {},
-                  lastPicks: { [safeMe]: nextChoices[safeMe], [safePartner]: nextChoices[safePartner] },
-                  lastRoundWinnerUid: winner,
-                  wins: nextWins,
-                  draws: nextDraws,
-                  revealed: true,
-                  updatedAtMs: Date.now()
-                });
-              } else {
-                playSound("CHIP_SELECT");
-                if (localMode) gs.rpsLocalTurnUid = pickerUid === safeMe ? safePartner : safeMe;
-                saveRps({ ...st, choices: nextChoices, revealed: false, updatedAtMs: Date.now() });
+          ].map((opt) => {
+            const disabled = !canSync || isOver || Boolean(myPick);
+            return el("button", {
+              type: "button",
+              class: `rps-pick-btn ${disabled ? "is-locked" : ""}`,
+              disabled,
+              onclick: () => {
+                if (!canSync) { gs.turnBlockedMsg = "Falta la sesión o el vínculo de tu pareja."; playSound("ALERT"); rerender(); return; }
+                if (isOver) { gs.turnBlockedMsg = "Pulsa Revancha para nueva ronda."; playSound("ALERT"); rerender(); return; }
+                if (choices[myUid]) { gs.turnBlockedMsg = `Ya elegiste. Esperando a ${partnerName}.`; playSound("ALERT"); rerender(); return; }
+                gs.turnBlockedMsg = "";
+                const nextChoices = { ...choices, [myUid]: opt.id };
+                if (nextChoices[myUid] && nextChoices[partnerUid]) {
+                  const winner = resolveRps(nextChoices[myUid], nextChoices[partnerUid]);
+                  const nextWins = { ...(st.wins || {}) };
+                  let nextDraws = st.draws || 0;
+                  if (winner === "DRAW") { nextDraws += 1; playSound("SUCCESS"); }
+                  else { nextWins[winner] = (nextWins[winner] || 0) + 1; playSound("SUCCESS"); triggerHeartPulse(); }
+                  saveRps({
+                    ...st,
+                    choices: {},
+                    lastPicks: { [myUid]: nextChoices[myUid], [partnerUid]: nextChoices[partnerUid] },
+                    lastRoundWinnerUid: winner,
+                    actorUid: myUid,
+                    lastActorUid: myUid,
+                    wins: nextWins,
+                    draws: nextDraws,
+                    revealed: true,
+                    updatedAtMs: Date.now()
+                  });
+                } else {
+                  playSound("CHIP_SELECT");
+                  saveRps({ ...st, choices: nextChoices, actorUid: myUid, lastActorUid: myUid, revealed: false, updatedAtMs: Date.now() });
+                }
+                rerender();
               }
-              rerender();
-            }
-          }, [el("span", { class: "rps-pick-em", text: opt.emoji }), el("span", { text: opt.label })]))),
+            }, [el("span", { class: "rps-pick-em", text: opt.emoji }), el("span", { text: opt.label })]);
+          })),
           el("button", {
             type: "button",
             class: "btn btn-primary",
@@ -2342,45 +2369,99 @@ export function renderGamesView(ctx) {
         ])
       ]));
     } else if (gs.selectedGame === "KISS_BATTLE") {
+      const canSync = Boolean(myUid && partnerUid && myUid !== partnerUid && ctx.onSaveTurnGame);
+      const doc = (memories || []).find((m) => m.id === "turngame_kiss");
+      let remote = null;
+      if (doc && doc.body) { try { remote = JSON.parse(doc.body); } catch { remote = null; } }
+      if (remote && (!gs.kissState || (remote.updatedAtMs || 0) >= (gs.kissState.updatedAtMs || 0))) {
+        gs.kissState = remote;
+      }
+      const st = gs.kissState || { scores: {}, ownerAUid: myUid || "", ownerBUid: partnerUid || "", round: 1, lastSenderUid: "", lastTapAtMs: 0, updatedAtMs: 0 };
+      gs.kissState = st;
+      const myScore = Number(st.scores?.[myUid] ?? gs.kissMy ?? 0);
+      const partnerScore = Number(st.scores?.[partnerUid] ?? gs.kissPartner ?? 0);
+      const sendMyKiss = (targetOwnerUid) => {
+        if (!canSync) {
+          gs.turnBlockedMsg = "Vincula a tu pareja para jugar el duelo.";
+          playSound("ALERT");
+          rerender();
+          return;
+        }
+        if (!myUid || myUid !== targetOwnerUid) {
+          gs.turnBlockedMsg = "Solo puedes pulsar tu propio botón.";
+          playSound("ALERT");
+          rerender();
+          return;
+        }
+        gs.turnBlockedMsg = "";
+        const nextCount = myScore + 1;
+        const nextScores = { ...(st.scores || {}), [myUid]: nextCount, [partnerUid]: partnerScore };
+        const nextState = {
+          ...st,
+          scores: nextScores,
+          ownerAUid: myUid <= partnerUid ? myUid : partnerUid,
+          ownerBUid: myUid <= partnerUid ? partnerUid : myUid,
+          lastSenderUid: myUid,
+          senderUid: myUid,
+          lastTapAtMs: Date.now(),
+          updatedAtMs: Date.now()
+        };
+        gs.kissState = nextState;
+        gs.kissMy = nextCount;
+        ctx.onSaveTurnGame("kiss", `Duelo de Besos · R${nextState.round || 1}`, JSON.stringify(nextState), "💋");
+        playSound(nextCount % 5 === 0 ? "SUCCESS" : "KISS");
+        if (nextCount % 5 === 0) triggerHeartPulse();
+        rerender();
+      };
+
       body.appendChild(el("div", { class: "card games-center-card stack-md" }, [
         el("div", { class: "games-card-title", text: gt(lang, "games_kiss_title") }),
-        el("div", { class: "games-card-sub", text: gt(lang, "games_kiss_subtitle") }),
+        el("div", { class: "games-card-sub", text: canSync ? "Cada uno solo puede pulsar su propio botón 🔒" : "🔒 Vincula a tu pareja para sincronizar el reto" }),
+        gs.turnBlockedMsg ? el("div", { class: "turn-blocked-banner", text: gs.turnBlockedMsg }) : null,
         el("div", { class: "kiss-duel-row" }, [
           el("button", {
             type: "button",
-            class: "kiss-tap-btn",
-            onclick: () => {
-              gs.kissMy += 1;
-              playSound(gs.kissMy % 5 === 0 ? "SUCCESS" : "KISS");
-              if (gs.kissMy % 5 === 0) triggerHeartPulse();
-              rerender();
-            }
+            class: `kiss-tap-btn ${!canSync ? "is-locked" : ""}`,
+            disabled: !canSync,
+            "data-owner-uid": myUid || "",
+            onclick: () => sendMyKiss(myUid)
           }, [
-            el("div", { class: "kiss-count", text: String(gs.kissMy) }),
-            el("div", { class: "kiss-label", text: `💋 ${myName}` })
+            el("div", { class: "kiss-count", text: String(myScore) }),
+            el("div", { class: "kiss-label", text: `💋 ${myName} (Tú)` })
           ]),
           el("button", {
             type: "button",
-            class: "kiss-tap-btn is-partner",
-            onclick: () => {
-              gs.kissPartner += 1;
-              playSound(gs.kissPartner % 5 === 0 ? "SUCCESS" : "KISS");
-              if (gs.kissPartner % 5 === 0) triggerHeartPulse();
-              rerender();
-            }
+            class: "kiss-tap-btn is-partner is-locked",
+            disabled: true,
+            "aria-disabled": "true",
+            "data-owner-uid": partnerUid || ""
           }, [
-            el("div", { class: "kiss-count", text: String(gs.kissPartner) }),
-            el("div", { class: "kiss-label", text: `😘 ${partnerName}` })
+            el("div", { class: "kiss-count", text: String(partnerScore) }),
+            el("div", { class: "kiss-label", text: `🔒 ${partnerName}` }),
+            el("div", { class: "kiss-sub-lock", text: "Botón de tu pareja · Esperando su toque" })
           ])
         ]),
         el("button", {
           type: "button",
           class: "btn btn-ghost",
+          disabled: !canSync,
           text: gt(lang, "games_kiss_reset_btn"),
           onclick: () => {
+            if (!canSync) return;
             playSound("TAP");
+            const nextState = {
+              scores: { [myUid]: 0, [partnerUid]: 0 },
+              ownerAUid: myUid <= partnerUid ? myUid : partnerUid,
+              ownerBUid: myUid <= partnerUid ? partnerUid : myUid,
+              round: (st.round || 1) + 1,
+              lastSenderUid: myUid,
+              lastTapAtMs: Date.now(),
+              updatedAtMs: Date.now()
+            };
+            gs.kissState = nextState;
             gs.kissMy = 0;
             gs.kissPartner = 0;
+            ctx.onSaveTurnGame("kiss", `Duelo de Besos · R${nextState.round}`, JSON.stringify(nextState), "💋");
             rerender();
           }
         })

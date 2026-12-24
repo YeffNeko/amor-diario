@@ -166,12 +166,55 @@ let audioUnlocked = false;
 let preloadStarted = false;
 const decodedBuffers = new Map();
 const loadingPromises = new Map();
+const failedSoundKeys = new Set();
 const pendingPlays = [];
 const activeSources = new Set();
 const lastPlayAtMs = new Map();
 const variantCounters = new Map();
 const PENDING_TTL_MS = 4500;
 const PENDING_MAX = 16;
+const SFX_CACHE_VER = "9.1.0";
+
+function prefersReducedMotion() {
+  try {
+    return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  } catch {
+    return false;
+  }
+}
+
+function playFallbackTone(effectKey, volumeMultiplier = 1, modulation = null) {
+  if (!soundEnabled || soundVolume <= 0.01) return false;
+  const ctx = getAudioContext();
+  if (!ctx || ctx.state !== "running") return false;
+  const spec = SOUND_EFFECTS[effectKey];
+  if (!spec) return false;
+  try {
+    const baseFreqs = {
+      NAV_TAB: 460, TAP: 420, CHIP_SELECT: 560, MSG_SENT: 620, MSG_RECEIVED: 520,
+      HEARTBEAT: 190, KISS: 660, SUCCESS: 740, ERROR: 240, ALERT: 330,
+      WELCOME: 587, CHAT_REACTION: 680, LETTER_SENT: 540, LETTER_RECEIVED: 600
+    };
+    const rate = modulation && Number.isFinite(modulation.rate) ? modulation.rate : 1;
+    const freq = (baseFreqs[effectKey] || 480) * rate;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = effectKey === "ERROR" || effectKey === "ALERT" ? "triangle" : "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    const vol = Math.min(0.32, Math.max(0.02, spec.volume * volumeMultiplier * soundVolume * 0.45));
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(vol, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.16);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const TAB_SOUND_PROFILES = {
   home: { rate: 0.96, filterHz: 3400 },
@@ -254,6 +297,9 @@ function loadBuffer(effectKey) {
   if (decodedBuffers.has(effectKey)) {
     return Promise.resolve(decodedBuffers.get(effectKey));
   }
+  if (failedSoundKeys.has(effectKey)) {
+    return Promise.resolve(null);
+  }
   if (loadingPromises.has(effectKey)) {
     return loadingPromises.get(effectKey);
   }
@@ -261,7 +307,9 @@ function loadBuffer(effectKey) {
   const ctx = getAudioContext();
   if (!spec || !ctx) return Promise.resolve(null);
 
-  const p = fetch(spec.src)
+  const sep = spec.src.includes("?") ? "&" : "?";
+  const url = `${spec.src}${sep}v=${SFX_CACHE_VER}`;
+  const p = fetch(url, { cache: "no-cache" })
     .then((res) => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return res.arrayBuffer();
@@ -278,7 +326,10 @@ function loadBuffer(effectKey) {
       drainPending(effectKey);
       return audioBuffer;
     })
-    .catch(() => null)
+    .catch(() => {
+      failedSoundKeys.add(effectKey);
+      return null;
+    })
     .finally(() => {
       loadingPromises.delete(effectKey);
     });
@@ -431,12 +482,21 @@ export function playSound(effectKey, volumeMultiplier = 1.0, options = null) {
 
   const buffer = decodedBuffers.get(effectKey);
   if (buffer) {
-    playDecoded(effectKey, buffer, volumeMultiplier, modulation);
+    if (!playDecoded(effectKey, buffer, volumeMultiplier, modulation)) {
+      playFallbackTone(effectKey, volumeMultiplier, modulation);
+    }
+    return;
+  }
+
+  if (failedSoundKeys.has(effectKey)) {
+    playFallbackTone(effectKey, volumeMultiplier, modulation);
     return;
   }
 
   enqueuePending(effectKey, volumeMultiplier, modulation);
-  loadBuffer(effectKey);
+  loadBuffer(effectKey).then((loaded) => {
+    if (!loaded) playFallbackTone(effectKey, volumeMultiplier, modulation);
+  });
 }
 
 export function playTabSound(tabId) {
@@ -604,8 +664,11 @@ function createAmbientBackground() {
   let width = 0;
   let height = 0;
 
+  let resizeBound = false;
+  let visBound = false;
+
   function ensureCanvas() {
-    if (canvas) return canvas;
+    if (canvas && canvas.isConnected) return canvas;
     canvas = document.getElementById("ambient-bg-canvas");
     if (!canvas) {
       canvas = document.createElement("canvas");
@@ -615,10 +678,19 @@ function createAmbientBackground() {
     }
     ctx = canvas.getContext("2d");
     resize();
-    window.addEventListener("resize", () => {
-      resize();
-      drawFrame(currentDrift());
-    }, { passive: true });
+    if (!resizeBound) {
+      resizeBound = true;
+      window.addEventListener("resize", () => {
+        resize();
+        drawFrame(currentDrift());
+      }, { passive: true });
+    }
+    if (!visBound) {
+      visBound = true;
+      document.addEventListener("visibilitychange", () => {
+        update();
+      });
+    }
     return canvas;
   }
 
@@ -636,7 +708,7 @@ function createAmbientBackground() {
 
   function isLive() {
     const quiet = document.documentElement.dataset.themeQuiet === "true";
-    return animationsEnabled && !quiet;
+    return animationsEnabled && !quiet && !document.hidden && !prefersReducedMotion();
   }
 
   function currentDrift(nowTs = performance.now()) {
@@ -859,8 +931,8 @@ export function triggerHeartPulse() {
 // ---------------------------------------------------------------------------
 // AmorEntrySplashOverlay.kt — Exact animated entry splash
 // ---------------------------------------------------------------------------
-export function runEntrySplash(themeKey = "rose_classic", versionLabel = "v8.0.8") {
-  if (!animationsEnabled) return;
+export function runEntrySplash(themeKey = "rose_classic", versionLabel = "v9.1") {
+  if (!animationsEnabled || prefersReducedMotion()) return;
   if (document.getElementById("amor-entry-splash")) return;
 
   const preset = getThemePreset(themeKey);

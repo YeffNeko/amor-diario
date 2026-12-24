@@ -195,7 +195,7 @@ class AmorWidgetProvider : AppWidgetProvider() {
                 .putLong(KEY_LAST_MSG_AT, lastMessageAtMillis)
                 .putString(KEY_THEME_KEY, themeKey)
                 .putString(KEY_BOND_MODE, bondMode)
-                .apply()
+                .commit()
 
             if (!latestNoteItBase64.isNullOrBlank()) {
                 ImageAndDrawingCodec.saveWidgetSnapshot(context, latestNoteItBase64)
@@ -210,7 +210,20 @@ class AmorWidgetProvider : AppWidgetProvider() {
                 .putBoolean(KEY_IS_LOGGED_IN, false)
                 .putBoolean(KEY_HAS_COUPLE, false)
                 .putString(KEY_COUPLE_TITLE, "✨ Amor Diario")
+                .putString(KEY_DAYS, "💞 Vincula a tu pareja")
                 .putString(KEY_MOOD, "🔒 Inicia sesión para sincronizar")
+                .putString(KEY_BOTH_MOODS, "🔒 Inicia sesión para sincronizar")
+                .putString(KEY_WEATHER, "—")
+                .putString(KEY_PET_EMOJI, "🐾")
+                .putString(KEY_PET_TITLE, "Tu mascota espera")
+                .putString(KEY_PET_STATUS, "🐾 Abre Amor Diario")
+                .putString(KEY_PET_BARS, "Sin sesión activa")
+                .putString(KEY_REUNION_BADGE, "✈️ —")
+                .putString(KEY_NOTEIT_CAPTION, "🔒 Inicia sesión para ver NoteIt")
+                .putLong(KEY_ANNIVERSARY_MILLIS, 0L)
+                .putLong(KEY_REUNION_MILLIS, 0L)
+                .putLong(KEY_DAYS_EXACT_COUNT, 0L)
+                .putString(KEY_PARTNER_NAME, "Tu pareja")
                 .putString(KEY_PARTNER_LAST_SEEN, "Sin sesión activa")
                 .putString(KEY_PARTNER_AVATAR_B64, "")
                 .putString(KEY_DISTANCE_KM, "-1.0")
@@ -222,7 +235,7 @@ class AmorWidgetProvider : AppWidgetProvider() {
                 .putLong(KEY_LAST_MSG_AT, 0L)
                 .putString(KEY_HEARTBEAT_FEEDBACK, "")
                 .putLong(KEY_HEARTBEAT_SENT_AT, 0L)
-                .apply()
+                .commit()
             refreshAllWidgets(context)
         }
 
@@ -285,11 +298,27 @@ class AmorWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val coupleTitle = prefs.getString(KEY_COUPLE_TITLE, "✨ Amor Diario") ?: "✨ Amor Diario"
-            val daysText = prefs.getString(KEY_DAYS, "❤️ Contando días juntos") ?: "❤️ Contando días juntos"
-            val moodText = prefs.getString(KEY_MOOD, "🥰 Tu vínculo te piensa hoy") ?: "🥰 Tu vínculo te piensa hoy"
-            val weatherText = prefs.getString(KEY_WEATHER, "🌤️ Clima real sincronizado") ?: "🌤️ Clima real sincronizado"
-            val petLine = prefs.getString(KEY_PET_STATUS, "🐾 Pío · Etapa 1") ?: "🐾 Pío · Etapa 1"
+            val isLoggedIn = prefs.getBoolean(KEY_IS_LOGGED_IN, false)
+            val hasCouple = prefs.getBoolean(KEY_HAS_COUPLE, false)
+            val coupleTitle = if (isLoggedIn) {
+                prefs.getString(KEY_COUPLE_TITLE, "✨ Amor Diario") ?: "✨ Amor Diario"
+            } else "✨ Amor Diario"
+            val daysText = when {
+                !isLoggedIn -> "🔒 Toca para iniciar sesión"
+                !hasCouple -> "💞 Vincula a tu pareja por @usuario"
+                else -> prefs.getString(KEY_DAYS, "❤️ Contando días juntos") ?: "❤️ Contando días juntos"
+            }
+            val moodText = when {
+                !isLoggedIn -> "Sin sesión activa"
+                !hasCouple -> "Esperando vínculo..."
+                else -> prefs.getString(KEY_MOOD, "🥰 Tu vínculo te piensa hoy") ?: "🥰 Tu vínculo te piensa hoy"
+            }
+            val weatherText = if (isLoggedIn && hasCouple) {
+                prefs.getString(KEY_WEATHER, "—") ?: "—"
+            } else "Sin conexión sincronizada"
+            val petLine = if (isLoggedIn && hasCouple) {
+                prefs.getString(KEY_PET_STATUS, "🐾 Pío · Etapa 1") ?: "🐾 Pío · Etapa 1"
+            } else "🐾 Abre la app para comenzar"
             val themeKey = prefs.getString(KEY_THEME_KEY, AmorThemePreset.ROSE_CLASSIC.key)
                 ?: AmorThemePreset.ROSE_CLASSIC.key
             val style = remoteStyleForTheme(themeKey, R.drawable.widget_bg_romantic)

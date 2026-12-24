@@ -94,11 +94,15 @@ fun FriendRequestDialog(
     pairCodeError: String? = null,
     pairCodeSuccess: String? = null,
     onGeneratePairCode: () -> Unit = {},
-    onRedeemPairCode: (String) -> Unit = {}
+    onRedeemPairCode: (String) -> Unit = {},
+    partnerHandle: String = "",
+    unlinkBusy: Boolean = false,
+    onUnlinkPartner: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val soundManager = LocalSoundManager.current
     var query by remember(initialSearchHandle) { mutableStateOf(initialSearchHandle) }
+    var showUnlinkConfirm by remember { mutableStateOf(false) }
     var selectedMode by remember(currentMode) {
         mutableStateOf(if (currentMode == "nearby") "nearby" else "distance")
     }
@@ -247,6 +251,57 @@ fun FriendRequestDialog(
                                 modifier = Modifier.testTag("share_invite_link_button")
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = stringResource(R.string.connect_dialog_share_link_desc))
+                            }
+                        }
+                    }
+                    if (memberCount >= 2 || partnerHandle.isNotBlank()) {
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Vínculo activo",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = if (partnerHandle.isNotBlank()) {
+                                        "$partnerDisplayName ($partnerHandle)"
+                                    } else {
+                                        partnerDisplayName
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = AmorMetaSnasmFont),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    soundManager?.play(AppSoundEffect.ALERT)
+                                    showUnlinkConfirm = true
+                                },
+                                enabled = !unlinkBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                ),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("unlink_partner_button")
+                            ) {
+                                Text(
+                                    text = if (unlinkBusy) "Quitando..." else "Eliminar",
+                                    fontFamily = AmorMetaSnasmFont,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
@@ -729,5 +784,55 @@ fun FriendRequestDialog(
                 }
             }
         }
+    }
+
+    if (showUnlinkConfirm) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showUnlinkConfirm = false },
+            title = {
+                Text(
+                    text = "¿Eliminar vínculo?",
+                    fontFamily = AmorDisplayLetterFont,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                val targetLabel = if (partnerHandle.isNotBlank()) {
+                    "$partnerDisplayName ($partnerHandle)"
+                } else {
+                    partnerDisplayName
+                }
+                Text(
+                    text = "Se desvinculará tu cuenta de $targetLabel en Amor Diario. Podrán volver a conectarse cuando quieran con @usuario o código.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showUnlinkConfirm = false
+                        soundManager?.play(AppSoundEffect.TAP)
+                        onUnlinkPartner()
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_unlink_partner_button")
+                ) {
+                    Text("Eliminar", fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showUnlinkConfirm = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.common_cancel), fontFamily = AmorMetaSnasmFont)
+                }
+            }
+        )
     }
 }

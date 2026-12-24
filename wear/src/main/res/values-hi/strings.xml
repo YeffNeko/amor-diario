@@ -129,4 +129,21 @@
     <string name="wear_mood_hug_short_label">गले लगना</string>
     <string name="wear_mood_kiss_label">किस</string>
     <string name="wear_mood_sleepy_label">नींद</string>
+
+    <string name="wear_pair_code_btn">6 अंकों का कोड</string>
+    <string name="wear_pair_code_title">कोड से जोड़ें</string>
+    <string name="wear_pair_code_hint">मोबाइल या वेब पर बने 6 अंक दर्ज करें (5 मिनट).</string>
+    <string name="wear_pair_code_submit">जोड़ें</string>
+    <string name="wear_pair_code_sending">फ़ोन पर सत्यापन जारी…</string>
+    <string name="wear_pair_code_offline">फ़ोन से कनेक्शन नहीं है।</string>
+    <string name="wear_pair_code_clear">साफ़ करें</string>
+    <string name="wear_pair_code_linked_badge">✅ जुड़ा हुआ</string>
+    <string name="wear_pair_code_unlinked_badge">⏳ जुड़ा नहीं</string>
+    <string name="wear_pair_code_disconnect">घड़ी अलग करें</string>
+    <string name="wear_pair_code_disconnected">घड़ी स्थानीय रूप से अलग की गई।</string>
+    <string name="wear_pair_code_retry">पुनः प्रयास करें</string>
+    <string name="wear_pair_code_timeout">समय समाप्त। फ़ोन जांचें और पुनः प्रयास करें।</string>
+    <string name="wear_pair_code_invalid">ठीक 6 अंक दर्ज करें।</string>
+    <string name="wear_pair_code_uid_mismatch">सत्र कोड से मेल नहीं खाता। अपना खाता जांचें।</string>
+    <string name="wear_pair_code_linked_btn">✅ जुड़ा हुआ</string>
 </resources>

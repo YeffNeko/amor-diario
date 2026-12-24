@@ -64,8 +64,12 @@ data class WearCoupleSnapshot(
     val weeklyGoalDone: Int = 0,
     val weeklyGoalTarget: Int = 14,
     val weeklyActiveDays: Int = 0,
-    val windDownActive: Boolean = false
+    val windDownActive: Boolean = false,
+    val lastPairedCoupleId: String = "",
+    val lastPairStatus: String = ""
 ) {
+    val isPairLinked: Boolean
+        get() = lastPairedCoupleId.isNotBlank()
     fun recentMessageLines(): List<String> =
         recentMessagesCompact
             .split('\n')
@@ -185,7 +189,9 @@ object WearStateStore {
             weeklyGoalDone = prefs.getInt(KEY_WEEKLY_GOAL_DONE, 0),
             weeklyGoalTarget = prefs.getInt(KEY_WEEKLY_GOAL_TARGET, 14),
             weeklyActiveDays = prefs.getInt(KEY_WEEKLY_ACTIVE_DAYS, 0),
-            windDownActive = prefs.getBoolean(KEY_WIND_DOWN_ACTIVE, false)
+            windDownActive = prefs.getBoolean(KEY_WIND_DOWN_ACTIVE, false),
+            lastPairedCoupleId = prefs.getString(KEY_LAST_PAIR_COUPLE_ID, "") ?: "",
+            lastPairStatus = prefs.getString(KEY_LAST_PAIR_STATUS, "") ?: ""
         )
         _snapshot.value = loaded
         return loaded
@@ -237,6 +243,8 @@ object WearStateStore {
             .putInt(KEY_WEEKLY_GOAL_TARGET, snapshot.weeklyGoalTarget)
             .putInt(KEY_WEEKLY_ACTIVE_DAYS, snapshot.weeklyActiveDays)
             .putBoolean(KEY_WIND_DOWN_ACTIVE, snapshot.windDownActive)
+            .putString(KEY_LAST_PAIR_COUPLE_ID, snapshot.lastPairedCoupleId)
+            .putString(KEY_LAST_PAIR_STATUS, snapshot.lastPairStatus)
             .apply()
         _snapshot.value = snapshot
         requestTileRefresh(appCtx)
@@ -452,7 +460,9 @@ object WearStateStore {
                 weeklyGoalDone = map.getInt("weeklyGoalDone", 0),
                 weeklyGoalTarget = map.getInt("weeklyGoalTarget", 14),
                 weeklyActiveDays = map.getInt("weeklyActiveDays", 0),
-                windDownActive = map.getBoolean("windDownActive", false)
+                windDownActive = map.getBoolean("windDownActive", false),
+                lastPairedCoupleId = map.getString("coupleId", existing.lastPairedCoupleId).ifBlank { existing.lastPairedCoupleId },
+                lastPairStatus = existing.lastPairStatus
             )
         )
     }
@@ -532,17 +542,40 @@ object WearStateStore {
     }
 
     fun recordPairResult(context: Context, ok: Boolean, message: String, coupleId: String) {
+        val appCtx = context.applicationContext
         val cleanMsg = message.trim().take(90)
         val cleanId = coupleId.trim().take(64)
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().apply {
             if (ok && cleanId.isNotBlank()) putString(KEY_LAST_PAIR_COUPLE_ID, cleanId)
             putString(KEY_LAST_PAIR_STATUS, cleanMsg)
         }.apply()
+        val current = _snapshot.value
+        val nextCoupleId = if (ok && cleanId.isNotBlank()) cleanId else current.lastPairedCoupleId
+        _snapshot.value = current.copy(
+            lastPairedCoupleId = nextCoupleId,
+            lastPairStatus = cleanMsg
+        )
         _pairResult.value = WearPairResult(ok = ok, message = cleanMsg, coupleId = cleanId)
         if (ok) {
-            syncFromDataLayer(context.applicationContext)
+            syncFromDataLayer(appCtx)
         }
+    }
+
+    fun clearLocalPairLink(context: Context) {
+        val appCtx = context.applicationContext
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .remove(KEY_LAST_PAIR_COUPLE_ID)
+            .remove(KEY_LAST_PAIR_STATUS)
+            .apply()
+        _pairResult.value = null
+        _snapshot.value = _snapshot.value.copy(
+            lastPairedCoupleId = "",
+            lastPairStatus = ""
+        )
+        requestTileRefresh(appCtx)
+        requestComplicationRefresh(appCtx)
     }
 
     fun clearPairResult() {
@@ -554,15 +587,19 @@ object WearStateStore {
         rawCode: String,
         onDispatched: (Boolean) -> Unit
     ) {
+        val appCtx = context.applicationContext
         val clean = rawCode.filter { it in '0'..'9' }.take(6)
         if (clean.length != 6) {
-            _pairResult.value = WearPairResult(ok = false, message = "Ingresa 6 dígitos.")
+            _pairResult.value = WearPairResult(
+                ok = false,
+                message = appCtx.getString(R.string.wear_pair_code_invalid)
+            )
             onDispatched(false)
             return
         }
         _pairResult.value = null
         sendActionToPhone(
-            context = context,
+            context = appCtx,
             type = "pair_code",
             emojiOrValue = clean,
             label = "PairCode",

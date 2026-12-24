@@ -50,7 +50,7 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 enum class CupidoAiMode(val label: String, val emoji: String, val description: String) {
     LOVE_LETTER("Carta Romántica", "💌", "Poemas o cartas personalizadas para tu pareja"),
     MOVIES_SERIES("Pelis y Series", "🎬", "Recomendaciones inteligentes de películas y series para ver juntos"),
-    SMART_COACH("Varka Pro", "🧠", "Consejos inteligentes con el contexto real de su relación, clima y gustos"),
+    SMART_COACH("Varka Pro", "🧠", "Consejos inteligentes con el contexto real de su relación, estado de ánimo y gustos"),
     DISTANCE_DATE("Cita a Distancia", "🌍", "Planes creativos para hacer juntos desde lejos"),
     MOOD_ADVICE("Consejo de Pareja", "💞", "Empatía y gestos según cómo se siente tu pareja"),
     DAILY_QUESTION("Pregunta Profunda", "✨", "Genera una pregunta única para conocerse más"),
@@ -71,6 +71,48 @@ data class GoogleMapsDiscoveryResult(
 
 class CupidoAiService {
 
+    companion object {
+        private val ASTERISK_DIVIDER_LINE_REGEX = Regex("(?m)^[ \\t]*(?:\\*[ \\t]*){3,}$")
+        private val RULE_DIVIDER_LINE_REGEX = Regex("(?m)^[ \\t]*(?:[-_]{3,}[ \\t]*)$")
+        private val MULTI_ASTERISK_REGEX = Regex("\\*{2,}")
+        private val STANDALONE_ASTERISK_REGEX = Regex("(?<!\\S)\\*+(?!\\S)")
+        private val BULLET_ASTERISK_LINE_REGEX = Regex("(?m)^([ \\t]*)\\*[ \\t]+")
+        private val MULTI_SPACE_REGEX = Regex("[ \\t]{2,}")
+        private val MULTI_NEWLINE_REGEX = Regex("\\n{3,}")
+
+        fun sanitizeVarkaOutput(raw: String, isStreaming: Boolean = false): String {
+            if (raw.isEmpty()) return ""
+            var cleaned = raw.replace("\r\n", "\n")
+            // Convert markdown "* " bullets into clean typographic bullets
+            cleaned = BULLET_ASTERISK_LINE_REGEX.replace(cleaned, "$1• ")
+            // Drop horizontal divider lines made of "***", "****", "---", "___"
+            cleaned = ASTERISK_DIVIDER_LINE_REGEX.replace(cleaned, "")
+            cleaned = RULE_DIVIDER_LINE_REGEX.replace(cleaned, "")
+            // Remove any sequence of 2+ asterisks (e.g. **bold**, ***, **** censorship)
+            cleaned = MULTI_ASTERISK_REGEX.replace(cleaned, "")
+            // Remove standalone stray asterisks
+            cleaned = STANDALONE_ASTERISK_REGEX.replace(cleaned, "")
+            // Clean up dangling single-asterisk markdown pairs like *word* -> word
+            cleaned = cleaned.replace(Regex("(?<=^|[\\s(\\[¿¡])\\*([^\\s*][^\\n*]*?)\\*(?=[\\s.,!?;:)\\]]|$)"), "$1")
+            // Normalize whitespace per line without collapsing paragraph breaks
+            cleaned = cleaned.lines().joinToString("\n") { line ->
+                MULTI_SPACE_REGEX.replace(line, " ").trimEnd()
+            }
+            cleaned = MULTI_NEWLINE_REGEX.replace(cleaned, "\n\n")
+            return if (isStreaming) cleaned.trimStart() else cleaned.trim()
+        }
+
+        fun isTruncatedOrInvalidOutput(raw: String, sanitized: String): Boolean {
+            if (sanitized.isBlank()) return true
+            if (sanitized.length < 18) return true
+            if (raw.trimEnd().endsWith("***") || raw.trimEnd().endsWith("****")) {
+                if (sanitized.length < 40) return true
+            }
+            if (raw.contains("***") && sanitized.length < (raw.length / 3)) return true
+            return false
+        }
+    }
+
     private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = modelName,
@@ -78,9 +120,11 @@ class CupidoAiService {
                 text(
                     "Eres Varka, la inteligencia emocional y creativa de Amor Diario experta en vínculos cercanos " +
                         "(tanto parejas como mejores amigos, presenciales y a distancia). Tienes memoria del contexto que te pasan (nombres, días vinculados, " +
-                        "clima real de cada ciudad, estado de ánimo, distancia, modo Pareja o Amigos y gustos compartidos). " +
+                        "estado de ánimo de hoy de ambos, cómo se sienten, distancia, modo Pareja o Amigos y gustos compartidos). " +
+                        "Nunca menciones ni pidas datos del clima. " +
                         "Responde en español natural, cercano, práctico y específico — evitando clichés vacíos — " +
-                        "con formato claro usando viñetas o secciones cortas cuando recomiendes películas, series o planes."
+                        "con formato claro usando viñetas '• ' o secciones cortas cuando recomiendes películas, series o planes. " +
+                        "PROHIBIDO usar asteriscos múltiples (**, ***, ****), separadores con asteriscos, palabras censuradas con asteriscos o respuestas incompletas/truncadas; escribe siempre en texto plano limpio."
                 )
             },
             generationConfig = generationConfig {
@@ -166,9 +210,9 @@ class CupidoAiService {
         myName: String,
         partnerName: String,
         partnerMood: String? = null,
+        myMood: String? = null,
         distanceKm: Int? = null,
         coupleTastes: String? = null,
-        weatherSummary: String? = null,
         daysTogether: Long? = null,
         bondMode: BondMode = BondMode.COUPLE
     ): Flow<String> = flow {
@@ -177,19 +221,25 @@ class CupidoAiService {
         val distanceContext = if (distanceKm != null && distanceKm > 0) {
             " Están separados por $distanceKm km."
         } else ""
-        val moodContext = if (!partnerMood.isNullOrBlank()) {
-            " Estado de ánimo actual de $partnerName: $partnerMood."
-        } else ""
+        val cleanMyMood = myMood?.trim().orEmpty()
+        val cleanPartnerMood = partnerMood?.trim().orEmpty()
+        val moodContext = when {
+            cleanMyMood.isNotBlank() && cleanPartnerMood.isNotBlank() ->
+                " Estado de ánimo hoy — $myName: $cleanMyMood | $partnerName: $cleanPartnerMood."
+            cleanPartnerMood.isNotBlank() ->
+                " Estado de ánimo de hoy de $partnerName: $cleanPartnerMood. ($myName aún no registra cómo se siente hoy)."
+            cleanMyMood.isNotBlank() ->
+                " Estado de ánimo de hoy de $myName: $cleanMyMood. ($partnerName aún no registra cómo se siente hoy)."
+            else ->
+                " Estado de ánimo de hoy: aún no hay registro emocional del día; sugiere con calidez, cercanía y pregunta cómo se sienten."
+        }
         val tastesContext = if (!coupleTastes.isNullOrBlank()) {
             " Gustos guardados en común: $coupleTastes."
-        } else ""
-        val weatherContext = if (!weatherSummary.isNullOrBlank()) {
-            " Clima actual real: $weatherSummary."
         } else ""
         val daysContext = if (daysTogether != null && daysTogether > 0) {
             if (isFriends) " Llevan $daysTogether días compartiendo amistad." else " Llevan $daysTogether días juntos."
         } else ""
-        val fullProfileCtx = " Tipo de vínculo: $relationNoun.$daysContext$distanceContext$moodContext$tastesContext$weatherContext"
+        val fullProfileCtx = " Tipo de vínculo: $relationNoun.$daysContext$distanceContext$moodContext$tastesContext"
 
         val prompt = when (mode) {
             CupidoAiMode.LOVE_LETTER ->
@@ -205,11 +255,11 @@ class CupidoAiService {
                     "(en modo $relationNoun, presencial o por videollamada).$fullProfileCtx " +
                     "Preferencia o género pedido: ${userContext.ifBlank { if (isFriends) "Comedia, aventura, suspenso y alguna serie adictiva" else "Mix romántico, comedia ligera y alguna serie adictiva" }}. " +
                     "Para cada recomendación indica: 🎬 Título real (y si es Película o Serie), 🎭 Género/Vibra, " +
-                    "💬 Por qué es perfecta para ellos según su ánimo/clima, y 🍿 Tip para verla juntos (ej. snack o dinámica)."
+                    "💬 Por qué es perfecta para ellos según cómo se sienten hoy, y 🍿 Tip para verla juntos (ej. snack o dinámica)."
             CupidoAiMode.SMART_COACH ->
                 "Actúa como consejero inteligente en Amor Diario para $myName y $partnerName ($relationNoun).$fullProfileCtx " +
                     "Consulta o situación del usuario: ${userContext.ifBlank { "Quiero ideas concretas para sorprender hoy y fortalecer nuestra conexión." }} " +
-                    "Da 3 acciones concretas, personalizadas al clima, ánimo y gustos, listas para hacer hoy."
+                    "Da 3 acciones concretas, personalizadas a su estado de ánimo de hoy y gustos, listas para hacer hoy."
             CupidoAiMode.DISTANCE_DATE ->
                 "Propón 3 ideas detalladas y fáciles de hacer hoy para un plan a distancia entre $myName y $partnerName ($relationNoun).$fullProfileCtx " +
                     "Preferencias: ${userContext.ifBlank { "Algo entretenido para disfrutar por videollamada, dibujo o mensaje." }}"
@@ -229,16 +279,47 @@ class CupidoAiService {
         }
 
         val fullBuffer = StringBuilder()
+        var finalSanitized = ""
         runWithFallback { model ->
             fullBuffer.clear()
             model.generateContentStream(prompt).collect { chunk ->
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
                     fullBuffer.append(delta)
-                    emit(fullBuffer.toString())
+                    val clean = sanitizeVarkaOutput(fullBuffer.toString(), isStreaming = true)
+                    if (clean.isNotEmpty()) {
+                        emit(clean)
+                    }
                 }
             }
+            finalSanitized = sanitizeVarkaOutput(fullBuffer.toString(), isStreaming = false)
         }
+
+        // Retry once cleanly if the completed output came back empty, truncated, or heavily masked with ***
+        if (isTruncatedOrInvalidOutput(fullBuffer.toString(), finalSanitized)) {
+            Log.w(TAG, "Varka output empty/truncated/masked (rawLen=${fullBuffer.length}, cleanLen=${finalSanitized.length}); retrying once")
+            val retryPrompt = "$prompt\n\nIMPORTANTE: Responde completo en texto plano limpio en español, sin usar asteriscos (*, **, ***, ****), sin censura ni separadores."
+            val retryBuffer = StringBuilder()
+            delay(FAILOVER_BACKOFF_MS)
+            currentCoroutineContext().ensureActive()
+            withTimeout(FALLBACK_TIMEOUT_MS) {
+                fallbackModel.generateContentStream(retryPrompt).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        retryBuffer.append(delta)
+                        val clean = sanitizeVarkaOutput(retryBuffer.toString(), isStreaming = true)
+                        if (clean.isNotEmpty()) {
+                            emit(clean)
+                        }
+                    }
+                }
+            }
+            finalSanitized = sanitizeVarkaOutput(retryBuffer.toString(), isStreaming = false)
+            if (isTruncatedOrInvalidOutput(retryBuffer.toString(), finalSanitized)) {
+                throw IllegalStateException("Varka returned empty or truncated output after retry")
+            }
+        }
+        emit(finalSanitized)
     }
 
     suspend fun discoverNearbyCouplePlaces(
@@ -292,8 +373,9 @@ class CupidoAiService {
             return buildLocalMapsFallback(categoryQuery, cityLabel)
         }
 
+        val cleanSummary = sanitizeVarkaOutput(response.text.orEmpty(), isStreaming = false)
         return GoogleMapsDiscoveryResult(
-            summaryText = response.text.orEmpty().ifBlank {
+            summaryText = cleanSummary.ifBlank {
                 "Lugares sugeridos en Google Maps para disfrutar en pareja."
             },
             places = chunks

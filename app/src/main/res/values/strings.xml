@@ -1202,4 +1202,21 @@
     <string name="pair_code_btn_link">Vincular</string>
     <string name="pair_code_linked_ok">¡Vinculación exitosa con código!</string>
     <string name="pair_code_err_invalid">Escribe los 6 dígitos numéricos.</string>
+    <string name="watch_pair_card_title">Vincular reloj (código 6 dígitos)</string>
+    <string name="watch_pair_card_sub">Genera un código ligado a tu cuenta y vínculo de pareja para introducirlo en Wear OS (5 min).</string>
+    <string name="watch_pair_status_linked">✅ Reloj vinculado</string>
+    <string name="watch_pair_status_unlinked">⏳ Reloj sin vincular</string>
+    <string name="watch_pair_nodes_connected_fmt">Nodos detectados: %1$d</string>
+    <string name="watch_pair_last_sync_fmt">Última sincronización: %1$s</string>
+    <string name="watch_pair_never_synced">Sin sincronización aún</string>
+    <string name="watch_pair_btn_revoke">Revocar</string>
+    <string name="watch_pair_btn_unlink">Desvincular reloj</string>
+    <string name="watch_pair_btn_refresh">Refrescar estado</string>
+    <string name="watch_pair_btn_retry">Reintentar</string>
+    <string name="watch_pair_revoked_ok">Código revocado.</string>
+    <string name="watch_pair_unlinked_ok">Reloj desvinculado localmente.</string>
+    <string name="watch_pair_err_no_session">Inicia sesión para generar un código del reloj.</string>
+    <string name="watch_pair_err_no_link">Primero vincula tu pareja para generar un código del reloj.</string>
+    <string name="watch_pair_err_uid_mismatch">El código guardado pertenece a otra cuenta (UID no coincide).</string>
+    <string name="watch_pair_err_timeout">Tiempo agotado (12 s). Verifica tu conexión y reintenta.</string>
 </resources>

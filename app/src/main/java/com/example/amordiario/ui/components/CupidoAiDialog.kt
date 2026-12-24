@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.amordiario.R
 import com.example.amordiario.ai.CupidoAiMode
+import com.example.amordiario.ai.CupidoAiService
 import com.example.amordiario.data.BondMode
 import com.example.amordiario.ui.AiUiState
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
@@ -317,16 +318,17 @@ fun CupidoAiDialog(
                         }
 
                         is AiUiState.Success -> {
+                            val cleanText = CupidoAiService.sanitizeVarkaOutput(state.text, isStreaming = false)
                             AiResultCard(
-                                text = state.text,
+                                text = cleanText,
                                 isStreaming = false,
                                 mode = selectedMode,
                                 onSendToChat = {
-                                    onSendToChat(state.text)
+                                    onSendToChat(cleanText)
                                     dismissCleanly()
                                 },
                                 onSaveToJar = {
-                                    onSaveToJar("${selectedMode.emoji} ${selectedMode.label}", state.text)
+                                    onSaveToJar("${selectedMode.emoji} ${selectedMode.label}", cleanText)
                                 },
                                 onRetry = {
                                     focusManager.clearFocus(force = true)
@@ -414,8 +416,11 @@ private fun AiResultCard(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
+            val renderedText = remember(text, isStreaming) {
+                CupidoAiService.sanitizeVarkaOutput(text, isStreaming = isStreaming)
+            }
             Text(
-                text = text,
+                text = renderedText,
                 style = if (mode == CupidoAiMode.LOVE_LETTER) {
                     MaterialTheme.typography.bodyLarge.copy(fontFamily = AmorDisplayLetterFont)
                 } else {

@@ -82,7 +82,12 @@ class LovePreferences(private val context: Context) {
         val ACTIVE_PAIR_CODE = stringPreferencesKey("active_pair_code")
         val ACTIVE_PAIR_CODE_COUPLE_ID = stringPreferencesKey("active_pair_code_couple_id")
         val ACTIVE_PAIR_CODE_EXPIRES_MS = longPreferencesKey("active_pair_code_expires_ms")
+        val ACTIVE_PAIR_CODE_OWNER_UID = stringPreferencesKey("active_pair_code_owner_uid")
         val LAST_PAIRED_COUPLE_ID = stringPreferencesKey("last_paired_couple_id")
+        val WATCH_PAIRED = booleanPreferencesKey("watch_paired")
+        val WATCH_PAIRED_UID = stringPreferencesKey("watch_paired_uid")
+        val WATCH_PAIRED_COUPLE_ID = stringPreferencesKey("watch_paired_couple_id")
+        val WATCH_LAST_SYNC_MS = longPreferencesKey("watch_last_sync_ms")
         val PARTNER_AVATAR_BASE64 = stringPreferencesKey("partner_avatar_base64")
         val PARTNER_PHOTO_URL = stringPreferencesKey("partner_photo_url")
         val SELF_AVATAR_BASE64 = stringPreferencesKey("self_avatar_base64")
@@ -562,11 +567,41 @@ class LovePreferences(private val context: Context) {
         prefs[Keys.LAST_PAIRED_COUPLE_ID].orEmpty()
     }
 
-    suspend fun saveActivePairCode(code: String, coupleId: String, expiresAtMillis: Long) {
+    val activePairCodeOwnerUidFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.ACTIVE_PAIR_CODE_OWNER_UID].orEmpty()
+    }
+
+    val watchPairedFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.WATCH_PAIRED] ?: false
+    }
+
+    val watchPairedUidFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.WATCH_PAIRED_UID].orEmpty()
+    }
+
+    val watchPairedCoupleIdFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.WATCH_PAIRED_COUPLE_ID].orEmpty()
+    }
+
+    val watchLastSyncMsFlow: Flow<Long> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.WATCH_LAST_SYNC_MS] ?: 0L
+    }
+
+    suspend fun saveActivePairCode(
+        code: String,
+        coupleId: String,
+        expiresAtMillis: Long,
+        ownerUid: String = ""
+    ) {
         context.loveDataStore.edit { prefs ->
             prefs[Keys.ACTIVE_PAIR_CODE] = PairCodeHelper.sanitizeInput(code)
             prefs[Keys.ACTIVE_PAIR_CODE_COUPLE_ID] = coupleId.trim()
             prefs[Keys.ACTIVE_PAIR_CODE_EXPIRES_MS] = expiresAtMillis
+            if (ownerUid.isNotBlank()) {
+                prefs[Keys.ACTIVE_PAIR_CODE_OWNER_UID] = ownerUid.trim()
+            } else {
+                prefs.remove(Keys.ACTIVE_PAIR_CODE_OWNER_UID)
+            }
         }
     }
 
@@ -575,12 +610,42 @@ class LovePreferences(private val context: Context) {
             prefs.remove(Keys.ACTIVE_PAIR_CODE)
             prefs.remove(Keys.ACTIVE_PAIR_CODE_COUPLE_ID)
             prefs.remove(Keys.ACTIVE_PAIR_CODE_EXPIRES_MS)
+            prefs.remove(Keys.ACTIVE_PAIR_CODE_OWNER_UID)
         }
     }
 
     suspend fun saveLastPairedCoupleId(coupleId: String) {
         context.loveDataStore.edit { prefs ->
             prefs[Keys.LAST_PAIRED_COUPLE_ID] = coupleId.trim()
+        }
+    }
+
+    suspend fun saveWatchLinkState(
+        paired: Boolean,
+        ownerUid: String,
+        coupleId: String,
+        syncedAtMs: Long = System.currentTimeMillis()
+    ) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.WATCH_PAIRED] = paired
+            prefs[Keys.WATCH_PAIRED_UID] = ownerUid.trim()
+            prefs[Keys.WATCH_PAIRED_COUPLE_ID] = coupleId.trim()
+            prefs[Keys.WATCH_LAST_SYNC_MS] = syncedAtMs
+        }
+    }
+
+    suspend fun saveWatchLastSyncMs(syncedAtMs: Long = System.currentTimeMillis()) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.WATCH_LAST_SYNC_MS] = syncedAtMs
+        }
+    }
+
+    suspend fun clearWatchLinkState() {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.WATCH_PAIRED] = false
+            prefs.remove(Keys.WATCH_PAIRED_UID)
+            prefs.remove(Keys.WATCH_PAIRED_COUPLE_ID)
+            prefs.remove(Keys.WATCH_LAST_SYNC_MS)
         }
     }
 

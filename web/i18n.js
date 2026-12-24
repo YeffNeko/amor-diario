@@ -11,7 +11,7 @@ export const LANGUAGES = [
 export const I18N = {
   es: {
     appName: "Amor Diario",
-    edition: "Edición 9.0",
+    edition: "Edición 9.1",
     navHome: "Inicio",
     navTree: "Árbol",
     navMoments: "Preguntas y Cápsulas",
@@ -72,7 +72,7 @@ export const I18N = {
     greetingMorning: "Buenos días",
     greetingAfternoon: "Buenas tardes",
     greetingEvening: "Buenas noches",
-    heroEyebrow: "🎄 Navidad compartida 9.0",
+    heroEyebrow: "🎄 Navidad compartida 9.1",
     heroSub: "Tu espacio cálido para compartir estados, regalos y recuerdos.",
     streakLabel: "días de racha",
     weeklyTitle: "Marcador semanal combinado",
@@ -312,7 +312,7 @@ export const I18N = {
 
   en: {
     appName: "Amor Diario",
-    edition: "Edition 9.0",
+    edition: "Edition 9.1",
     navHome: "Home",
     navTree: "Tree",
     navMoments: "Questions & Capsules",
@@ -373,7 +373,7 @@ export const I18N = {
     greetingMorning: "Good morning",
     greetingAfternoon: "Good afternoon",
     greetingEvening: "Good evening",
-    heroEyebrow: "🎄 Shared Christmas 9.0",
+    heroEyebrow: "🎄 Shared Christmas 9.1",
     heroSub: "Your cozy space for moods, gifts, and shared memories.",
     streakLabel: "day streak",
     weeklyTitle: "Combined Weekly Scoreboard",
@@ -613,7 +613,7 @@ export const I18N = {
 
   ja: {
     appName: "Amor Diario",
-    edition: "エディション 9.0",
+    edition: "エディション 9.1",
     navHome: "ホーム",
     navTree: "ツリー",
     navMoments: "質問とカプセル",
@@ -674,7 +674,7 @@ export const I18N = {
     greetingMorning: "おはようございます",
     greetingAfternoon: "こんにちは",
     greetingEvening: "こんばんは",
-    heroEyebrow: "🎄 ふたりのクリスマス 9.0",
+    heroEyebrow: "🎄 ふたりのクリスマス 9.1",
     heroSub: "気分・プレゼント・思い出を分かち合うあたたかな空間。",
     streakLabel: "日連続",
     weeklyTitle: "今週のふたりスコアボード",
@@ -914,7 +914,7 @@ export const I18N = {
 
   ko: {
     appName: "Amor Diario",
-    edition: "에디션 9.0",
+    edition: "에디션 9.1",
     navHome: "홈",
     navTree: "트리",
     navMoments: "질문과 캡슐",
@@ -975,7 +975,7 @@ export const I18N = {
     greetingMorning: "좋은 아침이에요",
     greetingAfternoon: "좋은 오후예요",
     greetingEvening: "좋은 밤이에요",
-    heroEyebrow: "🎄 함께하는 크리스마스 9.0",
+    heroEyebrow: "🎄 함께하는 크리스마스 9.1",
     heroSub: "기분, 선물, 추억을 나누는 따뜻한 공간.",
     streakLabel: "일 연속",
     weeklyTitle: "주간 합산 스코어보드",
@@ -1215,7 +1215,7 @@ export const I18N = {
 
   hi: {
     appName: "Amor Diario",
-    edition: "संस्करण 9.0",
+    edition: "संस्करण 9.1",
     navHome: "होम",
     navTree: "पेड़",
     navMoments: "सवाल और कैप्सूल",
@@ -1276,7 +1276,7 @@ export const I18N = {
     greetingMorning: "सुप्रभात",
     greetingAfternoon: "नमस्कार",
     greetingEvening: "शुभ संध्या",
-    heroEyebrow: "🎄 साझा क्रिसमस 9.0",
+    heroEyebrow: "🎄 साझा क्रिसमस 9.1",
     heroSub: "मूड, तोहफ़े और यादें साझा करने की आपकी प्यारी जगह।",
     streakLabel: "दिन की स्ट्रीक",
     weeklyTitle: "साप्ताहिक साझा स्कोरबोर्ड",
