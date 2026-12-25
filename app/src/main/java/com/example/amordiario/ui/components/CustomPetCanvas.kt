@@ -45,6 +45,8 @@ private fun paletteFor(species: PetSpecies): PetPalette = when (species) {
     PetSpecies.HAMSTER -> PetPalette(Color(0xFFF7B267), Color(0xFFFFF1E0), Color(0xFFE07A5F))
     PetSpecies.OWL -> PetPalette(Color(0xFF8A658E), Color(0xFFF3DFEC), Color(0xFFFFB703))
     PetSpecies.DINO -> PetPalette(Color(0xFF6BCB77), Color(0xFFC7F9CC), Color(0xFFFF9F1C))
+    PetSpecies.SEAL -> PetPalette(Color(0xFF9EB4C2), Color(0xFFEBF2F6), Color(0xFF5D7686), cheek = Color(0xFFFFB3C6))
+    PetSpecies.GRAY_BEAR -> PetPalette(Color(0xFF7B8089), Color(0xFFD5D9E0), Color(0xFF454952), cheek = Color(0xFFFFAFC2))
 }
 
 @Composable
@@ -443,7 +445,7 @@ private fun DrawScope.drawSpeciesEarsAndBack(
                 }
             }
         }
-        PetSpecies.BEAR, PetSpecies.PANDA, PetSpecies.KOALA, PetSpecies.HAMSTER, PetSpecies.LION -> {
+        PetSpecies.BEAR, PetSpecies.GRAY_BEAR, PetSpecies.PANDA, PetSpecies.KOALA, PetSpecies.HAMSTER, PetSpecies.LION -> {
             val earRadius = if (species == PetSpecies.KOALA) r * 0.44f else r * 0.32f
             val earDistX = if (species == PetSpecies.KOALA) r * 0.90f else r * 0.74f
             val earY = if (species == PetSpecies.KOALA) headY - r * 0.45f else headY - r * 0.68f
@@ -497,6 +499,18 @@ private fun DrawScope.drawSpeciesEarsAndBack(
                     close()
                 }
                 drawPath(spike, color = pal.accent)
+            }
+        }
+        PetSpecies.SEAL -> {
+            // Cute seal side flippers & tiny tail fluke
+            listOf(-1f, 1f).forEach { dir ->
+                rotate(degrees = dir * 24f, pivot = Offset(cx + dir * r * 0.85f, bodyY + r * 0.16f)) {
+                    drawOval(
+                        color = pal.accent,
+                        topLeft = Offset(cx + dir * r * 0.85f - r * 0.24f, bodyY + r * 0.04f),
+                        size = Size(r * 0.48f, r * 0.28f)
+                    )
+                }
             }
         }
         PetSpecies.PENGUIN -> Unit
@@ -581,12 +595,28 @@ private fun DrawScope.drawSpeciesFaceMarkings(
                 )
             }
         }
-        PetSpecies.PUPPY, PetSpecies.BEAR, PetSpecies.OTTER, PetSpecies.HAMSTER, PetSpecies.LION -> {
+        PetSpecies.PUPPY, PetSpecies.BEAR, PetSpecies.GRAY_BEAR, PetSpecies.OTTER, PetSpecies.HAMSTER, PetSpecies.LION, PetSpecies.SEAL -> {
             drawOval(
                 color = pal.secondary,
                 topLeft = Offset(cx - r * 0.46f, headY + r * 0.04f),
                 size = Size(r * 0.92f, r * 0.64f)
             )
+            if (species == PetSpecies.SEAL) {
+                listOf(-1f, 1f).forEach { dir ->
+                    drawLine(
+                        color = pal.accent.copy(alpha = 0.72f),
+                        start = Offset(cx + dir * r * 0.26f, headY + r * 0.28f),
+                        end = Offset(cx + dir * r * 0.66f, headY + r * 0.24f),
+                        strokeWidth = (r * 0.045f).coerceAtLeast(1.5f)
+                    )
+                    drawLine(
+                        color = pal.accent.copy(alpha = 0.72f),
+                        start = Offset(cx + dir * r * 0.26f, headY + r * 0.36f),
+                        end = Offset(cx + dir * r * 0.62f, headY + r * 0.42f),
+                        strokeWidth = (r * 0.045f).coerceAtLeast(1.5f)
+                    )
+                }
+            }
         }
         else -> Unit
     }

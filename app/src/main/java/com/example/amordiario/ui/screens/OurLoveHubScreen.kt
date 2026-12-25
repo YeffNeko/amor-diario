@@ -153,6 +153,7 @@ fun OurLoveHubScreen(
     onSavePet91State: (jsonBody: String) -> Unit = {},
     partnerUid: String = "",
     onSavePetCoopState: (jsonBody: String) -> Unit = {},
+    onSendPetReactionToRoom: (stickerEmoji: String, label: String, message: String) -> Unit = { _, _, _ -> },
     challengeHistory: com.example.amordiario.data.ChallengeHistoryEngine.HistoryState = com.example.amordiario.data.ChallengeHistoryEngine.HistoryState(),
     onOpenInvasion: () -> Unit = {},
     sleepLogs: List<SleepRecordDoc> = emptyList(),
@@ -450,7 +451,8 @@ fun OurLoveHubScreen(
                                 currentUserId = currentUserId,
                                 partnerUid = partnerUid,
                                 partnerName = partnerName,
-                                onSavePetCoopState = onSavePetCoopState
+                                onSavePetCoopState = onSavePetCoopState,
+                                onSendPetReactionToRoom = onSendPetReactionToRoom
                             )
                         }
 

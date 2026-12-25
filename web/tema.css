@@ -1687,6 +1687,11 @@ html[data-theme="fallout_vault3"] .chat-date-pill {
   align-items: flex-start;
 }
 
+.chat-msg-col.varka,
+.chat-msg-col.system {
+  align-items: center;
+}
+
 .chat-msg-col.is-highlight .chat-bubble-v2 {
   outline: 2.5px solid var(--primary);
   outline-offset: 2px;
@@ -1696,7 +1701,22 @@ html[data-theme="fallout_vault3"] .chat-date-pill {
   display: flex;
   align-items: flex-end;
   gap: 6px;
+  width: 100%;
   max-width: 100%;
+}
+
+.chat-msg-line.mine {
+  justify-content: flex-end;
+}
+
+.chat-msg-line.partner {
+  justify-content: flex-start;
+}
+
+.chat-msg-line.varka,
+.chat-msg-line.system {
+  justify-content: center;
+  align-items: flex-start;
 }
 
 .chat-reaction-picker {
@@ -1790,7 +1810,6 @@ html[data-theme-glass="true"] .chat-reaction-picker {
   background-repeat: no-repeat !important;
   background-position: 0 0 !important;
   border-color: color-mix(in srgb, var(--secondary) 52%, transparent) !important;
-  border-radius: 20px 6px 20px 6px !important;
   color: var(--on-secondary-container) !important;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2) !important;
 }
@@ -1802,9 +1821,46 @@ html[data-theme-glass="true"] .chat-reaction-picker {
   background-repeat: no-repeat !important;
   background-position: 0 0 !important;
   border-color: color-mix(in srgb, var(--tertiary, var(--gold)) 56%, transparent) !important;
-  border-radius: 20px 6px 20px 6px !important;
   color: var(--on-tertiary-container) !important;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2) !important;
+}
+
+.chat-msg-col.mine .chat-bubble-v2.is-hug,
+.chat-msg-col.mine .chat-bubble-v2.is-special {
+  border-radius: 20px 6px 20px 6px !important;
+}
+
+.chat-msg-col.partner .chat-bubble-v2.is-hug,
+.chat-msg-col.partner .chat-bubble-v2.is-special {
+  border-radius: 6px 20px 6px 20px !important;
+}
+
+.chat-msg-col.varka .chat-bubble-v2,
+.chat-msg-col.system .chat-bubble-v2,
+.chat-bubble-v2.is-varka {
+  max-width: min(92%, 520px);
+  border-radius: var(--radius-lg, 18px) !important;
+  border-color: color-mix(in srgb, var(--tertiary, var(--primary)) 58%, var(--border)) !important;
+  background-color: var(--tertiary-container) !important;
+  background-image: linear-gradient(90deg, var(--tertiary, var(--primary)) 0%, var(--primary) 52%, var(--secondary, var(--tertiary)) 100%) !important;
+  background-size: 100% 3px !important;
+  background-repeat: no-repeat !important;
+  background-position: 0 0 !important;
+  color: var(--on-tertiary-container) !important;
+}
+
+.chat-varka-avatar {
+  background: var(--tertiary-container) !important;
+  color: var(--on-tertiary-container) !important;
+  border: 1.5px solid var(--tertiary, var(--primary)) !important;
+  flex-shrink: 0;
+}
+
+.chat-varka-shared-by {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-top: -2px;
 }
 
 html[data-theme="fallout_vault3"] .chat-bubble-v2 {
@@ -1822,11 +1878,20 @@ html[data-theme-glass="true"] .chat-msg-col.partner .chat-bubble-v2 {
   color: #16243A;
 }
 
+html[data-theme-glass="true"] .chat-msg-col.varka .chat-bubble-v2 {
+  background: rgba(255, 247, 232, 0.84) !important;
+  color: #2B2118 !important;
+}
+
 .chat-sender-name {
   font-family: var(--font-label);
   font-size: 0.72rem;
   font-weight: 800;
   color: var(--primary);
+}
+
+.chat-sender-name.is-varka {
+  color: var(--tertiary, var(--primary));
 }
 
 .chat-quote-v2 {
@@ -4288,6 +4353,12 @@ html[data-animations="off"] .couple-pet-avatar {
   will-change: transform, opacity;
 }
 
+.chat-msg-col.varka.is-entering,
+.chat-msg-col.system.is-entering {
+  animation: chatSpecialGlow 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
 .chat-msg-col.is-sticker-enter .chat-sticker-large {
   display: inline-block;
   transform-origin: center bottom;
@@ -4390,4 +4461,468 @@ html[data-animations="off"] .couple-pet-avatar {
   }
 }
 
+/* Global Seasonal Overlay (Dec 25 Christmas / Dec 31 New Year) */
+.seasonal-overlay-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 40;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+
+.seasonal-overlay-canvas.active {
+  opacity: 1;
+}
+
+html[data-animations="off"] .seasonal-overlay-canvas,
+html[data-animations="off"] .seasonal-overlay-canvas.active {
+  display: none !important;
+  opacity: 0 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seasonal-overlay-canvas,
+  .seasonal-overlay-canvas.active {
+    display: none !important;
+    opacity: 0 !important;
+  }
+}
+
+/* Synchronized Turn Status Pill (Quiz & Arena 3D) */
+.turn-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  margin: 6px 0 10px;
+}
+
+.turn-status-pill.is-my-turn {
+  border-color: var(--primary, #e06d95);
+  background: color-mix(in srgb, var(--primary, #e06d95) 16%, transparent);
+  color: var(--text, inherit);
+}
+
+.turn-status-pill.is-waiting {
+  border-color: var(--border-strong);
+  background: var(--surface-soft);
+  color: var(--text-muted);
+}
+
+/* ===== v9.1: Varka 5h Letter Widget ===== */
+.varka-widget-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--primary, #e06d95) 28%, var(--border));
+}
+
+.varka-widget-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.varka-widget-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.varka-widget-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  background: color-mix(in srgb, var(--primary, #e06d95) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary, #e06d95) 32%, transparent);
+  flex-shrink: 0;
+}
+
+.varka-window-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}
+
+.varka-letter-box {
+  border-radius: 16px;
+  padding: 14px 16px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.varka-letter-title {
+  font-family: var(--font-display, inherit);
+  font-weight: 800;
+  font-size: 1.02rem;
+}
+
+.varka-letter-body {
+  font-size: 0.94rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.varka-letter-sign {
+  font-size: 0.84rem;
+  font-style: italic;
+  color: var(--text-muted);
+}
+
+.varka-speech-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primary, #e06d95) 10%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--primary, #e06d95) 30%, transparent);
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
+.varka-speech-line .varka-speech-tag {
+  font-weight: 800;
+  color: var(--primary, #e06d95);
+  white-space: nowrap;
+}
+
+.varka-widget-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.varka-widget-actions .btn {
+  min-height: 48px;
+  flex: 1 1 140px;
+}
+
+/* ===== v9.1: Optimistic Send Animation & Pop ===== */
+.chat-msg-col.is-optimistic-sending .chat-bubble-v2 {
+  opacity: 0.9;
+  animation: chatOptimisticGlide 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.chat-msg-col.is-send-failed .chat-bubble-v2 {
+  border-color: rgba(239, 68, 68, 0.72) !important;
+  opacity: 0.95;
+}
+
+.chat-fab-btn.is-sending-pop {
+  animation: chatSendBtnPop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes chatOptimisticGlide {
+  0% {
+    opacity: 0.55;
+    transform: translate3d(14px, 12px, 0) scale(0.94);
+  }
+  100% {
+    opacity: 0.9;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes chatSendBtnPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(0.84) rotate(-8deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+/* ===== v9.1: Synced Animated Typing Indicator Bubble ===== */
+.chat-typing-bubble {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  padding: 10px 14px;
+  margin-top: 4px;
+  border-radius: 18px 18px 18px 6px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  max-width: 82%;
+}
+
+.chat-typing-bubble.is-visible {
+  display: inline-flex;
+  animation: chatTypingReveal 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.chat-typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 14px;
+}
+
+.chat-typing-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary, #e06d95);
+  animation: chatTypingDotBounce 1.15s ease-in-out infinite;
+}
+
+.chat-typing-dots span:nth-child(2) { animation-delay: 0.16s; }
+.chat-typing-dots span:nth-child(3) { animation-delay: 0.32s; }
+
+@keyframes chatTypingReveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(-8px, 8px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes chatTypingDotBounce {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+html[data-animations="off"] .chat-typing-bubble.is-visible,
+html[data-animations="off"] .chat-typing-dots span,
+html[data-animations="off"] .chat-msg-col.is-optimistic-sending .chat-bubble-v2,
+html[data-animations="off"] .chat-fab-btn.is-sending-pop {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-typing-bubble.is-visible,
+  .chat-typing-dots span,
+  .chat-msg-col.is-optimistic-sending .chat-bubble-v2,
+  .chat-fab-btn.is-sending-pop {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ===== v9.1: Smooth Flicker-Free Directional Tab Transitions ===== */
+#view-root {
+  overflow-x: clip;
+  position: relative;
+}
+
+.view-stack.is-tab-entering {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  will-change: transform, opacity;
+  animation-duration: 0.24s;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-fill-mode: both;
+}
+
+.view-stack.is-tab-entering.is-tab-fade {
+  animation-name: tabFadeSoft;
+}
+
+.view-stack.is-tab-entering.is-tab-forward {
+  animation-name: tabSlideForward;
+}
+
+.view-stack.is-tab-entering.is-tab-backward {
+  animation-name: tabSlideBackward;
+}
+
+@keyframes tabFadeSoft {
+  0% {
+    opacity: 0.32;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tabSlideForward {
+  0% {
+    opacity: 0.3;
+    transform: translate3d(16px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tabSlideBackward {
+  0% {
+    opacity: 0.3;
+    transform: translate3d(-16px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.nav-btn,
+.bnav-btn {
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.nav-btn:active,
+.bnav-btn:active {
+  transform: scale(0.95);
+}
+
+html[data-animations="off"] .view-stack.is-tab-entering,
+html[data-animations="off"] .view-stack.is-tab-entering.is-tab-fade,
+html[data-animations="off"] .view-stack.is-tab-entering.is-tab-forward,
+html[data-animations="off"] .view-stack.is-tab-entering.is-tab-backward {
+  animation: none !important;
+  transform: none !important;
+  opacity: 1 !important;
+  will-change: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-stack.is-tab-entering,
+  .view-stack.is-tab-entering.is-tab-fade,
+  .view-stack.is-tab-entering.is-tab-forward,
+  .view-stack.is-tab-entering.is-tab-backward {
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+    will-change: auto !important;
+  }
+  .nav-btn,
+  .bnav-btn {
+    transition: none !important;
+  }
+}
+
+/* ===== v9.1: Chat Offline Outbox & Tap-to-Retry Controls ===== */
+.chat-seen-tick.is-failed {
+  color: #ef4444;
+  font-weight: 900;
+}
+
+.chat-retry-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.chat-retry-btn,
+.chat-discard-btn {
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--primary, #e06d95) 14%, var(--surface-soft));
+  color: var(--text, inherit);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.18s ease;
+}
+
+.chat-retry-btn.compact {
+  min-height: 48px;
+  padding: 0 14px;
+}
+
+.chat-discard-btn {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+}
+
+.chat-retry-btn:active,
+.chat-discard-btn:active {
+  transform: scale(0.94);
+}
+
+.chat-retry-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.chat-outbox-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* ===== v9.1: Pets & Games Subtle Motion & Accessibility Focus ===== */
+.pet-species-chip,
+.turn-status-pill,
+.varka-widget-actions .btn {
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.pet-species-chip:active,
+.varka-widget-actions .btn:active {
+  transform: scale(0.96);
+}
+
+.chat-retry-btn:focus-visible,
+.chat-discard-btn:focus-visible,
+.varka-widget-actions .btn:focus-visible,
+.pet-species-chip:focus-visible {
+  outline: 2px solid var(--primary, #e06d95);
+  outline-offset: 2px;
+}
+
+html[data-animations="off"] .chat-retry-btn,
+html[data-animations="off"] .chat-discard-btn,
+html[data-animations="off"] .pet-species-chip,
+html[data-animations="off"] .varka-widget-actions .btn {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-retry-btn,
+  .chat-discard-btn,
+  .pet-species-chip,
+  .varka-widget-actions .btn {
+    transition: none !important;
+  }
+}
 

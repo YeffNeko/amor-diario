@@ -2064,9 +2064,11 @@ class LoveRepository(
         mediaUrl: String? = null,
         replyToId: String? = null,
         replyToSenderName: String? = null,
-        replyToPreview: String? = null
+        replyToPreview: String? = null,
+        messageId: String? = null
     ): Result<Unit> {
-        val msgId = UUID.randomUUID().toString().replace("-", "").take(24)
+        val msgId = messageId?.trim()?.takeIf { it.isNotBlank() }?.take(64)
+            ?: UUID.randomUUID().toString().replace("-", "").take(24)
         val path = "couples/$coupleId/messages/$msgId"
         return try {
             val uid = requireUserId()

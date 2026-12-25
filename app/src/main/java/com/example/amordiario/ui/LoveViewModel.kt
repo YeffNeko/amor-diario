@@ -57,6 +57,7 @@ import com.example.amordiario.data.HandleHelper
 import com.example.amordiario.data.LoveMessage
 import com.example.amordiario.data.LovePreferences
 import com.example.amordiario.data.LoveRepository
+import com.example.amordiario.data.PendingChatMessage
 import com.example.amordiario.data.PetGestureType
 import com.example.amordiario.data.PetLifecycleHelper
 import com.example.amordiario.data.PetOutfit
@@ -84,10 +85,12 @@ import com.example.amordiario.util.AmorHaptics
 import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.GameSoundEffect
 import com.example.amordiario.util.DistanceHelper
+import com.example.amordiario.util.NetworkStatusMonitor
 import com.example.amordiario.util.RealWeatherData
 import com.example.amordiario.util.RealWeatherService
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.UUID
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -157,6 +160,8 @@ class LoveViewModel(
         private const val STOP_TIMEOUT_MS = 5000L
         private const val CALL_RING_TIMEOUT_MS = 35_000L
         private const val INCOMING_RING_STALE_WINDOW_MS = 42_000L
+        const val VARKA_FIVE_HOUR_WINDOW_MS = 5L * 60L * 60L * 1000L
+        const val VARKA_MANUAL_COOLDOWN_MS = 8_000L
     }
 
     private val _statusBanner = MutableStateFlow<String?>(null)
@@ -176,12 +181,32 @@ class LoveViewModel(
     private val _heartTrigger = MutableStateFlow(0)
     val heartTrigger: StateFlow<Int> = _heartTrigger.asStateFlow()
 
+    private val _varkaWindowNum = MutableStateFlow(System.currentTimeMillis() / VARKA_FIVE_HOUR_WINDOW_MS)
+    val varkaWindowNum: StateFlow<Long> = _varkaWindowNum.asStateFlow()
+
+    private val _varkaOffset = MutableStateFlow(0)
+    private val _varkaLastSwitchMs = MutableStateFlow(0L)
+    val varkaLastSwitchMs: StateFlow<Long> = _varkaLastSwitchMs.asStateFlow()
+
     private val _featuredMessage = MutableStateFlow(
-        CoupleContentRepository.allMessages[
-            Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % CoupleContentRepository.allMessages.size
-        ]
+        computeVarkaMessage(
+            windowNum = _varkaWindowNum.value,
+            offset = 0
+        )
     )
     val featuredMessage: StateFlow<LoveMessage> = _featuredMessage.asStateFlow()
+
+    private val _allPendingChatMessages = MutableStateFlow<List<PendingChatMessage>>(emptyList())
+    private val pendingFlushMutex = Mutex()
+    private val outboxPersistMutex = Mutex()
+
+    private fun computeVarkaMessage(windowNum: Long, offset: Int): LoveMessage {
+        val list = CoupleContentRepository.allMessages
+        val size = list.size.coerceAtLeast(1)
+        val base = ((windowNum % size.toLong()) + size.toLong()) % size.toLong()
+        val idx = ((base + offset.coerceAtLeast(0).toLong()) % size.toLong()).toInt()
+        return list[idx]
+    }
 
     private val _currentQuestion = MutableStateFlow(CoupleContentRepository.allQuestions.first())
     val currentQuestion: StateFlow<CoupleQuestion> = _currentQuestion.asStateFlow()
@@ -280,6 +305,7 @@ class LoveViewModel(
     private var lastPartnerHugMillis: Long? = null
     private var lastPartnerHugNotifiedAtMs: Long = 0L
     private var lastTypingWriteMillis: Long = 0L
+    private var typingAutoClearJob: Job? = null
     private var lastReadSentMillis: Long = 0L
 
     private val _soundEvents = MutableSharedFlow<AppSoundEffect>(extraBufferCapacity = 32)
@@ -394,6 +420,9 @@ class LoveViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
 
     val snowEnabled: StateFlow<Boolean> = preferences.snowEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
+
+    val seasonalEffectsEnabled: StateFlow<Boolean> = preferences.seasonalEffectsEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
 
     val treeTabVisibility: StateFlow<TreeTabVisibility> = preferences.treeTabVisibilityFlow
@@ -517,6 +546,14 @@ class LoveViewModel(
                 }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val pendingChatMessages: StateFlow<List<PendingChatMessage>> = combine(
+        _allPendingChatMessages,
+        activeCoupleIdFlow
+    ) { all, activeCoupleId ->
+        if (activeCoupleId.isBlank()) emptyList()
+        else all.filter { it.senderUid == currentUserId && it.coupleId == activeCoupleId }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
     val memories: StateFlow<List<CoupleMemoryDoc>> = activeCoupleIdFlow
         .flatMapLatest { coupleId ->
@@ -733,6 +770,46 @@ class LoveViewModel(
                         initializeSessionAndRoom()
                     } else {
                         _isAccountInitialized.value = false
+                    }
+                }
+        }
+
+        // Restore persisted offline chat outbox & Varka rotation state
+        viewModelScope.launch {
+            val rawOutbox = preferences.getChatOutboxJson()
+            val restored = PendingChatMessage.decodeList(rawOutbox)
+            if (restored.isNotEmpty()) {
+                _allPendingChatMessages.value = restored
+            }
+            val (savedWindow, savedOffset, savedSwitchMs) = preferences.readVarkaState()
+            val nowWindow = System.currentTimeMillis() / VARKA_FIVE_HOUR_WINDOW_MS
+            val effectiveOffset = if (savedWindow == nowWindow) savedOffset else 0
+            _varkaWindowNum.value = nowWindow
+            _varkaOffset.value = effectiveOffset
+            _varkaLastSwitchMs.value = savedSwitchMs
+            _featuredMessage.value = computeVarkaMessage(nowWindow, effectiveOffset)
+        }
+
+        // Prune outbox entries as soon as Firestore echoes their stable document ID
+        viewModelScope.launch {
+            chatMessages.collect { serverList ->
+                if (serverList.isEmpty() || _allPendingChatMessages.value.isEmpty()) return@collect
+                val serverIds = serverList.mapTo(mutableSetOf()) { it.id }
+                val remaining = _allPendingChatMessages.value.filterNot { it.id in serverIds }
+                if (remaining.size != _allPendingChatMessages.value.size) {
+                    _allPendingChatMessages.value = remaining
+                    persistOutboxAsync(remaining)
+                }
+            }
+        }
+
+        // Auto-flush queued offline chat messages when connectivity returns
+        viewModelScope.launch {
+            NetworkStatusMonitor.observeIsOnline(appContext)
+                .distinctUntilChanged()
+                .collect { online ->
+                    if (online && _allPendingChatMessages.value.any { it.senderUid == currentUserId }) {
+                        flushPendingChatMessages()
                     }
                 }
         }
@@ -2636,6 +2713,8 @@ class LoveViewModel(
     }
 
     fun setTypingActive(active: Boolean) {
+        typingAutoClearJob?.cancel()
+        typingAutoClearJob = null
         if (auth.currentUser?.uid != currentUserId || _isSigningOut.value || !_isAccountInitialized.value) return
         val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
             ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
@@ -2643,7 +2722,12 @@ class LoveViewModel(
         if (coupleMembers.value.none { it.userId == currentUserId }) return
         val now = System.currentTimeMillis()
         if (active) {
-            if (now - lastTypingWriteMillis < 2500L) return
+            typingAutoClearJob = viewModelScope.launch {
+                delay(3500L)
+                typingAutoClearJob = null
+                setTypingActive(false)
+            }
+            if (now - lastTypingWriteMillis < 2000L) return
             lastTypingWriteMillis = now
         } else {
             if (lastTypingWriteMillis == 0L) return
@@ -2654,7 +2738,7 @@ class LoveViewModel(
                 coupleId = coupleId,
                 onlineNow = true,
                 lastActiveAtMillis = now,
-                typingUntilMillis = if (active) now + 5500L else 0L
+                typingUntilMillis = if (active) now + 5000L else 0L
             )
         }
     }
@@ -2749,6 +2833,88 @@ class LoveViewModel(
         }
     }
 
+    private fun persistOutboxAsync(items: List<PendingChatMessage>) {
+        viewModelScope.launch {
+            outboxPersistMutex.withLock {
+                preferences.saveChatOutboxJson(PendingChatMessage.encodeList(items))
+            }
+        }
+    }
+
+    private suspend fun upsertOutboxEntry(item: PendingChatMessage) {
+        val next = (_allPendingChatMessages.value.filterNot { it.id == item.id } + item).takeLast(30)
+        _allPendingChatMessages.value = next
+        outboxPersistMutex.withLock {
+            preferences.saveChatOutboxJson(PendingChatMessage.encodeList(next))
+        }
+    }
+
+    private suspend fun removeOutboxEntry(msgId: String) {
+        val next = _allPendingChatMessages.value.filterNot { it.id == msgId }
+        if (next.size != _allPendingChatMessages.value.size) {
+            _allPendingChatMessages.value = next
+            outboxPersistMutex.withLock {
+                preferences.saveChatOutboxJson(PendingChatMessage.encodeList(next))
+            }
+        }
+    }
+
+    private suspend fun deliverPendingChatEntry(
+        entry: PendingChatMessage,
+        silentErrorBanner: Boolean = false
+    ): Boolean {
+        val online = NetworkStatusMonitor.isCurrentlyOnline(appContext)
+        if (!online) {
+            upsertOutboxEntry(entry.copy(status = PendingChatMessage.STATUS_OFFLINE))
+            if (!silentErrorBanner) {
+                _statusBanner.value = tr(R.string.chat_outbox_saved_offline)
+            }
+            return false
+        }
+        upsertOutboxEntry(entry.copy(status = PendingChatMessage.STATUS_PENDING))
+        val members = coupleRoom.value?.memberUids?.ifEmpty { listOf(currentUserId) } ?: listOf(currentUserId)
+        val result = repository.sendChatMessage(
+            coupleId = entry.coupleId,
+            memberUids = members,
+            senderName = entry.senderName,
+            messageText = entry.messageText,
+            stickerEmoji = entry.stickerEmoji,
+            msgType = entry.msgType,
+            audioBase64 = entry.audioBase64,
+            audioDurationSec = entry.audioDurationSec,
+            imageBase64 = entry.imageBase64,
+            mediaUrl = entry.mediaUrl,
+            replyToId = entry.replyToId,
+            replyToSenderName = entry.replyToSenderName,
+            replyToPreview = entry.replyToPreview,
+            messageId = entry.id
+        )
+        return if (result.isSuccess) {
+            removeOutboxEntry(entry.id)
+            recordGentleConnectionDay()
+            val isLetterSent = entry.msgType == "letter" || entry.messageText.startsWith("[CARTA_ROMANTICA]:")
+            emitSound(
+                when {
+                    entry.msgType == "hug" -> GameSoundEffect.HEARTBEAT
+                    entry.msgType == "voice" -> GameSoundEffect.WHISPER
+                    isLetterSent -> GameSoundEffect.LETTER_SENT
+                    else -> GameSoundEffect.MSG_SENT
+                }
+            )
+            if (entry.msgType != "text") {
+                triggerHearts()
+            }
+            true
+        } else {
+            upsertOutboxEntry(entry.copy(status = PendingChatMessage.STATUS_FAILED))
+            if (!silentErrorBanner) {
+                emitSound(GameSoundEffect.ERROR)
+                _statusBanner.value = tr(R.string.chat_outbox_retry_hint)
+            }
+            false
+        }
+    }
+
     fun sendChatMessage(
         text: String,
         stickerEmoji: String? = null,
@@ -2763,47 +2929,70 @@ class LoveViewModel(
     ) {
         val coupleId = userProfile.value?.coupleId.orEmpty()
         if (coupleId.isBlank()) return
-        val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
         val senderName = userProfile.value?.boyfriendName ?: "Tú"
         setTypingActive(false)
-
+        val msgId = UUID.randomUUID().toString().replace("-", "").take(24)
+        val pending = PendingChatMessage(
+            id = msgId,
+            coupleId = coupleId,
+            senderUid = currentUserId,
+            senderName = senderName,
+            messageText = text,
+            stickerEmoji = stickerEmoji,
+            msgType = msgType,
+            audioBase64 = audioBase64,
+            audioDurationSec = audioDurationSec,
+            imageBase64 = imageBase64,
+            mediaUrl = mediaUrl,
+            replyToId = replyToId,
+            replyToSenderName = replyToSenderName,
+            replyToPreview = replyToPreview,
+            createdAtMs = System.currentTimeMillis(),
+            status = PendingChatMessage.STATUS_PENDING
+        )
         viewModelScope.launch {
-            val result = repository.sendChatMessage(
-                coupleId = coupleId,
-                memberUids = members,
-                senderName = senderName,
-                messageText = text,
-                stickerEmoji = stickerEmoji,
-                msgType = msgType,
-                audioBase64 = audioBase64,
-                audioDurationSec = audioDurationSec,
-                imageBase64 = imageBase64,
-                mediaUrl = mediaUrl,
-                replyToId = replyToId,
-                replyToSenderName = replyToSenderName,
-                replyToPreview = replyToPreview
-            )
-            if (result.isSuccess) {
-                recordGentleConnectionDay()
-                val isLetterSent = msgType == "letter" || text.startsWith("[CARTA_ROMANTICA]:")
-                emitSound(
-                    when {
-                        msgType == "hug" -> GameSoundEffect.HEARTBEAT
-                        msgType == "voice" -> GameSoundEffect.WHISPER
-                        isLetterSent -> GameSoundEffect.LETTER_SENT
-                        else -> GameSoundEffect.MSG_SENT
+            deliverPendingChatEntry(pending, silentErrorBanner = false)
+        }
+    }
+
+    fun retryPendingChatMessage(msgId: String) {
+        val entry = _allPendingChatMessages.value.firstOrNull { it.id == msgId } ?: return
+        viewModelScope.launch {
+            val ok = deliverPendingChatEntry(entry, silentErrorBanner = false)
+            if (ok) {
+                _statusBanner.value = tr(R.string.chat_outbox_sent_ok)
+            }
+        }
+    }
+
+    fun discardPendingChatMessage(msgId: String) {
+        viewModelScope.launch {
+            removeOutboxEntry(msgId)
+        }
+    }
+
+    fun flushPendingChatMessages() {
+        val activeCoupleId = userProfile.value?.coupleId.orEmpty()
+        if (activeCoupleId.isBlank()) return
+        if (!NetworkStatusMonitor.isCurrentlyOnline(appContext)) return
+        viewModelScope.launch {
+            if (!pendingFlushMutex.tryLock()) return@launch
+            try {
+                val queue = _allPendingChatMessages.value.filter {
+                    it.senderUid == currentUserId && it.coupleId == activeCoupleId
+                }
+                var sentCount = 0
+                for (item in queue) {
+                    if (!NetworkStatusMonitor.isCurrentlyOnline(appContext)) break
+                    if (deliverPendingChatEntry(item, silentErrorBanner = true)) {
+                        sentCount += 1
                     }
-                )
-                if (msgType != "text") {
-                    triggerHearts()
                 }
-            } else {
-                val err = result.exceptionOrNull()
-                _statusBanner.value = if (err != null) {
-                    fmtErr(err, R.string.vm_err_send_message)
-                } else {
-                    "No se pudo enviar el mensaje"
+                if (sentCount > 0) {
+                    _statusBanner.value = tr(R.string.chat_outbox_flushed_fmt, sentCount)
                 }
+            } finally {
+                pendingFlushMutex.unlock()
             }
         }
     }
@@ -3444,6 +3633,13 @@ class LoveViewModel(
         }
     }
 
+    fun setSeasonalEffectsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setSeasonalEffectsEnabled(enabled)
+            emitSound(GameSoundEffect.CHIP_SELECT)
+        }
+    }
+
     fun setTreeTabVisibility(visibility: TreeTabVisibility) {
         viewModelScope.launch {
             preferences.setTreeTabVisibility(visibility)
@@ -3623,11 +3819,21 @@ class LoveViewModel(
     }
 
     fun pickNewSurpriseMessage() {
-        val candidates = CoupleContentRepository.allMessages.filter { it.id != _featuredMessage.value.id }
-        if (candidates.isNotEmpty()) {
-            _featuredMessage.value = candidates.random()
-            emitSound(GameSoundEffect.FLIP)
-            triggerHearts()
+        val now = System.currentTimeMillis()
+        val elapsed = now - _varkaLastSwitchMs.value
+        if (elapsed < VARKA_MANUAL_COOLDOWN_MS) {
+            return
+        }
+        val nowWindow = now / VARKA_FIVE_HOUR_WINDOW_MS
+        val nextOffset = if (nowWindow == _varkaWindowNum.value) _varkaOffset.value + 1 else 1
+        _varkaWindowNum.value = nowWindow
+        _varkaOffset.value = nextOffset
+        _varkaLastSwitchMs.value = now
+        _featuredMessage.value = computeVarkaMessage(nowWindow, nextOffset)
+        emitSound(GameSoundEffect.FLIP)
+        triggerHearts()
+        viewModelScope.launch {
+            preferences.saveVarkaState(nowWindow, nextOffset, now)
         }
     }
 

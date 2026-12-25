@@ -5,6 +5,9 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Date
 
 enum class BondMode(
     val key: String,
@@ -586,6 +589,113 @@ data class CoupleChatMessageDoc(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+data class PendingChatMessage(
+    val id: String,
+    val coupleId: String,
+    val senderUid: String,
+    val senderName: String,
+    val messageText: String,
+    val stickerEmoji: String? = null,
+    val msgType: String = "text",
+    val audioBase64: String? = null,
+    val audioDurationSec: Long? = null,
+    val imageBase64: String? = null,
+    val mediaUrl: String? = null,
+    val replyToId: String? = null,
+    val replyToSenderName: String? = null,
+    val replyToPreview: String? = null,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val status: String = STATUS_PENDING
+) {
+    val isFailed: Boolean get() = status == STATUS_FAILED || status == STATUS_OFFLINE
+    val isOfflineQueued: Boolean get() = status == STATUS_OFFLINE
+
+    fun toChatDoc(): CoupleChatMessageDoc = CoupleChatMessageDoc(
+        id = id,
+        coupleId = coupleId,
+        senderUid = senderUid,
+        senderName = senderName,
+        messageText = messageText.ifBlank { stickerEmoji.orEmpty() },
+        stickerEmoji = stickerEmoji,
+        msgType = msgType,
+        audioBase64 = audioBase64,
+        audioDurationSec = audioDurationSec,
+        imageBase64 = imageBase64,
+        mediaUrl = mediaUrl,
+        replyToId = replyToId,
+        replyToSenderName = replyToSenderName,
+        replyToPreview = replyToPreview,
+        createdAt = Timestamp(Date(createdAtMs))
+    )
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("coupleId", coupleId)
+        put("senderUid", senderUid)
+        put("senderName", senderName)
+        put("messageText", messageText)
+        if (!stickerEmoji.isNullOrBlank()) put("stickerEmoji", stickerEmoji)
+        put("msgType", msgType)
+        if (!audioBase64.isNullOrBlank() && audioBase64.length <= 120_000) put("audioBase64", audioBase64)
+        if (audioDurationSec != null) put("audioDurationSec", audioDurationSec)
+        if (!imageBase64.isNullOrBlank() && imageBase64.length <= 120_000) put("imageBase64", imageBase64)
+        if (!mediaUrl.isNullOrBlank()) put("mediaUrl", mediaUrl)
+        if (!replyToId.isNullOrBlank()) put("replyToId", replyToId)
+        if (!replyToSenderName.isNullOrBlank()) put("replyToSenderName", replyToSenderName)
+        if (!replyToPreview.isNullOrBlank()) put("replyToPreview", replyToPreview)
+        put("createdAtMs", createdAtMs)
+        put("status", status)
+    }
+
+    companion object {
+        const val STATUS_PENDING = "pending"
+        const val STATUS_FAILED = "failed"
+        const val STATUS_OFFLINE = "offline"
+
+        fun encodeList(items: List<PendingChatMessage>): String {
+            val arr = JSONArray()
+            items.takeLast(30).forEach { arr.put(it.toJson()) }
+            return arr.toString()
+        }
+
+        fun decodeList(raw: String): List<PendingChatMessage> {
+            if (raw.isBlank()) return emptyList()
+            return runCatching {
+                val arr = JSONArray(raw)
+                val out = mutableListOf<PendingChatMessage>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").trim()
+                    val coupleId = o.optString("coupleId").trim()
+                    val senderUid = o.optString("senderUid").trim()
+                    if (id.isBlank() || coupleId.isBlank() || senderUid.isBlank()) continue
+                    out.add(
+                        PendingChatMessage(
+                            id = id,
+                            coupleId = coupleId,
+                            senderUid = senderUid,
+                            senderName = o.optString("senderName", "Tú"),
+                            messageText = o.optString("messageText", ""),
+                            stickerEmoji = o.optString("stickerEmoji").takeIf { it.isNotBlank() },
+                            msgType = o.optString("msgType", "text").ifBlank { "text" },
+                            audioBase64 = o.optString("audioBase64").takeIf { it.isNotBlank() },
+                            audioDurationSec = if (o.has("audioDurationSec") && !o.isNull("audioDurationSec")) o.optLong("audioDurationSec") else null,
+                            imageBase64 = o.optString("imageBase64").takeIf { it.isNotBlank() },
+                            mediaUrl = o.optString("mediaUrl").takeIf { it.isNotBlank() },
+                            replyToId = o.optString("replyToId").takeIf { it.isNotBlank() },
+                            replyToSenderName = o.optString("replyToSenderName").takeIf { it.isNotBlank() },
+                            replyToPreview = o.optString("replyToPreview").takeIf { it.isNotBlank() },
+                            createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
+                            status = o.optString("status", STATUS_FAILED).ifBlank { STATUS_FAILED }
+                        )
+                    )
+                }
+                out
+            }.getOrDefault(emptyList())
+        }
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class CoupleMemoryDoc(
@@ -700,7 +810,9 @@ enum class PetSpecies(val key: String, val displayName: String, val emoji: Strin
     LION("lion", "Leoncito", "🦁", "¡Rugiendo amor por toda la distancia!"),
     HAMSTER("hamster", "Hámster", "🐹", "Cachetes llenos de besitos guardados"),
     OWL("owl", "Búho", "🦉", "Cuidando sus noches bajo las estrellas"),
-    DINO("dino", "Dinosaurio", "🦖", "¡Te amo tamaño dinosaurio!")
+    DINO("dino", "Dinosaurio", "🦖", "¡Te amo tamaño dinosaurio!"),
+    SEAL("seal", "Foca", "🦭", "¡Arf arf! Te mando un aplauso de foca lleno de amor"),
+    GRAY_BEAR("gray_bear", "Oso gris", "🐻", "Abrazote de oso gris suave y calentito")
 }
 
 enum class PetOutfit(

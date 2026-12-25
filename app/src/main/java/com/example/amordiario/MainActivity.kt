@@ -583,6 +583,8 @@ private fun AuthenticatedAmorApp(
     val coupleRoom by viewModel.coupleRoom.collectAsStateWithLifecycle()
     val coupleMembers by viewModel.coupleMembers.collectAsStateWithLifecycle()
     val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
+    val pendingChatMessages by viewModel.pendingChatMessages.collectAsStateWithLifecycle()
+    val varkaLastSwitchMs by viewModel.varkaLastSwitchMs.collectAsStateWithLifecycle()
     val cachedPartnerAvatarBase64 by viewModel.cachedPartnerAvatarBase64.collectAsStateWithLifecycle()
     val cachedPartnerPhotoUrl by viewModel.cachedPartnerPhotoUrl.collectAsStateWithLifecycle()
     val cachedSelfAvatarBase64 by viewModel.cachedSelfAvatarBase64.collectAsStateWithLifecycle()
@@ -641,6 +643,7 @@ private fun AuthenticatedAmorApp(
     val healthConnectSyncing by viewModel.healthConnectSyncing.collectAsStateWithLifecycle()
     val nightReminderEnabled by viewModel.nightReminderEnabled.collectAsStateWithLifecycle()
     val snowEnabled by viewModel.snowEnabled.collectAsStateWithLifecycle()
+    val seasonalEffectsEnabled by viewModel.seasonalEffectsEnabled.collectAsStateWithLifecycle()
     val treeTabVisibility by viewModel.treeTabVisibility.collectAsStateWithLifecycle()
     val visibleNavDestinations = remember(treeTabVisibility) {
         val showTree = ChristmasLogic.shouldShowTreeInNav(treeTabVisibility)
@@ -1661,6 +1664,8 @@ private fun AuthenticatedAmorApp(
                                         viewModel.sendVirtualHug()
                                     },
                                     onNewSurpriseMessage = { viewModel.pickNewSurpriseMessage() },
+                                    varkaLastSwitchMs = varkaLastSwitchMs,
+                                    soundMuted = soundMuted,
                                     onSendLetterToChat = { letter ->
                                         val body = CoupleContentRepository.formatLoveText(letter.text, partnerNick, myName)
                                         viewModel.sendChatMessage(
@@ -1806,6 +1811,10 @@ private fun AuthenticatedAmorApp(
                                     onClearChatBackground = { viewModel.clearChatBackground() },
                                     chatEdits = chatEdits,
                                     readReceiptsEnabled = readReceiptsEnabled,
+                                    pendingMessages = pendingChatMessages,
+                                    onRetryPendingMessage = { id -> viewModel.retryPendingChatMessage(id) },
+                                    onDiscardPendingMessage = { id -> viewModel.discardPendingChatMessage(id) },
+                                    onFlushPendingMessages = { viewModel.flushPendingChatMessages() },
                                     onSendMessage = { text, sticker, type, audioB64, audioSec, imageB64, mediaUrl, replyToId, replyToSender, replyToPreview ->
                                         viewModel.sendChatMessage(
                                             text = text,
@@ -2055,6 +2064,9 @@ private fun AuthenticatedAmorApp(
                                             "✨"
                                         )
                                     },
+                                    onSendPetReactionToRoom = { emoji, label, message ->
+                                        sendInvasion(emoji, label, message, "love_tap")
+                                    },
                                     challengeHistory = challengeHistory,
                                     onOpenInvasion = { showSendInvasionDialog = true },
                                     onSaveHomeDate = { recipeTitle, movieTitle, ambience, notes ->
@@ -2139,6 +2151,7 @@ private fun AuthenticatedAmorApp(
                                     notificationSoundsEnabled = notificationSoundsEnabled,
                                     bgAnimationsEnabled = bgAnimationsEnabled,
                                     snowEnabled = snowEnabled,
+                                    seasonalEffectsEnabled = seasonalEffectsEnabled,
                                     treeTabVisibility = treeTabVisibility,
                                     readReceiptsEnabled = readReceiptsEnabled,
                                     notificationsEnabled = notificationsEnabled,
@@ -2185,6 +2198,7 @@ private fun AuthenticatedAmorApp(
                                     onToggleNotificationSounds = { viewModel.setNotificationSoundsEnabled(it) },
                                     onToggleBgAnimations = { viewModel.setBgAnimationsEnabled(it) },
                                     onToggleSnow = { viewModel.setSnowEnabled(it) },
+                                    onToggleSeasonalEffects = { viewModel.setSeasonalEffectsEnabled(it) },
                                     onSelectTreeTabVisibility = { viewModel.setTreeTabVisibility(it) },
                                     onToggleReadReceipts = { viewModel.setReadReceiptsEnabled(it) },
                                     onUpdateAvatar = { b64, url -> viewModel.updateMyAvatar(b64, url) },
@@ -2330,6 +2344,11 @@ private fun AuthenticatedAmorApp(
             }
 
             FloatingHeartsEffect(trigger = heartTrigger)
+
+            com.example.amordiario.ui.components.SeasonalOverlay(
+                enabled = seasonalEffectsEnabled && !quietModeEnabled,
+                isAppForeground = isAppForeground
+            )
 
             val overlayPartnerName = profile?.let { it.girlfriendNickname.ifBlank { it.girlfriendName } }
                 ?.takeIf { it.isNotBlank() } ?: stringResource(R.string.common_my_love)

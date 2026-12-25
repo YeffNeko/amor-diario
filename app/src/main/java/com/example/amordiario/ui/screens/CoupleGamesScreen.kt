@@ -58,6 +58,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -82,9 +83,11 @@ import com.example.amordiario.R
 import com.example.amordiario.data.BlindQuestionAnswerDoc
 import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleChatMessageDoc
+import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.CoupleQuestion
 import com.example.amordiario.data.SleepRecordDoc
+import com.example.amordiario.data.TurnGameSync
 import com.example.amordiario.data.UserProfileDoc
 import com.example.amordiario.data.WeeklyRhythmLogic
 import com.example.amordiario.ui.components.Couple3DGameSection
@@ -324,13 +327,18 @@ fun CoupleGamesScreen(
                                 localWeeklyScores = localWeeklyScores,
                                 soundManager = soundManager,
                                 onAddWeeklyPoints = onAddWeekly3DPoints,
-                                onCelebrate = onTriggerHearts
+                                onCelebrate = onTriggerHearts,
+                                onSaveTurnGame = onSaveTurnGame
                             )
                             MiniGameTab.QUIZ -> AnimatedCoupleQuizGame(
+                                myUid = currentUserId,
+                                partnerUid = partnerUid,
                                 myName = myName,
                                 partnerName = partnerName,
+                                memories = memories,
                                 question = currentQuestion,
                                 soundManager = soundManager,
+                                onSaveTurnGame = onSaveTurnGame,
                                 onNextQuestion = onNextQuestion,
                                 onShareToChat = onShareQuizToChat,
                                 onSaveToJar = onSaveQuizToJar,
@@ -429,20 +437,60 @@ fun CoupleGamesScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AnimatedCoupleQuizGame(
+    myUid: String,
+    partnerUid: String,
     myName: String,
     partnerName: String,
+    memories: List<CoupleMemoryDoc>,
     question: CoupleQuestion,
     soundManager: GameSoundManager,
+    onSaveTurnGame: (gameKey: String, title: String, jsonBody: String, emoji: String) -> Unit,
     onNextQuestion: () -> Unit,
     onShareToChat: (String) -> Unit,
     onSaveToJar: (String, String) -> Unit,
     onCelebrate: () -> Unit
 ) {
-    var revealed by remember(question.id) { mutableStateOf(false) }
-    var myAnswer by remember(question.id) { mutableStateOf("") }
-    var partnerAnswer by remember(question.id) { mutableStateOf("") }
-    var affinityScore by remember { mutableIntStateOf(65) }
-    var showConfetti by remember { mutableStateOf(false) }
+    val canSync = myUid.isNotBlank() && partnerUid.isNotBlank()
+    val remoteDoc = remember(memories) {
+        memories.firstOrNull { it.id == TurnGameSync.docIdFor(TurnGameSync.GAME_QUIZ) }
+    }
+    var quizState by remember(myUid, partnerUid) {
+        mutableStateOf(TurnGameSync.QuizState.fromJson(remoteDoc?.body, myUid, partnerUid))
+    }
+    LaunchedEffect(remoteDoc?.body, remoteDoc?.eventTimestamp, myUid, partnerUid) {
+        val parsed = TurnGameSync.QuizState.fromJson(remoteDoc?.body, myUid, partnerUid)
+        if (parsed.updatedAtMs >= quizState.updatedAtMs) {
+            quizState = parsed
+        }
+    }
+
+    val questions = CoupleContentRepository.allQuestions
+    val activeIdx = (quizState.questionIndex % questions.size.coerceAtLeast(1)).coerceAtLeast(0)
+    val activeQuestion = if (canSync && questions.isNotEmpty()) questions[activeIdx] else question
+    val activeTurnUid = quizState.turnUid.ifBlank { TurnGameSync.assignRoles(myUid, partnerUid).first }
+    val savedMyAnswer = if (canSync) quizState.answerFor(myUid) else ""
+    val partnerAnswer = if (canSync) quizState.answerFor(partnerUid) else ""
+    val mySubmitted = savedMyAnswer.isNotBlank()
+    val partnerSubmitted = partnerAnswer.isNotBlank()
+    val bothSubmitted = mySubmitted && partnerSubmitted
+    val revealed = quizState.revealed
+    val affinityScore = quizState.affinityScore
+    val showConfetti = quizState.confetti
+    val isMyTurn = canSync && !revealed && !mySubmitted && activeTurnUid == myUid
+
+    var myDraft by remember(activeIdx, quizState.round, savedMyAnswer) { mutableStateOf(savedMyAnswer) }
+
+    fun saveQuiz(next: TurnGameSync.QuizState) {
+        quizState = next
+        if (canSync) {
+            onSaveTurnGame(
+                TurnGameSync.GAME_QUIZ,
+                "Duelo de Preguntas · R${next.round}",
+                next.toJson(),
+                "🎴"
+            )
+        }
+    }
 
     val flipRotation by animateFloatAsState(
         targetValue = if (revealed) 180f else 0f,
@@ -461,6 +509,32 @@ private fun AnimatedCoupleQuizGame(
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (isMyTurn || bothSubmitted) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = when {
+                    !canSync -> stringResource(R.string.turn_link_required)
+                    revealed -> stringResource(R.string.games_quiz_revealed_title)
+                    bothSubmitted -> stringResource(R.string.games_quiz_both_ready)
+                    isMyTurn -> stringResource(R.string.games_quiz_your_turn)
+                    mySubmitted -> stringResource(R.string.turn_waiting_partner_fmt, partnerName)
+                    else -> stringResource(R.string.turn_waiting_partner_fmt, partnerName)
+                },
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = AmorMetaSnasmFont,
+                fontWeight = FontWeight.Bold,
+                color = if (isMyTurn || bothSubmitted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
+
         Card(
             shape = amorSubcardShape(),
             colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)),
@@ -506,15 +580,15 @@ private fun AnimatedCoupleQuizGame(
                         rotationY = flipRotation
                         cameraDistance = 14f * density
                     }
-                    .clickable {
+                    .clickable(enabled = bothSubmitted || revealed) {
                         soundManager.play(GameSoundEffect.FLIP)
-                        revealed = !revealed
+                        saveQuiz(quizState.copy(revealed = !revealed, lastActorUid = myUid, updatedAtMs = System.currentTimeMillis()))
                     }
                     .testTag("quiz_3d_card")
             ) {
                 if (flipRotation <= 90f) {
                     AnimatedContent(
-                        targetState = question,
+                        targetState = activeQuestion,
                         transitionSpec = {
                             (fadeIn(tween(280)) + slideInHorizontally { it / 4 })
                                 .togetherWith(fadeOut(tween(200)) + slideOutHorizontally { -it / 4 })
@@ -562,7 +636,7 @@ private fun AnimatedCoupleQuizGame(
                             color = MaterialTheme.colorScheme.tertiary
                         )
                         Text(
-                            text = "$myName: ${myAnswer.ifBlank { emptyAnswerText }}",
+                            text = "$myName: ${savedMyAnswer.ifBlank { emptyAnswerText }}",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -574,8 +648,14 @@ private fun AnimatedCoupleQuizGame(
                         Button(
                             onClick = {
                                 soundManager.play(GameSoundEffect.SUCCESS)
-                                affinityScore = (affinityScore + 7).coerceAtMost(100)
-                                showConfetti = true
+                                saveQuiz(
+                                    quizState.copy(
+                                        affinityScore = (affinityScore + 7).coerceAtMost(100),
+                                        confetti = true,
+                                        lastActorUid = myUid,
+                                        updatedAtMs = System.currentTimeMillis()
+                                    )
+                                )
                                 onCelebrate()
                             },
                             shape = amorControlShape(),
@@ -613,10 +693,11 @@ private fun AnimatedCoupleQuizGame(
         ) {
             quickAnswers.forEach { suggestion ->
                 FilterChip(
-                    selected = myAnswer == suggestion,
+                    selected = myDraft == suggestion,
+                    enabled = isMyTurn,
                     onClick = {
                         soundManager.play(GameSoundEffect.CHIP_SELECT)
-                        myAnswer = suggestion
+                        myDraft = suggestion
                     },
                     label = { Text(suggestion, style = MaterialTheme.typography.labelSmall, fontFamily = AmorMetaSnasmFont) }
                 )
@@ -624,23 +705,65 @@ private fun AnimatedCoupleQuizGame(
         }
 
         OutlinedTextField(
-            value = myAnswer,
-            onValueChange = { myAnswer = it },
+            value = myDraft,
+            onValueChange = { if (isMyTurn) myDraft = it },
+            enabled = isMyTurn,
             label = { Text(stringResource(R.string.games_quiz_answer_label_fmt, myName)) },
             shape = amorControlShape(),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("quiz_my_answer_input")
         )
-        OutlinedTextField(
-            value = partnerAnswer,
-            onValueChange = { partnerAnswer = it },
-            label = { Text(stringResource(R.string.games_quiz_answer_label_fmt, partnerName)) },
-            shape = amorControlShape(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("quiz_partner_answer_input")
-        )
+
+        if (isMyTurn) {
+            Button(
+                onClick = {
+                    val clean = myDraft.trim()
+                    if (clean.isEmpty()) {
+                        soundManager.play(GameSoundEffect.ALERT)
+                        return@Button
+                    }
+                    soundManager.play(GameSoundEffect.MSG_SENT)
+                    val nextMap = quizState.answersByUid.toMutableMap().apply { put(myUid, clean) }
+                    saveQuiz(
+                        quizState.copy(
+                            questionIndex = activeIdx,
+                            questionId = activeQuestion.id,
+                            answersByUid = nextMap,
+                            turnUid = partnerUid,
+                            lastActorUid = myUid,
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    )
+                },
+                enabled = myDraft.isNotBlank(),
+                shape = amorControlShape(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("quiz_submit_answer_button")
+            ) {
+                Text(stringResource(R.string.games_quiz_send_turn_btn), fontFamily = AmorMetaSnasmFont, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = when {
+                    !canSync -> stringResource(R.string.turn_link_required)
+                    revealed -> "$partnerName: ${partnerAnswer.ifBlank { stringResource(R.string.games_quiz_no_answer) }}"
+                    partnerSubmitted -> stringResource(R.string.games_quiz_partner_ready_fmt, partnerName)
+                    else -> stringResource(R.string.turn_waiting_partner_fmt, partnerName)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -649,8 +772,9 @@ private fun AnimatedCoupleQuizGame(
             Button(
                 onClick = {
                     soundManager.play(GameSoundEffect.FLIP)
-                    revealed = !revealed
+                    saveQuiz(quizState.copy(revealed = !revealed, lastActorUid = myUid, updatedAtMs = System.currentTimeMillis()))
                 },
+                enabled = canSync && (bothSubmitted || revealed),
                 shape = amorControlShape(),
                 modifier = Modifier
                     .weight(1f)
@@ -664,9 +788,25 @@ private fun AnimatedCoupleQuizGame(
             OutlinedButton(
                 onClick = {
                     soundManager.play(GameSoundEffect.TAP)
-                    showConfetti = false
+                    val (roleA, roleB) = TurnGameSync.assignRoles(myUid, partnerUid)
+                    val nextStarter = if (quizState.starterUid == roleA) roleB else roleA
+                    saveQuiz(
+                        TurnGameSync.QuizState(
+                            round = quizState.round + 1,
+                            questionIndex = (activeIdx + 1) % questions.size.coerceAtLeast(1),
+                            answersByUid = emptyMap(),
+                            starterUid = nextStarter,
+                            turnUid = nextStarter,
+                            lastActorUid = myUid,
+                            revealed = false,
+                            affinityScore = affinityScore,
+                            confetti = false,
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    )
                     onNextQuestion()
                 },
+                enabled = canSync && (revealed || bothSubmitted || activeTurnUid == myUid),
                 shape = amorControlShape(),
                 modifier = Modifier
                     .weight(1f)
@@ -686,9 +826,10 @@ private fun AnimatedCoupleQuizGame(
             OutlinedButton(
                 onClick = {
                     soundManager.play(GameSoundEffect.MSG_SENT)
-                    val summary = "[DUELO_PREGUNTAS]: ${question.question}\n• $myName: ${myAnswer.ifBlank { "..." }}\n• $partnerName: ${partnerAnswer.ifBlank { "..." }}"
+                    val summary = "[DUELO_PREGUNTAS]: ${activeQuestion.question}\n• $myName: ${savedMyAnswer.ifBlank { "..." }}\n• $partnerName: ${partnerAnswer.ifBlank { "..." }}"
                     onShareToChat(summary)
                 },
+                enabled = revealed || bothSubmitted,
                 shape = amorControlShape(),
                 modifier = Modifier
                     .weight(1f)
@@ -702,10 +843,11 @@ private fun AnimatedCoupleQuizGame(
                 onClick = {
                     soundManager.play(GameSoundEffect.SUCCESS)
                     onSaveToJar(
-                        question.question,
-                        "$myName: ${myAnswer.ifBlank { "—" }} | $partnerName: ${partnerAnswer.ifBlank { "—" }}"
+                        activeQuestion.question,
+                        "$myName: ${savedMyAnswer.ifBlank { "—" }} | $partnerName: ${partnerAnswer.ifBlank { "—" }}"
                     )
                 },
+                enabled = revealed || bothSubmitted,
                 shape = amorControlShape(),
                 modifier = Modifier
                     .weight(1f)

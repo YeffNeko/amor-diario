@@ -137,6 +137,7 @@ fun CouplePetCard(
     partnerUid: String = "",
     partnerName: String = "Tu pareja",
     onSavePetCoopState: (jsonBody: String) -> Unit = {},
+    onSendPetReactionToRoom: (stickerEmoji: String, label: String, message: String) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val computed = remember(coupleRoom, daysTogether) {
@@ -392,7 +393,11 @@ fun CouplePetCard(
                             if (computed.status == "active" || computed.status == "hungry") {
                                 detectTapGestures(
                                     onTap = {
-                                        playSound(AppSoundEffect.TAP)
+                                        when (species) {
+                                            PetSpecies.SEAL -> sfxPlayer.play(PetSfxType.SEAL)
+                                            PetSpecies.GRAY_BEAR -> sfxPlayer.play(PetSfxType.GRAY_BEAR)
+                                            else -> playSound(AppSoundEffect.TAP)
+                                        }
                                         bounceTrigger = true
                                         lastGesture = PetGestureType.TAP
                                         val line = PetReactionHelper.buildContextualBubble(
@@ -409,7 +414,11 @@ fun CouplePetCard(
                                         onPetGesture(PetGestureType.TAP, line)
                                     },
                                     onDoubleTap = {
-                                        playSound(AppSoundEffect.KISS)
+                                        when (species) {
+                                            PetSpecies.SEAL -> sfxPlayer.play(PetSfxType.SEAL)
+                                            PetSpecies.GRAY_BEAR -> sfxPlayer.play(PetSfxType.GRAY_BEAR)
+                                            else -> playSound(AppSoundEffect.KISS)
+                                        }
                                         doubleTapHop = true
                                         lastGesture = PetGestureType.DOUBLE_TAP
                                         val line = PetReactionHelper.buildContextualBubble(
@@ -426,7 +435,11 @@ fun CouplePetCard(
                                         onPetGesture(PetGestureType.DOUBLE_TAP, line)
                                     },
                                     onLongPress = {
-                                        playSound(AppSoundEffect.HEARTBEAT)
+                                        when (species) {
+                                            PetSpecies.SEAL -> sfxPlayer.play(PetSfxType.SEAL)
+                                            PetSpecies.GRAY_BEAR -> sfxPlayer.play(PetSfxType.GRAY_BEAR)
+                                            else -> playSound(AppSoundEffect.HEARTBEAT)
+                                        }
                                         cuddleSquish = true
                                         lastGesture = PetGestureType.LONG_PRESS
                                         val line = PetReactionHelper.buildContextualBubble(
@@ -570,6 +583,31 @@ fun CouplePetCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            TextButton(
+                                onClick = {
+                                    when (species) {
+                                        PetSpecies.SEAL -> sfxPlayer.play(PetSfxType.SEAL)
+                                        PetSpecies.GRAY_BEAR -> sfxPlayer.play(PetSfxType.GRAY_BEAR)
+                                        else -> sfxPlayer.play(PetSfxType.PLAY)
+                                    }
+                                    bounceTrigger = true
+                                    onSendPetReactionToRoom(
+                                        species.emoji,
+                                        "$petName (${species.displayName})",
+                                        speechLine.ifBlank { species.soundLine }
+                                    )
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("pet_send_reaction_room_button")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.pet_send_reaction_btn),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = AmorMetaSnasmFont,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -1056,6 +1094,7 @@ fun CouplePetCard(
                                 } else null,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .clickable {
                                         playSound(AppSoundEffect.TAP)
                                         previewOutfit = fit

@@ -21,7 +21,9 @@ enum class PetSfxType {
     SICK,
     CURE,
     TAP,
-    MINIGAME_WIN
+    MINIGAME_WIN,
+    SEAL,
+    GRAY_BEAR
 }
 
 class PetSfxPlayer {
@@ -43,6 +45,7 @@ class PetSfxPlayer {
         val cooldownMs = when (type) {
             PetSfxType.TAP -> 95L
             PetSfxType.EAT, PetSfxType.BATH -> 260L
+            PetSfxType.SEAL, PetSfxType.GRAY_BEAR -> 700L
             else -> 180L
         }
         synchronized(lastPlayedMs) {
@@ -98,6 +101,19 @@ class PetSfxPlayer {
                 Triple(659.0, 80, 0.32),
                 Triple(784.0, 90, 0.34),
                 Triple(1046.0, 220, 0.38)
+            )
+            // Seal: playful rising chirp-bark double call
+            PetSfxType.SEAL -> listOf(
+                Triple(540.0, 68, 0.30),
+                Triple(760.0, 85, 0.32),
+                Triple(620.0, 58, 0.26),
+                Triple(860.0, 95, 0.30)
+            )
+            // Gray Bear: warm low cozy double grumble
+            PetSfxType.GRAY_BEAR -> listOf(
+                Triple(142.0, 125, 0.38),
+                Triple(118.0, 165, 0.34),
+                Triple(156.0, 110, 0.28)
             )
         }
         val totalSamples = notes.sumOf { (sampleRate * (it.second + 18)) / 1000 }

@@ -54,7 +54,9 @@ const SPECIES = [
   { key: "lion", name: "Leoncito", emoji: "🦁" },
   { key: "hamster", name: "Hámster", emoji: "🐹" },
   { key: "owl", name: "Búho", emoji: "🦉" },
-  { key: "dino", name: "Dinosaurio", emoji: "🦖" }
+  { key: "dino", name: "Dinosaurio", emoji: "🦖" },
+  { key: "seal", name: "Foca", emoji: "🦭" },
+  { key: "gray_bear", name: "Oso gris", emoji: "🐻", filter: "grayscale(0.95) brightness(0.96) contrast(1.06)" }
 ];
 const SPECIES_MAP = Object.fromEntries(SPECIES.map((s) => [s.key, s]));
 
@@ -142,7 +144,7 @@ const petSfx = (() => {
     play: (kind) => {
       if (muted) return;
       const now = Date.now();
-      const cd = kind === "tap" ? 90 : 200;
+      const cd = kind === "tap" ? 90 : (kind === "seal" || kind === "gray_bear") ? 700 : 200;
       if (lastMs[kind] && now - lastMs[kind] < cd) return;
       lastMs[kind] = now;
       if (kind === "eat") { tone(420, 0.08, "triangle", 0, 0.16); tone(320, 0.08, "triangle", 0.09, 0.14); tone(510, 0.1, "sine", 0.18, 0.16); }
@@ -152,6 +154,18 @@ const petSfx = (() => {
       else if (kind === "sick") { tone(310, 0.14, "sawtooth", 0, 0.08); tone(230, 0.2, "sawtooth", 0.15, 0.07); }
       else if (kind === "cure") { tone(523, 0.09, "sine", 0, 0.14); tone(659, 0.09, "sine", 0.1, 0.14); tone(784, 0.1, "sine", 0.2, 0.15); tone(1046, 0.22, "sine", 0.3, 0.16); }
       else if (kind === "win") { tone(523, 0.09, "triangle", 0, 0.15); tone(659, 0.09, "triangle", 0.09, 0.16); tone(784, 0.1, "triangle", 0.18, 0.16); tone(1046, 0.25, "sine", 0.28, 0.18); }
+      else if (kind === "seal") {
+        // Seal: playful rising chirp-bark double call
+        tone(540, 0.08, "triangle", 0, 0.14);
+        tone(760, 0.1, "sine", 0.08, 0.15);
+        tone(620, 0.07, "triangle", 0.19, 0.12);
+        tone(860, 0.12, "sine", 0.27, 0.15);
+      } else if (kind === "gray_bear") {
+        // Gray Bear: warm low cozy double grumble
+        tone(142, 0.14, "sawtooth", 0, 0.09);
+        tone(118, 0.18, "triangle", 0.14, 0.13);
+        tone(156, 0.12, "sine", 0.32, 0.12);
+      }
       else { tone(580, 0.06, "sine", 0, 0.1); }
     }
   };
@@ -284,7 +298,14 @@ const mkBtn = (text, fn, variant = "primary") => {
   return b;
 };
 
-const pulse = () => window.AmorEffects?.triggerHeartPulse?.();
+const prefersReducedMotion = () => {
+  try { return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); }
+  catch { return false; }
+};
+const pulse = () => {
+  if (prefersReducedMotion()) return;
+  window.AmorEffects?.triggerHeartPulse?.();
+};
 
 const open = mkBtn("🐾 Mascota", () => {
   petSfx.play("tap");
@@ -687,9 +708,16 @@ function renderAdoptForm(computed) {
 
   const spGrid = make("div", "display:flex;flex-wrap:wrap;gap:6px");
   for (const sp of SPECIES) {
-    const chip = make("button", "padding:7px 10px;min-height:40px;font-size:0.82rem;font-weight:700", `${sp.emoji} ${sp.name}`, `amor-pet-chip${draftSpecies === sp.key ? " is-selected" : ""}`);
+    const chip = make("button", "padding:7px 10px;min-height:48px;font-size:0.82rem;font-weight:700;display:inline-flex;align-items:center;gap:4px", "", `amor-pet-chip${draftSpecies === sp.key ? " is-selected" : ""}`);
+    const ico = make("span", sp.filter ? `filter:${sp.filter}` : "", sp.emoji);
+    chip.append(ico, make("span", "", sp.name));
     chip.type = "button";
-    chip.onclick = () => { petSfx.play("tap"); draftSpecies = sp.key; renderPanel(); };
+    chip.onclick = () => {
+      const sfxKey = sp.key === "seal" ? "seal" : sp.key === "gray_bear" ? "gray_bear" : "tap";
+      petSfx.play(sfxKey);
+      draftSpecies = sp.key;
+      renderPanel();
+    };
     spGrid.append(chip);
   }
   wrap.append(spGrid);
@@ -728,7 +756,23 @@ function renderPanel() {
   const stageClass = c.status === "deceased" ? "is-deceased" : `act-${c.currentAction}${c.isSick ? " is-sick" : ""}${auroraClass}`;
   const stage = make("div", "", "", `pet91-stage ${stageClass}`);
   const face = make("div", "font-size:4.2rem;line-height:1.1;cursor:pointer;position:relative;z-index:2", c.status === "runaway" ? "🧺" : c.species.emoji, "amor-pet-face");
-  face.onclick = () => { petSfx.play("tap"); pulse(); };
+  if (c.status !== "runaway" && c.species.filter) face.style.filter = c.species.filter;
+  face.onclick = () => {
+    const sfxKey = c.species.key === "seal" ? "seal" : c.species.key === "gray_bear" ? "gray_bear" : "tap";
+    petSfx.play(sfxKey);
+    if (!prefersReducedMotion() && typeof face.animate === "function") {
+      face.animate(
+        [
+          { transform: "scale(1) translateY(0px)" },
+          { transform: "scale(1.16) translateY(-10px) rotate(-6deg)" },
+          { transform: "scale(0.96) translateY(0px) rotate(4deg)" },
+          { transform: "scale(1) translateY(0px)" }
+        ],
+        { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      );
+    }
+    pulse();
+  };
   stage.append(face);
   if (c.currentAction === "bathing") {
     stage.append(make("span", "", "🫧", "pet91-fx fx-b1"), make("span", "", "🫧", "pet91-fx fx-b2"), make("span", "", "✨", "pet91-fx fx-b3"));
@@ -779,7 +823,7 @@ function renderPanel() {
     const wkDone = wkTotal >= wkGoal;
     const coopBox = make("div", "width:100%;box-sizing:border-box;padding:10px 12px;display:flex;flex-direction:column;gap:6px", "", "amor-pet-subcard petcoop-box");
     const coopHead = make("div", "display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:0.8rem;font-weight:800");
-    coopHead.append(make("span", "", `✨ Reto semanal (${petCoop.weekKey})`), make("span", "", `${wkTotal}/${wkGoal} pts`));
+    coopHead.append(make("span", "", "✨ Reto semanal"), make("span", "", `${wkTotal}/${wkGoal} pts`));
     const barTrack = make("div", "", "", "petcoop-bar-track");
     const barFill = make("div", `width:${wkPct}%`, "", "petcoop-bar-fill");
     barTrack.append(barFill);
@@ -822,6 +866,53 @@ function renderPanel() {
     children.push(row2);
 
     if (miniGameOpen) children.push(renderMiniGamesBox(c));
+
+    const sendReactionBtn = mkBtn(`💬 Enviar reacción de ${c.species.name}`, async () => {
+      if (!currentCoupleId || !currentUid) {
+        showNotice("err", "Vincula a tu pareja para enviar reacciones.");
+        return;
+      }
+      const partnerMember = (pet?.memberUids || []).find((u) => u && u !== currentUid) || "";
+      if (!partnerMember) {
+        showNotice("err", "No hay pareja vinculada aún.");
+        return;
+      }
+      const sfxKey = c.species.key === "seal" ? "seal" : c.species.key === "gray_bear" ? "gray_bear" : "play";
+      petSfx.play(sfxKey);
+      pulse();
+      const ev = {
+        eventId: `pet_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        senderUid: currentUid,
+        targetUid: partnerMember,
+        sticker: c.species.emoji,
+        label: `${c.petName} (${c.species.name})`,
+        reaction: c.species.key === "seal"
+          ? "¡Arf arf! Te mando un aplauso de foca lleno de amor"
+          : c.species.key === "gray_bear"
+            ? "Abrazote de oso gris suave y calentito"
+            : `¡${c.petName} te manda cariñitos!`,
+        kind: "love_tap",
+        createdAtMs: Date.now()
+      };
+      try {
+        await setDoc(doc(db, "couples", currentCoupleId, "memories", "turngame_invasion"), {
+          memoryType: "quiz",
+          category: "turngame_invasion",
+          title: "Cariño de mascota",
+          body: JSON.stringify(ev),
+          emoji: ev.sticker,
+          authorUid: currentUid,
+          eventTimestamp: ev.createdAtMs,
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+        showNotice("ok", `Reacción de ${c.species.name} enviada a la sala 💖`);
+      } catch (e) {
+        showNotice("err", `No se pudo enviar: ${e?.message || "Sin conexión."}`);
+      }
+    }, "soft");
+    sendReactionBtn.style.minHeight = "48px";
+    sendReactionBtn.style.width = "100%";
+    children.push(sendReactionBtn);
   }
 
   const closeBtn = mkBtn("Cerrar", () => { petSfx.play("tap"); panel.style.display = "none"; adoptOpen = false; miniGameOpen = false; notice = null; }, "ghost");

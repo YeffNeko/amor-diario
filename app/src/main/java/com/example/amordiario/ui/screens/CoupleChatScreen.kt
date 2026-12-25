@@ -10,7 +10,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -62,6 +66,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.HideImage
@@ -70,6 +75,8 @@ import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Wallpaper
@@ -125,11 +132,13 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.amordiario.R
+import com.example.amordiario.ai.CupidoAiService
 import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
 import com.example.amordiario.data.CoupleMemoryDoc
+import com.example.amordiario.data.PendingChatMessage
 import com.example.amordiario.data.UserProfileDoc
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
@@ -154,11 +163,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.google.firebase.Timestamp
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -180,6 +191,10 @@ fun CoupleChatScreen(
     onClearChatBackground: () -> Unit = {},
     chatEdits: Map<String, CoupleMemoryDoc> = emptyMap(),
     readReceiptsEnabled: Boolean = true,
+    pendingMessages: List<PendingChatMessage> = emptyList(),
+    onRetryPendingMessage: (String) -> Unit = {},
+    onDiscardPendingMessage: (String) -> Unit = {},
+    onFlushPendingMessages: () -> Unit = {},
     onSendMessage: (
         text: String,
         stickerEmoji: String?,
@@ -234,7 +249,7 @@ fun CoupleChatScreen(
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(2500L)
+            delay(1000L)
             nowMs = System.currentTimeMillis()
         }
     }
@@ -264,8 +279,50 @@ fun CoupleChatScreen(
         }.getOrDefault(true)
     }
 
-    LaunchedEffect(messages) {
-        val currentIds = messages.mapIndexed { idx, it ->
+    val optimisticMessages = remember { mutableStateListOf<CoupleChatMessageDoc>() }
+    val sendBtnPulse = remember { Animatable(1f) }
+    val pendingById = remember(pendingMessages) { pendingMessages.associateBy { it.id } }
+    val failedPendingCount = remember(pendingMessages) { pendingMessages.count { it.isFailed } }
+    val displayedMessages = remember(messages, pendingMessages, optimisticMessages.toList(), nowMs, currentUserId) {
+        val serverIds = messages.mapTo(mutableSetOf()) { it.id }
+        val activePendingDocs = pendingMessages
+            .filter { it.id !in serverIds }
+            .map { it.toChatDoc() }
+        val combinedBase = messages + activePendingDocs
+        val activeOptimistic = optimisticMessages.filter { opt ->
+            val optMs = opt.createdAt?.toDate()?.time ?: nowMs
+            val expired = (nowMs - optMs) > 6_000L
+            val matchedOnBase = combinedBase.any { srv ->
+                val srvMs = srv.createdAt?.toDate()?.time ?: nowMs
+                srv.senderUid == currentUserId &&
+                    srv.msgType == opt.msgType &&
+                    srv.messageText == opt.messageText &&
+                    srvMs >= optMs - 4000L
+            }
+            !expired && !matchedOnBase
+        }
+        combinedBase + activeOptimistic
+    }
+
+    LaunchedEffect(messages, pendingMessages, nowMs) {
+        val serverIds = messages.mapTo(mutableSetOf()) { it.id }
+        val combinedBase = messages + pendingMessages.filter { it.id !in serverIds }.map { it.toChatDoc() }
+        optimisticMessages.removeAll { opt ->
+            val optMs = opt.createdAt?.toDate()?.time ?: nowMs
+            val expired = (nowMs - optMs) > 6_000L
+            val matchedOnBase = combinedBase.any { srv ->
+                val srvMs = srv.createdAt?.toDate()?.time ?: nowMs
+                srv.senderUid == currentUserId &&
+                    srv.msgType == opt.msgType &&
+                    srv.messageText == opt.messageText &&
+                    srvMs >= optMs - 4000L
+            }
+            expired || matchedOnBase
+        }
+    }
+
+    LaunchedEffect(displayedMessages) {
+        val currentIds = displayedMessages.mapIndexed { idx, it ->
             it.id.ifBlank { "${idx}_${it.senderUid}_${it.createdAt}" }
         }
         if (!historySeeded) {
@@ -303,28 +360,28 @@ fun CoupleChatScreen(
         }
     }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isEmpty()) {
+    LaunchedEffect(displayedMessages.size) {
+        if (displayedMessages.isEmpty()) {
             previousMessageCount = 0
             unreadWhileScrolledUp = 0
             return@LaunchedEffect
         }
         if (!initialScrollDone) {
-            listState.scrollToItem(messages.lastIndex)
+            listState.scrollToItem(displayedMessages.lastIndex)
             initialScrollDone = true
-            previousMessageCount = messages.size
+            previousMessageCount = displayedMessages.size
             return@LaunchedEffect
         }
-        val delta = messages.size - previousMessageCount
-        previousMessageCount = messages.size
+        val delta = displayedMessages.size - previousMessageCount
+        previousMessageCount = displayedMessages.size
         if (delta > 0) {
-            val newestMsg = messages.lastOrNull()
+            val newestMsg = displayedMessages.lastOrNull()
             val shouldAutoScroll = isAtBottom ||
                 lastActionSentBySelf ||
                 newestMsg?.senderUid == currentUserId
             lastActionSentBySelf = false
             if (shouldAutoScroll) {
-                listState.animateScrollToItem(messages.lastIndex)
+                listState.animateScrollToItem(displayedMessages.lastIndex)
                 unreadWhileScrolledUp = 0
             } else {
                 unreadWhileScrolledUp += delta
@@ -412,8 +469,14 @@ fun CoupleChatScreen(
     val isPipBoy = isPipBoyTerminalTheme()
     val isPokedex = isPokedexTheme()
 
-    val isPartnerTyping = (partnerStatus?.typingUntilMillis ?: 0L) > nowMs
-    val isPartnerOnline = partnerStatus?.onlineNow == true &&
+    val linkedPartnerUid = profile?.partnerUid?.takeIf { it.isNotBlank() && it != currentUserId }
+    val isVerifiedPartner = partnerStatus != null &&
+        partnerStatus.userId.isNotBlank() &&
+        partnerStatus.userId != currentUserId &&
+        (linkedPartnerUid == null || partnerStatus.userId == linkedPartnerUid)
+    val isPartnerTyping = isVerifiedPartner && (partnerStatus?.typingUntilMillis ?: 0L) > nowMs
+    val isPartnerOnline = isVerifiedPartner &&
+        partnerStatus?.onlineNow == true &&
         (nowMs - (partnerStatus.lastActiveAtMillis ?: 0L)) < 150_000L
 
     val presenceText = when {
@@ -453,6 +516,38 @@ fun CoupleChatScreen(
         }
         val reply = replyingToMessage
         val replyPreview = reply?.let { buildReplyPreview(context, it) }
+        val optimisticId = "local_${UUID.randomUUID()}"
+        val optimisticMsg = CoupleChatMessageDoc(
+            id = optimisticId,
+            coupleId = profile?.coupleId.orEmpty(),
+            senderUid = currentUserId,
+            senderName = myName,
+            messageText = text.ifBlank { stickerEmoji.orEmpty() },
+            stickerEmoji = stickerEmoji,
+            msgType = msgType,
+            audioBase64 = audioBase64,
+            audioDurationSec = audioDurationSec,
+            imageBase64 = imageBase64,
+            mediaUrl = mediaUrl,
+            replyToId = reply?.id?.takeIf { it.isNotBlank() },
+            replyToSenderName = reply?.senderName?.takeIf { it.isNotBlank() },
+            replyToPreview = replyPreview,
+            createdAt = Timestamp.now()
+        )
+        optimisticMessages.add(optimisticMsg)
+        if (animationsEnabled) {
+            enteringMsgIds.add(optimisticId)
+            coroutineScope.launch {
+                sendBtnPulse.snapTo(0.84f)
+                sendBtnPulse.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                )
+            }
+        }
         onSendMessage(
             text,
             stickerEmoji,
@@ -467,7 +562,7 @@ fun CoupleChatScreen(
         )
         replyingToMessage = null
         coroutineScope.launch {
-            delay(450L)
+            delay(260L)
             isSendCooldown = false
         }
     }
@@ -858,6 +953,47 @@ fun CoupleChatScreen(
                 }
             }
 
+            AnimatedVisibility(visible = failedPendingCount > 0) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("chat_outbox_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.chat_outbox_banner_fmt, failedPendingCount),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                playSound(AppSoundEffect.TAP)
+                                onFlushPendingMessages()
+                            },
+                            enabled = isOnline,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("chat_flush_outbox_btn")
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(stringResource(R.string.chat_outbox_retry_all), maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+
             if (voiceError != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
@@ -1040,9 +1176,9 @@ fun CoupleChatScreen(
                     }
                 }
 
-                itemsIndexed(messages, key = { idx, it -> it.id.ifBlank { "${idx}_${it.senderUid}_${it.createdAt}" } }) { index, msg ->
+                itemsIndexed(displayedMessages, key = { idx, it -> it.id.ifBlank { "${idx}_${it.senderUid}_${it.createdAt}" } }) { index, msg ->
                     val currentDate = msg.createdAt?.toDate()
-                    val prevDate = messages.getOrNull(index - 1)?.createdAt?.toDate()
+                    val prevDate = displayedMessages.getOrNull(index - 1)?.createdAt?.toDate()
                     val showDateHeader = index == 0 || !isSameCalendarDay(currentDate, prevDate)
                     if (showDateHeader) {
                         Box(
@@ -1097,14 +1233,25 @@ fun CoupleChatScreen(
                         msg.audioBase64.isNullOrBlank()
 
                     val shouldAnimateEntrance = animationsEnabled && (msgKey in enteringMsgIds)
+                    val pendingMeta = pendingById[msg.id]
                     ChatMessageBubble(
                         msg = msg,
                         displayMessageText = effectiveText,
                         editedAtMillis = editedAtMillis,
                         isMine = isMine,
-                        canEdit = canEditMsg,
-                        canDelete = isMine,
+                        canEdit = canEditMsg && pendingMeta == null,
+                        canDelete = isMine && pendingMeta == null,
                         isSeenByPartner = isSeenByPartner,
+                        isPendingOutbox = pendingMeta != null && !pendingMeta.isFailed,
+                        isFailedOutbox = pendingMeta?.isFailed == true,
+                        onRetryOutbox = {
+                            playSound(AppSoundEffect.TAP)
+                            onRetryPendingMessage(msg.id)
+                        },
+                        onDiscardOutbox = {
+                            playSound(AppSoundEffect.TAP)
+                            onDiscardPendingMessage(msg.id)
+                        },
                         isPlayingVoice = playingMessageId == msg.id,
                         isWideLayout = isWideLayout,
                         bondMode = bondMode,
@@ -1164,11 +1311,13 @@ fun CoupleChatScreen(
                         },
                         onSaveToJar = {
                             playSound(AppSoundEffect.SUCCESS)
-                            val cleaned = msg.messageText
+                            val rawBody = msg.messageText
                                 .removePrefix("[CARTA_ROMANTICA]:")
                                 .removePrefix("[DUELO_PREGUNTAS]:")
                                 .trim()
-                            onSaveLetterToJar(context.getString(R.string.chat_letter_from_fmt, msg.senderName), cleaned)
+                            val cleaned = CupidoAiService.sanitizeVarkaOutput(rawBody, isStreaming = false)
+                            val authorLabel = if (isVarkaChatMessage(msg, rawBody)) "Varka IA" else msg.senderName
+                            onSaveLetterToJar(context.getString(R.string.chat_letter_from_fmt, authorLabel), cleaned)
                         },
                         onSaveNoteItToGallery = {
                             playSound(AppSoundEffect.SUCCESS)
@@ -1189,6 +1338,15 @@ fun CoupleChatScreen(
                             onStartCall(true)
                         }
                     )
+                }
+
+                if (isPartnerTyping) {
+                    item(key = "partner_typing_indicator") {
+                        ChatTypingIndicatorBubble(
+                            partnerName = partnerName,
+                            animationsEnabled = animationsEnabled
+                        )
+                    }
                 }
             }
 
@@ -1476,6 +1634,10 @@ fun CoupleChatScreen(
                         ),
                         modifier = Modifier
                             .size(48.dp)
+                            .graphicsLayer {
+                                scaleX = sendBtnPulse.value
+                                scaleY = sendBtnPulse.value
+                            }
                             .testTag("chat_send_button")
                     ) {
                         Icon(
@@ -1630,13 +1792,36 @@ private fun buildReplyPreview(context: android.content.Context, msg: CoupleChatM
         msg.msgType == "voice" -> context.getString(R.string.chat_voice_sent_fmt, msg.audioDurationSec ?: 1)
         !msg.imageBase64.isNullOrBlank() -> "🎨 NoteIt: ${msg.messageText.take(50)}"
         msg.msgType == "sticker" && !msg.stickerEmoji.isNullOrBlank() -> "${msg.stickerEmoji} ${context.getString(R.string.chat_sticker_label)}"
-        else -> msg.messageText
-            .removePrefix("[CARTA_ROMANTICA]:")
-            .removePrefix("[DUELO_PREGUNTAS]:")
-            .trim()
+        else -> CupidoAiService.sanitizeVarkaOutput(
+            msg.messageText
+                .removePrefix("[CARTA_ROMANTICA]:")
+                .removePrefix("[DUELO_PREGUNTAS]:")
+                .trim(),
+            isStreaming = false
+        )
             .take(80)
             .ifBlank { context.getString(R.string.chat_message_fallback) }
     }
+}
+
+private val VARKA_HEADER_REGEX = Regex(
+    "^(?:✨\\s*varka\\b|🧠\\s*consejo\\s+varka\\b|🎤\\s*dueto\\s+varka\\b|🗓️\\s*plan\\s+de\\s+cita\\s+varka\\b|\\[varka(?:_ai)?]:?)",
+    RegexOption.IGNORE_CASE
+)
+
+private val VARKA_UID_TOKENS = setOf("varka", "varka_ai", "varka-ai", "cupido", "cupido_ai", "ai_assistant")
+
+private fun isVarkaChatMessage(msg: CoupleChatMessageDoc, textOverride: String = msg.messageText): Boolean {
+    val typeLower = msg.msgType.trim().lowercase(Locale.ROOT)
+    if (typeLower == "varka" || typeLower == "varka_ai" || typeLower == "cupido_ai") return true
+    if (msg.senderUid.trim().lowercase(Locale.ROOT) in VARKA_UID_TOKENS) return true
+    val nameLower = msg.senderName.trim().lowercase(Locale.ROOT)
+    if (nameLower == "varka" || nameLower == "varka ia" || nameLower == "varka ai") return true
+    val stripped = textOverride
+        .removePrefix("[CARTA_ROMANTICA]:")
+        .removePrefix("[DUELO_PREGUNTAS]:")
+        .trim()
+    return VARKA_HEADER_REGEX.containsMatchIn(stripped)
 }
 
 private fun formatLastSeen(context: android.content.Context, locale: Locale, lastActiveAtMillis: Long): String {
@@ -1729,6 +1914,10 @@ private fun ChatMessageBubble(
     canEdit: Boolean = false,
     canDelete: Boolean = false,
     isSeenByPartner: Boolean,
+    isPendingOutbox: Boolean = false,
+    isFailedOutbox: Boolean = false,
+    onRetryOutbox: () -> Unit = {},
+    onDiscardOutbox: () -> Unit = {},
     isPlayingVoice: Boolean,
     isWideLayout: Boolean,
     bondMode: BondMode = BondMode.COUPLE,
@@ -1758,6 +1947,9 @@ private fun ChatMessageBubble(
     val timeText = msg.createdAt?.toDate()?.let { timeFormatter.format(it) } ?: stringResource(R.string.chat_now)
     val editedTimeText = remember(editedAtMillis, activeLocale) {
         if (editedAtMillis > 0L) timeFormatter.format(Date(editedAtMillis)) else null
+    }
+    val isVarka = remember(msg.id, msg.msgType, msg.senderUid, msg.senderName, displayMessageText) {
+        isVarkaChatMessage(msg, displayMessageText)
     }
     val isSpecialLetter = msg.msgType == "letter" || displayMessageText.startsWith("[CARTA_ROMANTICA]:")
     val isQuizDuel = msg.msgType == "quiz" || displayMessageText.startsWith("[DUELO_PREGUNTAS]:")
@@ -1813,14 +2005,18 @@ private fun ChatMessageBubble(
             .graphicsLayer {
                 val p = enterProgress.value.coerceIn(0f, 1f)
                 alpha = p
-                val slideSign = if (isMine) 1f else -1f
+                val slideSign = if (isVarka) 0f else if (isMine) 1f else -1f
                 translationX = (1f - p) * 18f * slideSign
                 translationY = (1f - p) * 28f
                 val s = 0.94f + 0.06f * p
                 scaleX = s
                 scaleY = s
             },
-        horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
+        horizontalAlignment = when {
+            isVarka -> Alignment.CenterHorizontally
+            isMine -> Alignment.End
+            else -> Alignment.Start
+        }
     ) {
         AnimatedVisibility(visible = showReactionPicker) {
             Surface(
@@ -1882,10 +2078,27 @@ private fun ChatMessageBubble(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
-            verticalAlignment = Alignment.Bottom
+            horizontalArrangement = when {
+                isVarka -> Arrangement.Center
+                isMine -> Arrangement.End
+                else -> Arrangement.Start
+            },
+            verticalAlignment = if (isVarka) Alignment.Top else Alignment.Bottom
         ) {
-            if (showAvatar) {
+            if (isVarka) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    border = androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary),
+                    modifier = Modifier
+                        .padding(end = 6.dp, top = 2.dp)
+                        .size(28.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("✨", fontSize = 14.sp)
+                    }
+                }
+            } else if (showAvatar) {
                 CoupleAvatarCircle(
                     displayName = msg.senderName.ifBlank { partnerName },
                     avatarBitmap = partnerAvatarBitmap,
@@ -1897,8 +2110,8 @@ private fun ChatMessageBubble(
 
             val bubbleShape = if (isPipBoy) {
                 RoundedCornerShape(4.dp)
-            } else if (isHug || isSpecialLetter || isQuizDuel || isVideoCall || isVoiceCall) {
-                RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp, bottomEnd = 20.dp, bottomStart = 6.dp)
+            } else if (isVarka) {
+                RoundedCornerShape(18.dp)
             } else {
                 RoundedCornerShape(
                     topStart = if (isMine) 20.dp else 6.dp,
@@ -1978,12 +2191,19 @@ private fun ChatMessageBubble(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = msg.senderName,
+                        text = if (isVarka) "✨ Varka IA" else msg.senderName,
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = AmorMetaSnasmFont,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = if (isVarka) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
                     )
+                    if (isVarka && msg.senderName.isNotBlank() && msg.senderUid.lowercase(Locale.ROOT) !in VARKA_UID_TOKENS) {
+                        Text(
+                            text = if (isMine) "Compartido por ti" else "Compartido por ${msg.senderName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
 
                     if (!msg.replyToPreview.isNullOrBlank()) {
                         Surface(
@@ -2192,11 +2412,24 @@ private fun ChatMessageBubble(
                             }
                         }
                     } else {
-                        val displayBody = displayMessageText
+                        val rawStripped = displayMessageText
                             .removePrefix("[CARTA_ROMANTICA]:")
                             .removePrefix("[DUELO_PREGUNTAS]:")
                             .trim()
+                        val displayBody = if (isSpecialLetter || isVarka) {
+                            CupidoAiService.sanitizeVarkaOutput(rawStripped, isStreaming = false)
+                        } else {
+                            rawStripped
+                        }
                         when {
+                            isVarka -> {
+                                Text(
+                                    text = stringResource(R.string.varka_dialog_title),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
                             isSpecialLetter -> {
                                 Text(
                                     text = stringResource(R.string.chat_badge_special_letter),
@@ -2233,7 +2466,7 @@ private fun ChatMessageBubble(
                         Text(
                             text = displayBody,
                             style = MaterialTheme.typography.bodyMedium,
-                            fontFamily = if (isSpecialLetter) AmorDisplayLetterFont else AmorReadableBodyFont
+                            fontFamily = if (isSpecialLetter || isVarka) AmorDisplayLetterFont else AmorReadableBodyFont
                         )
                     }
 
@@ -2261,11 +2494,28 @@ private fun ChatMessageBubble(
                                 )
                             }
                             if (isMine) {
-                                val msgCreated = msg.createdAt != null
+                                val isLocalPending = isPendingOutbox || msg.id.startsWith("local_")
+                                val msgCreated = msg.createdAt != null && !isLocalPending && !isFailedOutbox
                                 Icon(
-                                    imageVector = if (isSeenByPartner || msgCreated) Icons.Default.DoneAll else Icons.Default.Done,
-                                    contentDescription = stringResource(if (isSeenByPartner) R.string.chat_seen_desc else R.string.chat_sent_desc),
-                                    tint = if (isSeenByPartner) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    imageVector = when {
+                                        isFailedOutbox -> Icons.Default.ErrorOutline
+                                        isLocalPending -> Icons.Default.Schedule
+                                        isSeenByPartner || msgCreated -> Icons.Default.DoneAll
+                                        else -> Icons.Default.Done
+                                    },
+                                    contentDescription = stringResource(
+                                        when {
+                                            isFailedOutbox -> R.string.chat_outbox_failed_desc
+                                            isLocalPending -> R.string.chat_sent_desc
+                                            isSeenByPartner -> R.string.chat_seen_desc
+                                            else -> R.string.chat_sent_desc
+                                        }
+                                    ),
+                                    tint = when {
+                                        isFailedOutbox -> MaterialTheme.colorScheme.error
+                                        isSeenByPartner -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                     modifier = Modifier.size(14.dp)
                                 )
                                 if (isSeenByPartner) {
@@ -2276,6 +2526,35 @@ private fun ChatMessageBubble(
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
+                                }
+                            }
+                            if (isFailedOutbox) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onRetryOutbox,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("chat_retry_msg_btn")
+                                    ) {
+                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(stringResource(R.string.chat_outbox_retry), maxLines = 1, softWrap = false)
+                                    }
+                                    IconButton(
+                                        onClick = onDiscardOutbox,
+                                        modifier = Modifier.testTag("chat_discard_msg_btn")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = stringResource(R.string.chat_outbox_discard_desc),
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                             if (activeReaction != null) {
@@ -2361,3 +2640,66 @@ private fun ChatMessageBubble(
         }
     }
 }
+
+@Composable
+private fun ChatTypingIndicatorBubble(
+    partnerName: String,
+    animationsEnabled: Boolean
+) {
+    val infinite = rememberInfiniteTransition(label = "chat_typing_dots")
+    val dotOffsets = if (animationsEnabled) {
+        (0..2).map { index ->
+            infinite.animateFloat(
+                initialValue = 0f,
+                targetValue = -4f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 520, delayMillis = index * 120, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "typing_dot_$index"
+            ).value
+        }
+    } else {
+        listOf(0f, 0f, 0f)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .testTag("chat_typing_indicator_bubble"),
+        horizontalArrangement = Arrangement.Start
+    ) {
+        Surface(
+            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 18.dp, bottomStart = 6.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+            border = amorCardBorder()
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    dotOffsets.forEach { offsetY ->
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .graphicsLayer { translationY = offsetY * density }
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
+                }
+                Text(
+                    text = "$partnerName · ${stringResource(R.string.chat_presence_typing)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = AmorMetaSnasmFont,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+

@@ -182,6 +182,7 @@ fun SettingsScreen(
     notificationSoundsEnabled: Boolean = true,
     bgAnimationsEnabled: Boolean = true,
     snowEnabled: Boolean = true,
+    seasonalEffectsEnabled: Boolean = true,
     treeTabVisibility: com.example.amordiario.data.TreeTabVisibility = com.example.amordiario.data.TreeTabVisibility.AUTO_DECEMBER,
     readReceiptsEnabled: Boolean = true,
     notificationsEnabled: Boolean,
@@ -213,6 +214,7 @@ fun SettingsScreen(
     onToggleNotificationSounds: (Boolean) -> Unit = {},
     onToggleBgAnimations: (Boolean) -> Unit = {},
     onToggleSnow: (Boolean) -> Unit = {},
+    onToggleSeasonalEffects: (Boolean) -> Unit = {},
     onSelectTreeTabVisibility: (com.example.amordiario.data.TreeTabVisibility) -> Unit = {},
     onToggleReadReceipts: (Boolean) -> Unit = {},
     onUpdateAvatar: (avatarBase64: String?, photoUrl: String?) -> Unit = { _, _ -> },
@@ -1271,6 +1273,41 @@ fun SettingsScreen(
                                     checked = snowEnabled,
                                     onCheckedChange = onToggleSnow,
                                     modifier = Modifier.testTag("settings_snow_switch")
+                                )
+                            }
+                        }
+
+                        Card(
+                            shape = amorSubcardShape(),
+                            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                            border = amorCardBorder()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Text("🎆", fontSize = 20.sp)
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(stringResource(R.string.settings_seasonal_title), fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = stringResource(
+                                                if (seasonalEffectsEnabled) R.string.settings_seasonal_on
+                                                else R.string.settings_seasonal_off
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = seasonalEffectsEnabled,
+                                    onCheckedChange = onToggleSeasonalEffects,
+                                    modifier = Modifier.testTag("settings_seasonal_switch")
                                 )
                             }
                         }

@@ -476,7 +476,7 @@ fun WeeklyPetCoopSection(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Reto semanal (${coop.weekKey})",
+                        text = "Reto semanal",
                         style = MaterialTheme.typography.labelLarge.copy(fontFamily = AmorMetaSnasmFont),
                         fontWeight = FontWeight.Bold
                     )

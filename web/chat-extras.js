@@ -81,6 +81,96 @@ export function formatLoveText(template, nickname, sender) {
     .replaceAll("{sender}", sender || "Tú");
 }
 
+export const VARKA_ROTATION_WINDOW_MS = 5 * 60 * 60 * 1000;
+export const VARKA_MANUAL_COOLDOWN_MS = 8000;
+
+export const VARKA_SPEECH_LINES = [
+  {
+    es: "Guardé esta carta para ustedes: las palabras suaves también acortan la distancia.",
+    en: "I saved this letter for you two: gentle words shrink any distance."
+  },
+  {
+    es: "Cada cinco horas abro una página nueva para recordar por qué se eligen.",
+    en: "Every five hours I open a fresh page to remind you why you choose each other."
+  },
+  {
+    es: "Si hoy el día va rápido, respiren juntos y lean despacio este mensaje.",
+    en: "If today moves fast, breathe together and read this message slowly."
+  },
+  {
+    es: "Un detalle pequeño dicho a tiempo vale más que mil promesas lejanas.",
+    en: "A small detail spoken in time matters more than a thousand distant promises."
+  },
+  {
+    es: "Varka vigila el cielo por ustedes; esta nota llega con calma y cariño.",
+    en: "Varka watches the sky for you both; this note arrives with calm and care."
+  },
+  {
+    es: "No hace falta una fecha especial para decir: gracias por quedarte.",
+    en: "You don't need a special date to say: thank you for staying."
+  },
+  {
+    es: "Cuando se extrañen, manden esta carta y dejen que el corazón descanse ahí.",
+    en: "Whenever you miss each other, send this letter and let your heart rest there."
+  },
+  {
+    es: "La ternura diaria es la magia silenciosa que hace crecer su historia.",
+    en: "Everyday tenderness is the quiet magic that helps your story grow."
+  }
+];
+
+export function sanitizeVarkaMarkdown(raw) {
+  if (!raw) return "";
+  let cleaned = String(raw).replace(/\r\n/g, "\n");
+  cleaned = cleaned.replace(/^(\s*)[*-]\s+/gm, "$1• ");
+  cleaned = cleaned.replace(/^\s*#{1,6}\s+/gm, "");
+  cleaned = cleaned.replace(/^\s*\*{2,}\s*$/gm, "");
+  cleaned = cleaned.replace(/^\s*[-_]{3,}\s*$/gm, "");
+  cleaned = cleaned.replace(/\*{2,}/g, "");
+  cleaned = cleaned.replace(/_{2,}/g, "");
+  cleaned = cleaned.replace(/`+/g, "");
+  cleaned = cleaned.replace(/(^|[\s(\[¿¡])\*([^\s*][^\n*]*?)\*(?=[\s.,!?;:)\]]|$)/g, "$1$2");
+  cleaned = cleaned.replace(/\*/g, "");
+  cleaned = cleaned
+    .split("\n")
+    .map((line) => line.replace(/[ \t]{2,}/g, " ").trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n");
+  return cleaned.trim();
+}
+
+export function getVarkaWindowNumber(nowMs = Date.now()) {
+  const safeNow = Math.max(0, Number(nowMs) || Date.now());
+  return Math.floor(safeNow / VARKA_ROTATION_WINDOW_MS);
+}
+
+export function getVarkaWindowIndex(nowMs = Date.now(), length = LOVE_LETTERS_CATALOG.length) {
+  const safeLen = Math.max(1, Number(length) || 1);
+  return getVarkaWindowNumber(nowMs) % safeLen;
+}
+
+export function getRemainingVarkaWindowMs(nowMs = Date.now()) {
+  const safeNow = Math.max(0, Number(nowMs) || Date.now());
+  return VARKA_ROTATION_WINDOW_MS - (safeNow % VARKA_ROTATION_WINDOW_MS);
+}
+
+export function formatVarkaCountdown(remainingMs, lang = "es") {
+  const totalSec = Math.max(0, Math.ceil((Number(remainingMs) || 0) / 1000));
+  const hours = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const isEn = String(lang).startsWith("en");
+  if (hours > 0) return `${hours}h ${String(mins).padStart(2, "0")}m`;
+  if (mins > 0) return `${mins}m`;
+  return isEn ? "<1m" : "<1m";
+}
+
+export function getOptimisticSendClass(msg) {
+  if (!msg) return "";
+  if (msg._localFailed) return " is-send-failed";
+  if (msg._localPending) return " is-optimistic-sending";
+  return "";
+}
+
 export function buildReplyPreview(msg, lang = "es") {
   if (!msg) return "";
   const isEn = String(lang).startsWith("en");
@@ -97,6 +187,10 @@ export function buildReplyPreview(msg, lang = "es") {
   const cleaned = String(msg.messageText || "")
     .replace(/^\[CARTA_ROMANTICA\]:/, "")
     .replace(/^\[DUELO_PREGUNTAS\]:/, "")
+    .replace(/^\[VARKA(?:_AI)?\]:?/i, "")
+    .replace(/\*{2,}|_{2,}|`+/g, "")
+    .replace(/\*/g, "")
+    .replace(/^\s*#{1,6}\s+/gm, "")
     .trim();
   return cleaned.slice(0, 80) || (isEn ? "Message" : "Mensaje");
 }

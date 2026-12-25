@@ -9,6 +9,8 @@ object TurnGameSync {
     const val GAME_C4 = "c4"
     const val GAME_RPS = "rps"
     const val GAME_KISS = "kiss"
+    const val GAME_QUIZ = "quiz"
+    const val GAME_ARENA3D = "arena3d"
 
     fun docIdFor(gameKey: String): String = "turngame_$gameKey"
     fun categoryFor(gameKey: String): String = "$CATEGORY_PREFIX$gameKey"
@@ -386,6 +388,128 @@ object TurnGameSync {
                         lastSenderUid = obj.optString("senderUid", ""),
                         lastTapAtMs = obj.optLong("lastTapAtMs", 0L),
                         round = obj.optInt("round", 1).coerceAtLeast(1),
+                        updatedAtMs = obj.optLong("updatedAtMs", 0L)
+                    )
+                } catch (_: Exception) {
+                    empty
+                }
+            }
+        }
+    }
+
+    data class QuizState(
+        val round: Int = 1,
+        val questionIndex: Int = 0,
+        val questionId: String = "",
+        val answersByUid: Map<String, String> = emptyMap(),
+        val starterUid: String = "",
+        val turnUid: String = "",
+        val lastActorUid: String = "",
+        val revealed: Boolean = false,
+        val affinityScore: Int = 65,
+        val confetti: Boolean = false,
+        val updatedAtMs: Long = 0L
+    ) {
+        fun answerFor(uid: String): String = answersByUid[uid].orEmpty()
+
+        fun toJson(): String {
+            val obj = JSONObject()
+            obj.put("round", round)
+            obj.put("questionIndex", questionIndex)
+            obj.put("questionId", questionId)
+            val ansObj = JSONObject()
+            answersByUid.forEach { (k, v) -> ansObj.put(k, v) }
+            obj.put("answersByUid", ansObj)
+            obj.put("starterUid", starterUid)
+            obj.put("turnUid", turnUid)
+            obj.put("currentTurnUid", turnUid)
+            obj.put("actorUid", lastActorUid)
+            obj.put("lastActorUid", lastActorUid)
+            obj.put("revealed", revealed)
+            obj.put("affinityScore", affinityScore.coerceIn(0, 100))
+            obj.put("confetti", confetti)
+            obj.put("updatedAtMs", updatedAtMs)
+            return obj.toString()
+        }
+
+        companion object {
+            fun fromJson(raw: String?, myUid: String, partnerUid: String): QuizState {
+                val (roleA, _) = assignRoles(myUid, partnerUid)
+                val empty = QuizState(starterUid = roleA, turnUid = roleA)
+                if (raw.isNullOrBlank()) return empty
+                return try {
+                    val obj = JSONObject(raw)
+                    val ansObj = obj.optJSONObject("answersByUid")
+                    val ansMap = mutableMapOf<String, String>()
+                    if (ansObj != null) {
+                        val keys = ansObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            ansMap[k] = ansObj.optString(k, "")
+                        }
+                    }
+                    val savedStarter = obj.optString("starterUid", "").ifBlank { roleA }
+                    val savedTurn = obj.optString("currentTurnUid", "")
+                        .ifBlank { obj.optString("turnUid", savedStarter) }
+                        .ifBlank { savedStarter }
+                    QuizState(
+                        round = obj.optInt("round", 1).coerceAtLeast(1),
+                        questionIndex = obj.optInt("questionIndex", 0).coerceAtLeast(0),
+                        questionId = obj.optString("questionId", ""),
+                        answersByUid = ansMap,
+                        starterUid = savedStarter,
+                        turnUid = savedTurn,
+                        lastActorUid = obj.optString("actorUid", obj.optString("lastActorUid", "")),
+                        revealed = obj.optBoolean("revealed", false),
+                        affinityScore = obj.optInt("affinityScore", 65).coerceIn(0, 100),
+                        confetti = obj.optBoolean("confetti", false),
+                        updatedAtMs = obj.optLong("updatedAtMs", 0L)
+                    )
+                } catch (_: Exception) {
+                    empty
+                }
+            }
+        }
+    }
+
+    data class Arena3dTurnState(
+        val round: Int = 1,
+        val starterUid: String = "",
+        val turnUid: String = "",
+        val lastActorUid: String = "",
+        val lastRoundScore: Int = 0,
+        val updatedAtMs: Long = 0L
+    ) {
+        fun toJson(): String {
+            val obj = JSONObject()
+            obj.put("round", round)
+            obj.put("starterUid", starterUid)
+            obj.put("turnUid", turnUid)
+            obj.put("currentTurnUid", turnUid)
+            obj.put("actorUid", lastActorUid)
+            obj.put("lastActorUid", lastActorUid)
+            obj.put("lastRoundScore", lastRoundScore.coerceAtLeast(0))
+            obj.put("updatedAtMs", updatedAtMs)
+            return obj.toString()
+        }
+
+        companion object {
+            fun fromJson(raw: String?, myUid: String, partnerUid: String): Arena3dTurnState {
+                val (roleA, _) = assignRoles(myUid, partnerUid)
+                val empty = Arena3dTurnState(starterUid = roleA, turnUid = roleA)
+                if (raw.isNullOrBlank()) return empty
+                return try {
+                    val obj = JSONObject(raw)
+                    val savedStarter = obj.optString("starterUid", "").ifBlank { roleA }
+                    val savedTurn = obj.optString("currentTurnUid", "")
+                        .ifBlank { obj.optString("turnUid", savedStarter) }
+                        .ifBlank { savedStarter }
+                    Arena3dTurnState(
+                        round = obj.optInt("round", 1).coerceAtLeast(1),
+                        starterUid = savedStarter,
+                        turnUid = savedTurn,
+                        lastActorUid = obj.optString("actorUid", obj.optString("lastActorUid", "")),
+                        lastRoundScore = obj.optInt("lastRoundScore", 0).coerceAtLeast(0),
                         updatedAtMs = obj.optLong("updatedAtMs", 0L)
                     )
                 } catch (_: Exception) {

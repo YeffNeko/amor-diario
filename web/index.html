@@ -45,12 +45,13 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=9.1.2">
-  <link rel="stylesheet" href="./tema.css?v=9.1.2">
+  <link rel="stylesheet" href="./styles.css?v=9.1.4">
+  <link rel="stylesheet" href="./tema.css?v=9.1.4">
 </head>
 <body>
   <canvas id="ambient-bg-canvas" aria-hidden="true"></canvas>
   <canvas id="snow-canvas" aria-hidden="true"></canvas>
+  <canvas id="seasonal-canvas" class="seasonal-overlay-canvas" aria-hidden="true"></canvas>
 
   <div class="app-shell">
     <aside class="sidebar" id="sidebar" aria-label="Navegación principal"></aside>
@@ -67,10 +68,10 @@
 
   <div id="dock"><details><summary aria-label="Abrir menú">💞</summary><div id="dock-items"></div></details></div>
 
-  <script type="module" src="./app.js?v=9.1.2"></script>
+  <script type="module" src="./app.js?v=9.1.4"></script>
   <script type="module" src="./call.js"></script>
   <script type="module" src="./dibujo.js?v=9.1.2"></script>
-  <script type="module" src="./mascota.js?v=9.1.2"></script>
+  <script type="module" src="./mascota.js?v=9.1.4"></script>
   <script>
     const dockItems = document.getElementById("dock-items");
     if (dockItems) {

@@ -49,8 +49,16 @@ import {
   formatChatDateHeader,
   formatLastSeen,
   formatLoveText,
+  formatVarkaCountdown,
+  getOptimisticSendClass,
+  getRemainingVarkaWindowMs,
+  getVarkaWindowIndex,
+  getVarkaWindowNumber,
   isSameCalendarDay,
-  sanitizeBase64
+  sanitizeBase64,
+  sanitizeVarkaMarkdown,
+  VARKA_MANUAL_COOLDOWN_MS,
+  VARKA_SPEECH_LINES
 } from "./chat-extras.js";
 import {
   addLocalWeekly3DScore,
@@ -346,6 +354,7 @@ function loadPrefs() {
       const p = JSON.parse(raw);
       return {
         snowEnabled: p.snowEnabled !== false,
+        seasonalEffectsEnabled: p.seasonalEffectsEnabled !== false,
         readReceiptsEnabled: p.readReceiptsEnabled !== false,
         treeTabVisibility: ["auto_dec", "always", "home_only"].includes(p.treeTabVisibility)
           ? p.treeTabVisibility
@@ -355,7 +364,7 @@ function loadPrefs() {
   } catch {
     // ignore
   }
-  return { snowEnabled: true, readReceiptsEnabled: true, treeTabVisibility: "auto_dec" };
+  return { snowEnabled: true, seasonalEffectsEnabled: true, readReceiptsEnabled: true, treeTabVisibility: "auto_dec" };
 }
 
 function savePrefs(prefs) {
@@ -623,6 +632,7 @@ const state = {
     initialScrollDone: false,
     prevMessageCount: 0,
     lastTypingWriteMs: 0,
+    typingIdleTimerId: null,
     lastReadSentMs: 0,
     isSendCooldown: false,
     enteringMsgIds: new Set(),
@@ -892,6 +902,205 @@ const snowController = (() => {
         canvas.classList.remove("active");
         if (rafId) cancelAnimationFrame(rafId);
         rafId = null;
+        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      }
+    }
+  };
+})();
+
+const seasonalController = (() => {
+  const canvas = document.getElementById("seasonal-canvas");
+  const ctx = canvas ? canvas.getContext("2d") : null;
+  const reducedMotionMq = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  let rafId = null;
+  let running = false;
+  let activeMode = null;
+  let lastTs = 0;
+  let flakes = [];
+  let sparks = [];
+  let nextBurstIn = 0.6;
+  const burstPalette = ["#ffd97d", "#ff9ebb", "#9be7ff", "#c7b8ff", "#b8f2b8"];
+  const lightPalette = ["#ffd166", "#ff8fab", "#90e0ef", "#a8e6cf", "#fff3b0"];
+
+  function getActiveMode() {
+    const now = new Date();
+    const month = now.getMonth();
+    const day = now.getDate();
+    if (month === 11 && day === 25) return "christmas";
+    if (month === 11 && day === 31) return "new_year";
+    return null;
+  }
+
+  function resize() {
+    if (!canvas || !ctx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(window.innerWidth * dpr);
+    canvas.height = Math.floor(window.innerHeight * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function seedChristmas() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const count = Math.min(44, Math.max(20, Math.floor(w / 28)));
+    flakes = Array.from({ length: count }, () => ({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      r: 1.4 + Math.random() * 2.4,
+      speed: 16 + Math.random() * 24,
+      drift: (Math.random() - 0.5) * 14,
+      phase: Math.random() * Math.PI * 2,
+      alpha: 0.25 + Math.random() * 0.42
+    }));
+  }
+
+  function spawnFireworkBurst(w, h) {
+    const cx = w * (0.16 + Math.random() * 0.68);
+    const cy = h * (0.12 + Math.random() * 0.34);
+    const color = burstPalette[Math.floor(Math.random() * burstPalette.length)];
+    const count = 18 + Math.floor(Math.random() * 10);
+    for (let i = 0; i < count; i += 1) {
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.2;
+      const spd = 42 + Math.random() * 76;
+      sparks.push({
+        x: cx,
+        y: cy,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        life: 1.15 + Math.random() * 0.55,
+        age: 0,
+        r: 1.4 + Math.random() * 1.6,
+        color
+      });
+    }
+  }
+
+  function drawChristmas(ts, dt, w, h) {
+    const bulbCount = Math.min(18, Math.max(8, Math.floor(w / 72)));
+    const step = w / (bulbCount + 1);
+    const cordY = 8;
+    ctx.save();
+    ctx.strokeStyle = "rgba(255, 240, 210, 0.24)";
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    for (let i = 0; i <= bulbCount + 1; i += 1) {
+      const x = i * step;
+      const sag = Math.sin((i / (bulbCount + 1)) * Math.PI) * 12;
+      if (i === 0) ctx.moveTo(x, cordY);
+      else ctx.lineTo(x, cordY + sag);
+    }
+    ctx.stroke();
+
+    for (let i = 1; i <= bulbCount; i += 1) {
+      const x = i * step;
+      const y = cordY + Math.sin((i / (bulbCount + 1)) * Math.PI) * 12;
+      const pulse = 0.52 + 0.36 * Math.sin(ts * 0.0024 + i * 0.9);
+      const color = lightPalette[i % lightPalette.length];
+      ctx.globalAlpha = pulse * 0.42;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, y + 3, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = pulse * 0.85;
+      ctx.beginPath();
+      ctx.arc(x, y + 3, 3.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    for (const f of flakes) {
+      f.y += f.speed * dt;
+      f.x += (f.drift + Math.sin(ts * 0.001 + f.phase) * 11) * dt;
+      if (f.y > h + 8) {
+        f.y = -8;
+        f.x = Math.random() * w;
+      }
+      if (f.x < -10) f.x = w + 10;
+      if (f.x > w + 10) f.x = -10;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 250, 245, ${f.alpha})`;
+      ctx.fill();
+    }
+  }
+
+  function drawNewYear(dt, w, h) {
+    nextBurstIn -= dt;
+    if (nextBurstIn <= 0 && sparks.length < 140) {
+      spawnFireworkBurst(w, h);
+      nextBurstIn = 1.4 + Math.random() * 1.4;
+    }
+    const alive = [];
+    for (const s of sparks) {
+      s.age += dt;
+      if (s.age >= s.life) continue;
+      s.vx *= Math.pow(0.28, dt);
+      s.vy = s.vy * Math.pow(0.32, dt) + 28 * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      const alpha = Math.max(0, 1 - s.age / s.life) * 0.68;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+      alive.push(s);
+    }
+    ctx.globalAlpha = 1;
+    sparks = alive;
+  }
+
+  function frame(ts) {
+    if (!running || !ctx) return;
+    const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
+    lastTs = ts;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    ctx.clearRect(0, 0, w, h);
+    if (activeMode === "christmas") {
+      drawChristmas(ts, dt, w, h);
+    } else if (activeMode === "new_year") {
+      drawNewYear(dt, w, h);
+    }
+    rafId = requestAnimationFrame(frame);
+  }
+
+  window.addEventListener("resize", () => {
+    if (running) {
+      resize();
+      if (activeMode === "christmas") seedChristmas();
+    }
+  });
+
+  if (reducedMotionMq && typeof reducedMotionMq.addEventListener === "function") {
+    reducedMotionMq.addEventListener("change", () => syncSeasonalState());
+  }
+
+  return {
+    getActiveMode,
+    sync(enabled) {
+      if (!canvas || !ctx) return;
+      const mode = getActiveMode();
+      const reduced = Boolean(reducedMotionMq && reducedMotionMq.matches);
+      const shouldRun = Boolean(enabled && mode && !document.hidden && !reduced);
+      if (shouldRun && (!running || activeMode !== mode)) {
+        activeMode = mode;
+        running = true;
+        sparks = [];
+        nextBurstIn = 0.35;
+        canvas.classList.add("active");
+        resize();
+        if (mode === "christmas") seedChristmas();
+        lastTs = 0;
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(frame);
+      } else if (!shouldRun && running) {
+        running = false;
+        activeMode = null;
+        canvas.classList.remove("active");
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = null;
+        sparks = [];
         ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
       }
     }
@@ -2020,10 +2229,14 @@ function subscribeToCoupleRoom(coupleId, user) {
   const knownMsgIds = new Set(state.messages.map((m) => m.id));
   state.unsubs.push(fsMod.onSnapshot(msgQ, (snap) => {
     const list = snap.docs.map((d) => {
-      const data = d.data();
+      const data = d.data() || {};
+      const cleanSenderUid = String(data.senderUid || "").trim();
+      const cleanActorUid = String(data.actorUid || data.lastActorUid || "").trim();
       return {
         id: d.id,
         ...data,
+        senderUid: cleanSenderUid,
+        actorUid: cleanActorUid || cleanSenderUid,
         createdAtMs: tsToMillis(data.createdAt) || tsToMillis(data.updatedAt) || Date.now()
       };
     });
@@ -2060,7 +2273,7 @@ function subscribeToCoupleRoom(coupleId, user) {
     }
     list.forEach((m) => knownMsgIds.add(m.id));
     msgSnapInitialized = true;
-    state.messages = list.slice(-200);
+    state.messages = mergeMessagesWithOutbox(list.slice(-200));
     const delta = state.messages.length - prevCount;
     const shouldScroll = !state.chat.initialScrollDone ||
       state.chat.isNearBottom ||
@@ -2466,11 +2679,19 @@ function getChatPartnerName() {
 
 function getChatPresenceInfo() {
   const isEn = state.lang === "en";
+  const uid = myUid();
+  const linkedPartnerUid = String(state.profile?.partnerUid || "").trim();
   const partner = getPartnerMemberStatus();
-  const now = Date.now();
-  const isTyping = Boolean(partner && (partner.typingUntilMillis || 0) > now);
-  const isOnline = Boolean(
+  const isVerifiedPartner = Boolean(
     partner &&
+    partner.userId &&
+    partner.userId !== uid &&
+    (!linkedPartnerUid || partner.userId === linkedPartnerUid)
+  );
+  const now = Date.now();
+  const isTyping = Boolean(isVerifiedPartner && Number(partner.typingUntilMillis || 0) > now);
+  const isOnline = Boolean(
+    isVerifiedPartner &&
     partner.onlineNow === true &&
     now - Number(partner.lastActiveAtMillis || 0) < 150000
   );
@@ -2485,7 +2706,7 @@ function getChatPresenceInfo() {
       text: isEn ? `Online · ${moodPart}` : `En línea · ${moodPart}`
     };
   }
-  if (partner && Number(partner.lastActiveAtMillis || 0) > 0) {
+  if (isVerifiedPartner && Number(partner.lastActiveAtMillis || 0) > 0) {
     const last = formatLastSeen(partner.lastActiveAtMillis, state.lang);
     return {
       isTyping: false,
@@ -2493,7 +2714,7 @@ function getChatPresenceInfo() {
       text: isEn ? `last seen ${last}` : `últ. vez ${last}`
     };
   }
-  if (partner && (partner.moodEmoji || partner.moodLabel)) {
+  if (isVerifiedPartner && (partner.moodEmoji || partner.moodLabel)) {
     return {
       isTyping: false,
       isOnline: false,
@@ -2511,17 +2732,20 @@ function updateChatPresenceDomOnly() {
   if (state.tab !== "chat") return;
   const elPres = document.getElementById("chat-presence-text");
   const elDot = document.getElementById("chat-partner-online-dot");
-  if (!elPres) return;
+  const elBubble = document.getElementById("chat-typing-bubble");
   const info = getChatPresenceInfo();
-  elPres.textContent = info.text;
-  elPres.classList.toggle("is-active", info.isTyping || info.isOnline);
+  if (elPres) {
+    elPres.textContent = info.text;
+    elPres.classList.toggle("is-active", info.isTyping || info.isOnline);
+  }
   if (elDot) elDot.style.display = info.isOnline || info.isTyping ? "block" : "none";
+  if (elBubble) elBubble.classList.toggle("is-visible", info.isTyping);
 }
 
 function ensureChatPresenceTimer() {
   if (state.tab === "chat") {
     if (!state.chat.presenceTimerId) {
-      state.chat.presenceTimerId = setInterval(updateChatPresenceDomOnly, 2500);
+      state.chat.presenceTimerId = setInterval(updateChatPresenceDomOnly, 1000);
     }
   } else if (state.chat.presenceTimerId) {
     clearInterval(state.chat.presenceTimerId);
@@ -2745,10 +2969,18 @@ async function captureAndSyncWebGps() {
 }
 
 function setTypingActive(active) {
+  if (state.chat.typingIdleTimerId) {
+    clearTimeout(state.chat.typingIdleTimerId);
+    state.chat.typingIdleTimerId = null;
+  }
   if (!isCloudReady()) return;
   const now = Date.now();
   if (active) {
-    if (now - state.chat.lastTypingWriteMs < 2500) return;
+    state.chat.typingIdleTimerId = setTimeout(() => {
+      state.chat.typingIdleTimerId = null;
+      setTypingActive(false);
+    }, 3500);
+    if (now - state.chat.lastTypingWriteMs < 2000) return;
     state.chat.lastTypingWriteMs = now;
   } else {
     if (state.chat.lastTypingWriteMs === 0) return;
@@ -2757,7 +2989,7 @@ function setTypingActive(active) {
   updateMyPresence({
     onlineNow: true,
     lastActiveAtMillis: now,
-    typingUntilMillis: active ? now + 5500 : 0
+    typingUntilMillis: active ? now + 5000 : 0
   });
 }
 
@@ -2807,6 +3039,178 @@ async function sendVirtualHugWithReply() {
     await updateMyPresence({ lastHugAtNow: true });
   }
   return ok;
+}
+
+// ---------------------------------------------------------------------------
+// Persistent Offline Chat Outbox (Tap-to-Retry + Zero-Duplicate Dedup)
+// ---------------------------------------------------------------------------
+const CHAT_OUTBOX_KEY = "amor_diario_chat_outbox_v1";
+let _flushingOutbox = false;
+
+function loadChatOutbox() {
+  try {
+    const raw = localStorage.getItem(CHAT_OUTBOX_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((m) => m && m.id && m.coupleId && m.senderUid) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveChatOutbox(items) {
+  try {
+    const trimmed = Array.isArray(items) ? items.slice(-40) : [];
+    localStorage.setItem(CHAT_OUTBOX_KEY, JSON.stringify(trimmed));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function getScopedOutboxItems() {
+  const uid = myUid();
+  const coupleId = state.profile?.coupleId || "preview";
+  return loadChatOutbox().filter((m) => m.senderUid === uid && m.coupleId === coupleId);
+}
+
+function upsertChatOutboxItem(item) {
+  const all = loadChatOutbox().filter((m) => m.id !== item.id);
+  all.push({ ...item });
+  saveChatOutbox(all);
+}
+
+function removeChatOutboxItem(msgId) {
+  const all = loadChatOutbox().filter((m) => m.id !== msgId);
+  saveChatOutbox(all);
+}
+
+function mergeMessagesWithOutbox(serverList) {
+  const base = Array.isArray(serverList) ? serverList : [];
+  const serverIds = new Set(base.map((m) => m?.id).filter(Boolean));
+  const pending = getScopedOutboxItems().filter((m) => {
+    if (serverIds.has(m.id)) {
+      removeChatOutboxItem(m.id);
+      return false;
+    }
+    return true;
+  });
+  return [...base, ...pending].slice(-200);
+}
+
+function buildChatCloudPayload(localMsg) {
+  const payload = {
+    coupleId: localMsg.coupleId,
+    senderUid: localMsg.senderUid,
+    senderName: localMsg.senderName,
+    memberUids: Array.isArray(localMsg.memberUids) && localMsg.memberUids.length
+      ? localMsg.memberUids
+      : memberUids(),
+    messageText: localMsg.messageText,
+    msgType: localMsg.msgType,
+    heartReaction: false,
+    createdAt: state.fb.fsMod.serverTimestamp(),
+    updatedAt: state.fb.fsMod.serverTimestamp()
+  };
+  if (localMsg.stickerEmoji) payload.stickerEmoji = localMsg.stickerEmoji;
+  if (localMsg.audioBase64) payload.audioBase64 = localMsg.audioBase64;
+  if (localMsg.audioDurationSec !== null && localMsg.audioDurationSec !== undefined) {
+    payload.audioDurationSec = localMsg.audioDurationSec;
+  }
+  if (localMsg.imageBase64) payload.imageBase64 = localMsg.imageBase64;
+  if (localMsg.mediaUrl) payload.mediaUrl = localMsg.mediaUrl;
+  if (localMsg.replyToId) payload.replyToId = localMsg.replyToId;
+  if (localMsg.replyToSenderName) payload.replyToSenderName = localMsg.replyToSenderName;
+  if (localMsg.replyToPreview) payload.replyToPreview = localMsg.replyToPreview;
+  return payload;
+}
+
+async function deliverChatMessageToCloud(localMsg, { silentErrorToast = false } = {}) {
+  if (!isCloudReady()) return false;
+  if (!state.online) {
+    localMsg._localPending = false;
+    localMsg._localFailed = true;
+    localMsg._localQueuedOffline = true;
+    upsertChatOutboxItem(localMsg);
+    state.messages = mergeMessagesWithOutbox(state.messages.filter((m) => m.id !== localMsg.id));
+    if (state.tab === "chat") render();
+    return false;
+  }
+  localMsg._localPending = true;
+  localMsg._localFailed = false;
+  localMsg._localQueuedOffline = false;
+  upsertChatOutboxItem(localMsg);
+  if (state.tab === "chat") render();
+  try {
+    const { db, fsMod } = state.fb;
+    const payload = buildChatCloudPayload(localMsg);
+    await fsMod.setDoc(fsMod.doc(db, "couples", localMsg.coupleId, "messages", localMsg.id), payload);
+    localMsg._localPending = false;
+    localMsg._localFailed = false;
+    localMsg._localQueuedOffline = false;
+    removeChatOutboxItem(localMsg.id);
+    state.syncError = null;
+    persistCache();
+    if (state.tab === "chat") render();
+    return true;
+  } catch (err) {
+    console.warn("Send chat failed:", err);
+    localMsg._localPending = false;
+    localMsg._localFailed = true;
+    upsertChatOutboxItem(localMsg);
+    if (!silentErrorToast) {
+      playSound("ERROR");
+      state.syncError = describeFirebaseError(err, "messages_write");
+      showToast(state.lang === "en"
+        ? "Saved in offline queue · Tap Retry to resend"
+        : "Guardado en cola · Toca Reintentar para reenviar");
+    }
+    persistCache();
+    if (state.tab === "chat") render();
+    return false;
+  }
+}
+
+async function retryChatOutboxMessage(msgId) {
+  const target = getScopedOutboxItems().find((m) => m.id === msgId) ||
+    state.messages.find((m) => m.id === msgId && (m._localFailed || m._localQueuedOffline));
+  if (!target) return;
+  playSound("TAP");
+  const ok = await deliverChatMessageToCloud(target, { silentErrorToast: false });
+  if (ok) {
+    playSound("MSG_SENT");
+    showToast(state.lang === "en" ? "Message sent ✓" : "Mensaje enviado ✓");
+  }
+}
+
+function discardChatOutboxMessage(msgId) {
+  playSound("TAP");
+  removeChatOutboxItem(msgId);
+  state.messages = state.messages.filter((m) => m.id !== msgId);
+  persistCache();
+  render();
+}
+
+async function flushChatOutboxQueue() {
+  if (_flushingOutbox || !isCloudReady() || !state.online) return;
+  const queue = getScopedOutboxItems();
+  if (!queue.length) return;
+  _flushingOutbox = true;
+  let sentCount = 0;
+  try {
+    for (const item of queue) {
+      if (!state.online) break;
+      const ok = await deliverChatMessageToCloud(item, { silentErrorToast: true });
+      if (ok) sentCount += 1;
+    }
+  } finally {
+    _flushingOutbox = false;
+  }
+  if (sentCount > 0) {
+    playSound("MSG_SENT");
+    showToast(state.lang === "en"
+      ? `${sentCount} queued message(s) sent ✓`
+      : `${sentCount} mensaje(s) de la cola enviado(s) ✓`);
+  }
 }
 
 async function sendChatMessage(rawTextOrOpts, legacyStickerEmoji = null) {
@@ -2885,45 +3289,18 @@ async function sendChatMessage(rawTextOrOpts, legacyStickerEmoji = null) {
   state.messages = [...state.messages, localMsg].slice(-200);
   persistCache();
   render();
+  const sendBtn = document.getElementById("chat-send-mic-btn");
+  if (sendBtn && isAnimationsEnabled()) {
+    sendBtn.classList.remove("is-sending-pop");
+    void sendBtn.offsetWidth;
+    sendBtn.classList.add("is-sending-pop");
+    setTimeout(() => sendBtn.classList.remove("is-sending-pop"), 320);
+  }
   scrollChatToBottom();
 
-  setTimeout(() => { state.chat.isSendCooldown = false; }, 450);
+  setTimeout(() => { state.chat.isSendCooldown = false; }, 260);
 
-  if (isCloudReady()) {
-    try {
-      const { db, fsMod } = state.fb;
-      const payload = {
-        coupleId,
-        senderUid: uid,
-        senderName,
-        memberUids: memberUids(),
-        messageText: finalText,
-        msgType,
-        heartReaction: false,
-        createdAt: fsMod.serverTimestamp(),
-        updatedAt: fsMod.serverTimestamp()
-      };
-      if (stickerEmoji) payload.stickerEmoji = stickerEmoji;
-      if (audioBase64) payload.audioBase64 = audioBase64;
-      if (audioDurationSec !== null) payload.audioDurationSec = audioDurationSec;
-      if (imageBase64) payload.imageBase64 = imageBase64;
-      if (mediaUrl) payload.mediaUrl = mediaUrl;
-      if (replyToId) payload.replyToId = replyToId;
-      if (replyToSenderName) payload.replyToSenderName = replyToSenderName;
-      if (replyToPreview) payload.replyToPreview = replyToPreview;
-      await fsMod.setDoc(fsMod.doc(db, "couples", coupleId, "messages", msgId), payload);
-      localMsg._localPending = false;
-      state.syncError = null;
-    } catch (err) {
-      console.warn("Send chat failed:", err);
-      playSound("ERROR");
-      state.syncError = describeFirebaseError(err, "messages_write");
-      showToast(`${state.syncError.code}: ${state.syncError.message}`);
-      render();
-      return false;
-    }
-  }
-  const isLetterSent = msgType === "letter" || String(text || "").startsWith("[CARTA_ROMANTICA]:");
+  const isLetterSent = msgType === "letter" || String(finalText || "").startsWith("[CARTA_ROMANTICA]:");
   playSound(
     msgType === "hug"
       ? "HEARTBEAT"
@@ -2934,7 +3311,19 @@ async function sendChatMessage(rawTextOrOpts, legacyStickerEmoji = null) {
           : "MSG_SENT"
   );
   if (msgType !== "text") triggerHeartPulse();
-  showToast(t(state.lang, "chatSentToast"));
+
+  if (isCloudReady()) {
+    deliverChatMessageToCloud(localMsg, { silentErrorToast: false });
+  } else {
+    setTimeout(() => {
+      localMsg._localPending = false;
+      persistCache();
+      if (state.tab === "chat") render();
+    }, 300);
+  }
+  showToast(state.online
+    ? t(state.lang, "chatSentToast")
+    : (state.lang === "en" ? "Offline · Queued for retry" : "Sin conexión · Guardado en cola"));
   return true;
 }
 
@@ -4214,6 +4603,7 @@ function renderGamesViewWrapper() {
     onToggleSound: () => {
       const next = !isSoundEnabled();
       setSoundEnabled(next);
+      if (!next) stopVarkaSpeech();
       state.prefs.soundEnabled = next;
       savePrefs(state.prefs);
       if (next) playSound("SWITCH_TOGGLE");
@@ -4290,15 +4680,293 @@ function renderGamesViewWrapper() {
   });
 }
 
+function sanitizeLetterMarkdown(raw) {
+  return sanitizeVarkaMarkdown(raw);
+}
+
+// ---------------------------------------------------------------------------
+// Varka 5-Hour Deterministic Letter Widget + Mute-Aware Read-Aloud
+// ---------------------------------------------------------------------------
+const VARKA_WIDGET_STORAGE_KEY = "amor_diario_varka_widget_v1";
+let _varkaSpeaking = false;
+let _varkaCooldownTimerId = null;
+
+function loadVarkaWidgetState() {
+  const nowWin = getVarkaWindowNumber(Date.now());
+  try {
+    const raw = localStorage.getItem(VARKA_WIDGET_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        const sameWindow = Number(parsed.windowNum) === nowWin;
+        return {
+          windowNum: nowWin,
+          offset: sameWindow ? Math.max(0, Number(parsed.offset) || 0) : 0,
+          lastManualSwitchMs: Math.max(0, Number(parsed.lastManualSwitchMs) || 0)
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return { windowNum: nowWin, offset: 0, lastManualSwitchMs: 0 };
+}
+
+function saveVarkaWidgetState(next) {
+  try {
+    localStorage.setItem(VARKA_WIDGET_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+}
+
+function stopVarkaSpeech() {
+  _varkaSpeaking = false;
+  try {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function toggleVarkaSpeech(textToRead) {
+  const isEn = state.lang === "en";
+  if (_varkaSpeaking) {
+    stopVarkaSpeech();
+    render();
+    return;
+  }
+  if (!isSoundEnabled()) {
+    stopVarkaSpeech();
+    showToast(isEn ? "Global Mute is active. Unmute sound to listen." : "El silencio global está activo. Activa el sonido para escuchar.");
+    return;
+  }
+  if (typeof window === "undefined" || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+    showToast(isEn ? "Read-aloud is not supported in this browser." : "Tu navegador no admite lectura en voz alta.");
+    return;
+  }
+  const cleanText = sanitizeVarkaMarkdown(textToRead);
+  if (!cleanText) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(cleanText);
+    utter.lang = isEn ? "en-US" : "es-ES";
+    utter.rate = 0.96;
+    utter.pitch = 1.02;
+    utter.volume = Math.max(0.15, Math.min(1, Number(getSoundVolume()) || 0.85));
+    utter.onend = () => {
+      _varkaSpeaking = false;
+      if (state.tab === "home") render();
+    };
+    utter.onerror = () => {
+      _varkaSpeaking = false;
+      if (state.tab === "home") render();
+    };
+    _varkaSpeaking = true;
+    window.speechSynthesis.speak(utter);
+    render();
+  } catch {
+    _varkaSpeaking = false;
+    showToast(isEn ? "Could not start voice playback." : "No se pudo iniciar la lectura en voz alta.");
+  }
+}
+
+function renderVarkaWidgetCard() {
+  const isEn = state.lang === "en";
+  const now = Date.now();
+  const widgetState = loadVarkaWidgetState();
+  const baseIdx = getVarkaWindowIndex(now, LOVE_LETTERS_CATALOG.length);
+  const letterIdx = (baseIdx + widgetState.offset) % LOVE_LETTERS_CATALOG.length;
+  const letter = LOVE_LETTERS_CATALOG[letterIdx] || LOVE_LETTERS_CATALOG[0];
+  const partnerName = state.profile?.girlfriendNickname || state.profile?.girlfriendName || (isEn ? "my love" : "mi amor");
+  const myName = state.user?.displayName?.split(" ")[0] || state.profile?.boyfriendName || (isEn ? "Me" : "Yo");
+
+  const titleClean = sanitizeVarkaMarkdown(letter.title);
+  const bodyClean = sanitizeVarkaMarkdown(formatLoveText(letter.text, partnerName, myName));
+  const signClean = sanitizeVarkaMarkdown(formatLoveText(letter.signOff, partnerName, myName));
+  const speechEntry = VARKA_SPEECH_LINES[letterIdx % VARKA_SPEECH_LINES.length];
+  const speechText = sanitizeVarkaMarkdown(isEn ? speechEntry.en : speechEntry.es);
+  const remainingAuto = formatVarkaCountdown(getRemainingVarkaWindowMs(now), state.lang);
+
+  const cooldownRemMs = Math.max(0, VARKA_MANUAL_COOLDOWN_MS - (now - widgetState.lastManualSwitchMs));
+  const inCooldown = cooldownRemMs > 0;
+  const cooldownSec = Math.ceil(cooldownRemMs / 1000);
+
+  if (inCooldown && !_varkaCooldownTimerId) {
+    _varkaCooldownTimerId = setTimeout(() => {
+      _varkaCooldownTimerId = null;
+      if (state.tab === "home") render();
+    }, Math.min(1000, cooldownRemMs + 40));
+  }
+
+  const switchBtn = el("button", {
+    type: "button",
+    class: "btn btn-secondary",
+    disabled: inCooldown,
+    "data-testid": "varka_switch_letter_btn",
+    text: inCooldown
+      ? (isEn ? `⏳ Wait ${cooldownSec}s…` : `⏳ Espera ${cooldownSec}s…`)
+      : (isEn ? "🔄 Next letter" : "🔄 Cambiar carta"),
+    onclick: () => {
+      const clickNow = Date.now();
+      const cur = loadVarkaWidgetState();
+      if (clickNow - cur.lastManualSwitchMs < VARKA_MANUAL_COOLDOWN_MS) return;
+      stopVarkaSpeech();
+      playSound("FLIP");
+      saveVarkaWidgetState({
+        windowNum: getVarkaWindowNumber(clickNow),
+        offset: (cur.offset + 1) % LOVE_LETTERS_CATALOG.length,
+        lastManualSwitchMs: clickNow
+      });
+      render();
+    }
+  });
+
+  const speakBtn = el("button", {
+    type: "button",
+    class: `btn ${_varkaSpeaking ? "btn-primary" : "btn-secondary"}`,
+    "data-testid": "varka_speak_btn",
+    text: !isSoundEnabled()
+      ? (isEn ? "🔇 Muted" : "🔇 Silenciado")
+      : _varkaSpeaking
+        ? (isEn ? "⏹ Stop voice" : "⏹ Detener voz")
+        : (isEn ? "🔊 Read aloud" : "🔊 Leer en voz alta"),
+    onclick: () => {
+      toggleVarkaSpeech(`${titleClean}. ${bodyClean}. ${speechText}`);
+    }
+  });
+
+  const sendBtn = el("button", {
+    type: "button",
+    class: "btn btn-primary",
+    "data-testid": "varka_send_letter_btn",
+    text: isEn ? "💌 Send to chat" : "💌 Enviar al chat",
+    onclick: async () => {
+      stopVarkaSpeech();
+      const formattedMsg = `✨ Varka · ${titleClean}\n\n${bodyClean}\n\n${signClean}`;
+      await sendChatMessage({
+        text: formattedMsg,
+        msgType: "letter",
+        skipReply: true
+      });
+      setTab("chat");
+    }
+  });
+
+  return el("section", {
+    class: "card stack-sm varka-widget-card",
+    "data-testid": "varka_widget_card"
+  }, [
+    el("div", { class: "varka-widget-head" }, [
+      el("div", { class: "varka-widget-title-wrap" }, [
+        el("div", { class: "varka-widget-avatar", "aria-hidden": "true", text: "✨" }),
+        el("div", {}, [
+          el("h3", { class: "card-title", text: isEn ? "Varka's Letter" : "Carta de Varka" }),
+          el("p", {
+            class: "card-subtitle",
+            text: isEn ? "Auto-rotates every 5 hours" : "Rota automáticamente cada 5 horas"
+          })
+        ])
+      ]),
+      el("span", {
+        class: "varka-window-pill",
+        text: isEn ? `⏱ Next in ${remainingAuto}` : `⏱ Cambio en ${remainingAuto}`
+      })
+    ]),
+    el("div", { class: "varka-letter-box" }, [
+      el("div", { class: "varka-letter-title", text: `${letter.emoji || "💌"} ${titleClean}` }),
+      el("div", { class: "varka-letter-body", text: bodyClean }),
+      el("div", { class: "varka-letter-sign", text: signClean })
+    ]),
+    el("div", { class: "varka-speech-line" }, [
+      el("span", { class: "varka-speech-tag", text: "✨ Varka:" }),
+      el("span", { text: `“${speechText}”` })
+    ]),
+    el("div", { class: "varka-widget-actions" }, [switchBtn, speakBtn, sendBtn])
+  ]);
+}
+
+function isVarkaMessage(msg, textOverride = null) {
+  if (!msg) return false;
+  if (msg.isVarka === true) return true;
+  const msgType = String(msg.msgType || "").trim().toLowerCase();
+  if (msgType === "varka" || msgType === "varka_ai" || msgType === "cupido_ai") return true;
+  const senderToken = String(msg.senderUid || "").trim().toLowerCase();
+  const actorToken = String(msg.actorUid || msg.lastActorUid || "").trim().toLowerCase();
+  const aiTokens = new Set(["varka", "varka_ai", "varka-ai", "cupido", "cupido_ai", "ai_assistant"]);
+  if (aiTokens.has(senderToken) || aiTokens.has(actorToken)) return true;
+  const senderNameLower = String(msg.senderName || "").trim().toLowerCase();
+  if (senderNameLower === "varka" || senderNameLower === "varka ia" || senderNameLower === "varka ai") return true;
+  const body = String(textOverride ?? msg.messageText ?? "")
+    .replace(/^\[CARTA_ROMANTICA\]:\s*/i, "")
+    .replace(/^\[DUELO_PREGUNTAS\]:\s*/i, "")
+    .trim();
+  return /^(?:✨\s*varka\b|🧠\s*consejo\s+varka\b|🎤\s*dueto\s+varka\b|🗓️\s*plan\s+de\s+cita\s+varka\b|\[varka(?:_ai)?\]:?)/i.test(body);
+}
+
+function resolveChatAuthorMeta(msg, uid, partnerName, isEn, textOverride = null) {
+  const rawSenderUid = String(msg?.senderUid || "").trim();
+  const rawActorUid = String(msg?.actorUid || msg?.lastActorUid || rawSenderUid).trim();
+  const varka = isVarkaMessage(msg, textOverride);
+  if (varka) {
+    const sharerName = rawSenderUid && rawSenderUid === uid
+      ? (isEn ? "you" : "ti")
+      : (String(msg?.senderName || "").trim() || partnerName || "");
+    const aiTokens = new Set(["varka", "varka_ai", "varka-ai", "cupido", "cupido_ai", "ai_assistant"]);
+    const hasHumanSharer = Boolean(rawSenderUid && !aiTokens.has(rawSenderUid.toLowerCase()));
+    return {
+      role: "varka",
+      mine: false,
+      isVarka: true,
+      isSystem: false,
+      rawSenderUid,
+      rawActorUid,
+      displayAuthor: isEn ? "✨ Varka AI" : "✨ Varka IA",
+      sharedByLabel: hasHumanSharer && sharerName
+        ? (isEn ? `Shared by ${sharerName}` : `Compartido por ${sharerName}`)
+        : ""
+    };
+  }
+  if (!rawSenderUid) {
+    return {
+      role: "system",
+      mine: false,
+      isVarka: false,
+      isSystem: true,
+      rawSenderUid: "",
+      rawActorUid,
+      displayAuthor: isEn ? "Amor Diario" : "Amor Diario",
+      sharedByLabel: ""
+    };
+  }
+  const mine = Boolean(uid && rawSenderUid === uid);
+  return {
+    role: mine ? "mine" : "partner",
+    mine,
+    isVarka: false,
+    isSystem: false,
+    rawSenderUid,
+    rawActorUid,
+    displayAuthor: String(msg?.senderName || "").trim() || (mine ? t(state.lang, "weeklyMine") : partnerName),
+    sharedByLabel: ""
+  };
+}
+
 async function saveChatLetterToJar(msg) {
-  const cleaned = String(msg.messageText || "")
+  const stripped = String(msg.messageText || "")
     .replace(/^\[CARTA_ROMANTICA\]:/, "")
     .replace(/^\[DUELO_PREGUNTAS\]:/, "")
     .trim();
-  const title = state.lang === "en"
-    ? `Letter from ${msg.senderName || "Partner"}`
-    : `Carta de ${msg.senderName || "Tu pareja"}`;
-  await saveChatMemoryItem({ memoryType: "note", title, body: cleaned, emoji: "💌" });
+  const cleaned = sanitizeLetterMarkdown(stripped);
+  const varka = isVarkaMessage(msg, stripped);
+  const title = varka
+    ? (state.lang === "en" ? "Special letter from Varka AI" : "Carta especial de Varka IA")
+    : (state.lang === "en"
+      ? `Letter from ${msg.senderName || "Partner"}`
+      : `Carta de ${msg.senderName || "Tu pareja"}`);
+  await saveChatMemoryItem({ memoryType: "note", title, body: cleaned, emoji: varka ? "✨" : "💌" });
 }
 
 async function saveChatNoteItToGallery(msg) {
@@ -5615,8 +6283,11 @@ function visibleNavItems() {
   return items;
 }
 
+const _tabTransition = { dir: "none", startedAt: 0, timerId: null };
+
 function setTab(tabId) {
-  if (state.tab === "games" && tabId !== "games") {
+  const prevTab = state.tab;
+  if (prevTab === "games" && tabId !== "games") {
     stopGamesRuntime();
     state.games.karaokePlaying = false;
     state.games.fitnessRunning = false;
@@ -5626,7 +6297,7 @@ function setTab(tabId) {
       state.games.karaokeRecSec = 0;
     }
   }
-  if (state.tab === "chat" && tabId !== "chat") {
+  if (prevTab === "chat" && tabId !== "chat") {
     setTypingActive(false);
     voicePlayer.stop();
     state.chat.playingMessageId = null;
@@ -5638,10 +6309,29 @@ function setTab(tabId) {
     state.chat.showHeaderMenu = false;
     state.chat.activeReactionPickerId = null;
   }
-  if (state.tab === "couple" && tabId !== "couple") {
+  if (prevTab === "couple" && tabId !== "couple") {
     detachCoupleTabListeners();
   }
-  if (state.tab !== tabId) playTabSound(tabId);
+  if (prevTab !== tabId) {
+    playTabSound(tabId);
+    const navItems = getNavItems();
+    const prevIdx = navItems.findIndex((i) => i.id === prevTab);
+    const nextIdx = navItems.findIndex((i) => i.id === tabId);
+    _tabTransition.dir = (prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx)
+      ? (nextIdx > prevIdx ? "forward" : "backward")
+      : "fade";
+    _tabTransition.startedAt = performance.now();
+    if (_tabTransition.timerId) clearTimeout(_tabTransition.timerId);
+    _tabTransition.timerId = setTimeout(() => {
+      _tabTransition.dir = "none";
+      _tabTransition.timerId = null;
+      const cur = document.querySelector("#view-root > .view-stack.is-tab-entering");
+      if (cur) {
+        cur.classList.remove("is-tab-entering", "is-tab-fade", "is-tab-forward", "is-tab-backward");
+        cur.style.animationDelay = "";
+      }
+    }, 280);
+  }
   state.tab = tabId;
   if (tabId === "couple") {
     attachCoupleTabListeners();
@@ -5905,6 +6595,8 @@ function renderHomeView() {
       ]),
       el("span", { style: { fontSize: "1.6rem" }, text: "→" })
     ]),
+
+    renderVarkaWidgetCard(),
 
     // Weekly Scoreboard + Quick Mood Grid
     el("div", { class: "grid-2" }, [
@@ -6451,14 +7143,18 @@ function renderChatView() {
         msgItems.push(el("div", { class: "chat-date-pill", text: formatChatDateHeader(m.createdAtMs, state.lang) }));
       }
 
-      const mine = m.senderUid === uid;
-      const msgKey = m.id || `${index}_${m.senderUid}`;
+      const msgKey = m.id || `${index}_${String(m.senderUid || m.actorUid || "anon")}`;
       const editDoc = chatEditsMap.get(m.id);
-      const validEdit = editDoc && editDoc.authorUid === m.senderUid && editDoc.body ? editDoc : null;
+      const validEdit = editDoc && m.senderUid && editDoc.authorUid === m.senderUid && editDoc.body ? editDoc : null;
       const effectiveMessageText = validEdit ? validEdit.body : m.messageText;
       const editedTimeText = validEdit?.eventTimestamp
         ? new Date(validEdit.eventTimestamp).toLocaleTimeString(state.lang, { hour: "2-digit", minute: "2-digit" })
         : "";
+      const authorMeta = resolveChatAuthorMeta(m, uid, partnerName, isEn, effectiveMessageText);
+      const mine = authorMeta.mine;
+      const isVarka = authorMeta.isVarka;
+      const isSystem = authorMeta.isSystem;
+      const roleClass = authorMeta.role;
       const isSpecialLetter = m.msgType === "letter" || String(effectiveMessageText || "").startsWith("[CARTA_ROMANTICA]:");
       const isQuizDuel = m.msgType === "quiz" || String(effectiveMessageText || "").startsWith("[DUELO_PREGUNTAS]:");
       const isVoice = m.msgType === "voice" && Boolean(m.audioBase64);
@@ -6467,9 +7163,9 @@ function renderChatView() {
       const isVideoCall = m.msgType === "video_call";
       const isVoiceCall = m.msgType === "voice_call" || m.msgType === "call_invite";
       const isStickerOnly = m.msgType === "sticker" && Boolean(m.stickerEmoji);
-      const canEditMsg = mine && !isVoice && !isNoteIt && !isStickerOnly && !isVideoCall && !isVoiceCall && Boolean(m.id);
-      const canDeleteMsg = mine && Boolean(m.id);
-      const isSpecialBubble = isSpecialLetter || isQuizDuel || isVideoCall || isVoiceCall;
+      const canEditMsg = mine && !isVarka && !isVoice && !isNoteIt && !isStickerOnly && !isVideoCall && !isVoiceCall && Boolean(m.id);
+      const canDeleteMsg = (mine || (isVarka && authorMeta.rawSenderUid === uid)) && Boolean(m.id);
+      const isSpecialBubble = isSpecialLetter || isVarka || isQuizDuel || isVideoCall || isVoiceCall;
       const activeReaction = (m.reactionEmoji && String(m.reactionEmoji).trim()) || (m.heartReaction ? "❤️" : null);
       const showPicker = state.chat.activeReactionPickerId === msgKey;
       const isPlayingVoice = state.chat.playingMessageId === m.id;
@@ -6480,7 +7176,10 @@ function renderChatView() {
       const timeText = m.createdAtMs ? new Date(m.createdAtMs).toLocaleTimeString(state.lang, { hour: "2-digit", minute: "2-digit" }) : (isEn ? "Now" : "Ahora");
 
       const contentNodes = [];
-      contentNodes.push(el("div", { class: "chat-sender-name", text: m.senderName || (mine ? t(state.lang, "weeklyMine") : partnerName) }));
+      contentNodes.push(el("div", { class: `chat-sender-name${isVarka ? " is-varka" : ""}`, text: authorMeta.displayAuthor }));
+      if (authorMeta.sharedByLabel) {
+        contentNodes.push(el("div", { class: "chat-varka-shared-by", text: authorMeta.sharedByLabel }));
+      }
 
       if (m.replyToPreview) {
         contentNodes.push(el("button", {
@@ -6572,11 +7271,19 @@ function renderChatView() {
           ])
         ]));
       } else {
-        const displayBody = String(effectiveMessageText || "")
+        const rawStripped = String(effectiveMessageText || "")
           .replace(/^\[CARTA_ROMANTICA\]:/, "")
           .replace(/^\[DUELO_PREGUNTAS\]:/, "")
+          .replace(/^\[VARKA(?:_AI)?\]:?/i, "")
           .trim();
-        if (isSpecialLetter) {
+        const displayBody = (isSpecialLetter || isVarka)
+          ? sanitizeLetterMarkdown(rawStripped)
+          : rawStripped;
+        if (isVarka && isSpecialLetter) {
+          contentNodes.push(el("div", { class: "chat-badge-label", text: isEn ? "Varka special letter" : "Carta especial de Varka" }));
+        } else if (isVarka) {
+          contentNodes.push(el("div", { class: "chat-badge-label", text: isEn ? "Varka AI card" : "Tarjeta de Varka IA" }));
+        } else if (isSpecialLetter) {
           contentNodes.push(el("div", { class: "chat-badge-label", text: isEn ? "Special letter" : "Carta especial" }));
         } else if (isQuizDuel) {
           contentNodes.push(el("div", { class: "chat-badge-label", text: isEn ? "Couple challenge" : "Reto de pareja" }));
@@ -6585,7 +7292,7 @@ function renderChatView() {
         } else if (m.msgType === "plan") {
           contentNodes.push(el("div", { class: "chat-badge-label", text: isEn ? "Date plan" : "Plan de cita" }));
         }
-        contentNodes.push(el("div", { class: `chat-body-text${isSpecialLetter ? " is-letter" : ""}`, text: displayBody }));
+        contentNodes.push(el("div", { class: `chat-body-text${isSpecialLetter || isVarka ? " is-letter" : ""}`, text: displayBody }));
       }
 
       contentNodes.push(el("div", { class: "chat-bubble-footer" }, [
@@ -6596,9 +7303,17 @@ function renderChatView() {
             text: `${isEn ? "edited" : "editado"} · ${editedTimeText}`
           }) : null,
           mine ? el("span", {
-            class: `chat-seen-tick${isSeenByPartner ? " is-seen" : ""}`,
-            "aria-label": isSeenByPartner ? (isEn ? "Seen" : "Visto") : (isEn ? "Sent" : "Enviado"),
-            text: m._localPending ? "✓" : (isSeenByPartner ? `✓✓ ${isEn ? "Seen" : "Visto"}` : "✓✓")
+            class: `chat-seen-tick${isSeenByPartner ? " is-seen" : ""}${m._localFailed ? " is-failed" : ""}`,
+            "aria-label": m._localFailed
+              ? (isEn ? "Failed to send" : "Error al enviar")
+              : m._localPending
+                ? (isEn ? "Sending" : "Enviando")
+                : (isSeenByPartner ? (isEn ? "Seen" : "Visto") : (isEn ? "Sent" : "Enviado")),
+            text: m._localFailed
+              ? "!"
+              : m._localPending
+                ? "⏱"
+                : (isSeenByPartner ? `✓✓ ${isEn ? "Seen" : "Visto"}` : "✓✓")
           }) : null,
           activeReaction ? el("button", {
             type: "button",
@@ -6612,6 +7327,28 @@ function renderChatView() {
             }
           }) : null
         ]),
+        (mine && (m._localFailed || m._localQueuedOffline)) ? el("div", { class: "chat-retry-bar" }, [
+          el("button", {
+            type: "button",
+            class: "chat-retry-btn",
+            "data-testid": "chat_retry_msg_btn",
+            text: isEn ? "↻ Retry" : "↻ Reintentar",
+            onclick: (e) => {
+              e.stopPropagation();
+              retryChatOutboxMessage(m.id);
+            }
+          }),
+          el("button", {
+            type: "button",
+            class: "chat-discard-btn",
+            "aria-label": isEn ? "Discard failed message" : "Descartar mensaje",
+            text: "✕",
+            onclick: (e) => {
+              e.stopPropagation();
+              discardChatOutboxMessage(m.id);
+            }
+          })
+        ]) : null,
         el("div", { class: "chat-footer-actions" }, [
           el("button", {
             type: "button",
@@ -6712,16 +7449,22 @@ function renderChatView() {
         : undefined;
       msgItems.push(el("div", {
         id: `chat-msg-${m.id}`,
-        class: `chat-msg-col ${mine ? "mine" : "partner"}${isEntering ? " is-entering" : ""}${isEntering && isStickerOnly ? " is-sticker-enter" : ""}${isEntering && isHug ? " is-hug-enter" : ""}${isEntering && isSpecialBubble ? " is-special-enter" : ""}${state.chat.highlightMsgId === m.id ? " is-highlight" : ""}`,
+        class: `chat-msg-col ${roleClass}${isVarka ? " is-varka" : ""}${isSystem ? " is-system" : ""}${isEntering ? " is-entering" : ""}${isEntering && isStickerOnly ? " is-sticker-enter" : ""}${isEntering && isHug ? " is-hug-enter" : ""}${isEntering && isSpecialBubble ? " is-special-enter" : ""}${getOptimisticSendClass(m)}${state.chat.highlightMsgId === m.id ? " is-highlight" : ""}`,
+        "data-sender-role": roleClass,
+        "data-sender-uid": authorMeta.rawSenderUid || "",
+        "data-actor-uid": authorMeta.rawActorUid || "",
         style: enterDelayStyle
       }, [
         reactionPicker,
-        el("div", { class: "chat-msg-line" }, [
-          (!mine && state.chat.showBubbleAvatars)
-            ? renderChatAvatar(m.senderName || partnerName, resolvedPartnerB64, resolvedPartnerUrl, true)
+        el("div", { class: `chat-msg-line ${roleClass}` }, [
+          isVarka
+            ? el("div", { class: "chat-avatar sm chat-varka-avatar", "aria-hidden": "true", text: "✨" })
+            : null,
+          (!mine && !isVarka && !isSystem && state.chat.showBubbleAvatars)
+            ? renderChatAvatar(authorMeta.displayAuthor, resolvedPartnerB64, resolvedPartnerUrl, true)
             : null,
           el("div", {
-            class: `chat-bubble-v2${isHug ? " is-hug" : ""}${isSpecialBubble ? " is-special" : ""}`,
+            class: `chat-bubble-v2 ${roleClass}${isHug ? " is-hug" : ""}${isSpecialBubble ? " is-special" : ""}${isVarka ? " is-varka" : ""}`,
             onclick: () => {
               playSound("CARD_OPEN");
               state.chat.showHeaderMenu = false;
@@ -6729,13 +7472,25 @@ function renderChatView() {
               render();
             }
           }, contentNodes),
-          (mine && state.chat.showBubbleAvatars)
-            ? renderChatAvatar(m.senderName || "Tú", resolvedSelfB64, resolvedSelfUrl, true)
+          (mine && !isVarka && state.chat.showBubbleAvatars)
+            ? renderChatAvatar(authorMeta.displayAuthor || "Tú", resolvedSelfB64, resolvedSelfUrl, true)
             : null
         ])
       ]));
     });
   }
+
+  msgItems.push(el("div", {
+    id: "chat-typing-bubble",
+    class: `chat-typing-bubble${presence.isTyping ? " is-visible" : ""}`,
+    role: "status",
+    "aria-live": "polite"
+  }, [
+    el("div", { class: "chat-typing-dots", "aria-hidden": "true" }, [
+      el("span"), el("span"), el("span")
+    ]),
+    el("span", { text: isEn ? `${partnerName} is typing…` : `${partnerName} está escribiendo…` })
+  ]));
 
   const messagesBox = el("div", {
     id: "chat-messages-box",
@@ -7009,6 +7764,28 @@ function renderChatView() {
         class: "chat-banner-strip offline",
         text: isEn ? "Offline · Messages will sync when back online" : "Sin conexión · Tus mensajes se enviarán al volver la red"
       }) : null,
+
+      (() => {
+        const queuedCount = getScopedOutboxItems().filter((m) => m._localFailed || m._localQueuedOffline).length;
+        return queuedCount > 0 ? el("div", {
+          class: "chat-banner-strip offline chat-outbox-strip",
+          "data-testid": "chat_outbox_banner"
+        }, [
+          el("span", {
+            text: isEn
+              ? `${queuedCount} pending message(s) in queue`
+              : `${queuedCount} mensaje(s) pendiente(s) en cola`
+          }),
+          el("button", {
+            type: "button",
+            class: "chat-retry-btn compact",
+            "data-testid": "chat_flush_outbox_btn",
+            disabled: !state.online,
+            text: isEn ? "↻ Send all" : "↻ Enviar todo",
+            onclick: () => flushChatOutboxQueue()
+          })
+        ]) : null;
+      })(),
 
       state.chat.voiceError ? el("div", { class: "chat-banner-strip error" }, [
         el("span", { text: state.chat.voiceError }),
@@ -7627,6 +8404,19 @@ function renderSettingsView() {
     }
   });
 
+  const seasonalToggle = el("input", {
+    type: "checkbox",
+    checked: state.prefs.seasonalEffectsEnabled !== false,
+    "data-testid": "settings_seasonal_switch",
+    onchange: (e) => {
+      state.prefs.seasonalEffectsEnabled = e.target.checked;
+      savePrefs(state.prefs);
+      playSound("SWITCH_TOGGLE");
+      syncSeasonalState();
+      render();
+    }
+  });
+
   const soundToggle = el("input", {
     type: "checkbox",
     checked: isSoundEnabled(),
@@ -7634,6 +8424,7 @@ function renderSettingsView() {
     onchange: (e) => {
       const enabled = e.target.checked;
       setSoundEnabled(enabled);
+      if (!enabled) stopVarkaSpeech();
       if (enabled) playSound("SWITCH_TOGGLE");
       render();
     }
@@ -7680,6 +8471,7 @@ function renderSettingsView() {
       setAnimationsEnabled(e.target.checked);
       playSound("SWITCH_TOGGLE");
       syncSnowState();
+      syncSeasonalState();
       render();
     }
   });
@@ -7986,6 +8778,26 @@ function renderSettingsView() {
           el("div", { style: { fontSize: "0.8rem", color: "var(--text-muted)" }, text: t(state.lang, "settingsSnowSub") })
         ]),
         el("label", { class: "switch" }, [snowToggle, el("span", { class: "slider" })])
+      ]),
+
+      el("div", { class: "toggle-row" }, [
+        el("div", {}, [
+          el("div", {
+            style: { fontWeight: "700" },
+            text: state.lang === "en" ? "🎄✨ Holiday animations" : "🎄✨ Animaciones de Navidad y Año Nuevo"
+          }),
+          el("div", {
+            style: { fontSize: "0.8rem", color: "var(--text-muted)" },
+            text: state.prefs.seasonalEffectsEnabled !== false
+              ? (seasonalController.getActiveMode() === "christmas"
+                ? (state.lang === "en" ? "Active today · Soft snow & Christmas lights" : "Activa hoy · Nieve suave y luces navideñas")
+                : seasonalController.getActiveMode() === "new_year"
+                  ? (state.lang === "en" ? "Active today · Soft New Year fireworks" : "Activa hoy · Fuegos artificiales suaves de Año Nuevo")
+                  : (state.lang === "en" ? "Auto-activates on Dec 25 and Dec 31" : "Se activa sola el 25 y el 31 de diciembre"))
+              : (state.lang === "en" ? "Disabled · No seasonal overlay" : "Desactivadas · Sin capa festiva")
+          })
+        ]),
+        el("label", { class: "switch" }, [seasonalToggle, el("span", { class: "slider" })])
       ]),
 
       el("div", { class: "toggle-row" }, [
@@ -8569,6 +9381,11 @@ function syncSnowState() {
   snowController.sync(showSnow);
 }
 
+function syncSeasonalState() {
+  const showSeasonal = isAnimationsEnabled() && state.prefs.seasonalEffectsEnabled !== false;
+  seasonalController.sync(showSeasonal);
+}
+
 let _renderRafId = 0;
 function scheduleRender() {
   if (_renderRafId) return;
@@ -8608,6 +9425,17 @@ function render() {
   else if (state.tab === "settings") view = renderSettingsView();
   else view = renderHomeView();
 
+  if (_tabTransition.dir !== "none" && isAnimationsEnabled() && view?.classList) {
+    const elapsed = Math.max(0, performance.now() - _tabTransition.startedAt);
+    if (elapsed < 260) {
+      view.classList.add("is-tab-entering", `is-tab-${_tabTransition.dir}`);
+      if (elapsed > 8) {
+        view.style.animationDelay = `-${Math.round(elapsed)}ms`;
+      }
+    } else {
+      _tabTransition.dir = "none";
+    }
+  }
   root.replaceChildren(view);
   if (focusId) {
     const nextEl = document.getElementById(focusId);
@@ -8619,6 +9447,7 @@ function render() {
     }
   }
   syncSnowState();
+  syncSeasonalState();
   ensureChatPresenceTimer();
   renderScreenInvasionOverlay();
 }
@@ -8639,24 +9468,30 @@ render();
 window.addEventListener("online", () => {
   state.online = true;
   updateMyPresence({ onlineNow: true, lastActiveAtMillis: Date.now() });
+  flushChatOutboxQueue();
   render();
 });
 window.addEventListener("offline", () => { state.online = false; render(); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     setTypingActive(false);
+    stopVarkaSpeech();
     voicePlayer.stop();
     ambientBg.update();
+    syncSeasonalState();
     renderScreenInvasionOverlay();
     updateMyPresence({ onlineNow: false, lastActiveAtMillis: Date.now(), typingUntilMillis: 0 });
   } else {
     ambientBg.update();
+    syncSeasonalState();
     renderScreenInvasionOverlay();
     updateMyPresence({ onlineNow: true, lastActiveAtMillis: Date.now() });
     if (state.tab === "chat") markLatestPartnerMessagesRead();
   }
 });
 window.addEventListener("pagehide", () => {
+  setTypingActive(false);
+  stopVarkaSpeech();
   voiceRecorder.stopSilently();
   voicePlayer.stop();
   updateMyPresence({ onlineNow: false, lastActiveAtMillis: Date.now(), typingUntilMillis: 0 });

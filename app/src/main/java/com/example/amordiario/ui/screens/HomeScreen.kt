@@ -26,9 +26,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedVisibility
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryStd
@@ -44,6 +48,7 @@ import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.AlertDialog
@@ -61,6 +66,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -73,6 +79,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush as UiBrush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -121,6 +128,8 @@ import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.LocalSoundManager
 import com.example.amordiario.util.RealWeatherData
+import kotlinx.coroutines.delay
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -157,6 +166,8 @@ fun HomeScreen(
     onLogDailyMood: (emoji: String, label: String, note: String?, timeSlot: String) -> Unit,
     onSendVirtualHug: () -> Unit,
     onNewSurpriseMessage: () -> Unit,
+    varkaLastSwitchMs: Long = 0L,
+    soundMuted: Boolean = false,
     onSendLetterToChat: (LoveMessage) -> Unit,
     onSaveLetterToJar: (LoveMessage) -> Unit,
     onSubmitBlindAnswer: (dayKey: String, questionId: String, questionText: String, answerText: String) -> Unit,
@@ -1929,27 +1940,133 @@ fun HomeScreen(
     }
 
     if (openLetterModal) {
-        val formattedBody = CoupleContentRepository.formatLoveText(featuredMessage.text, partnerName, myName)
-        val formattedSign = CoupleContentRepository.formatLoveText(featuredMessage.signOff, partnerName, myName)
+        val context = LocalContext.current
+        var modalNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        var isSpeakingVarka by remember { mutableStateOf(false) }
+        var ttsReady by remember { mutableStateOf(false) }
+        val varkaTts = remember(context) {
+            var engine: TextToSpeech? = null
+            engine = TextToSpeech(context.applicationContext) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    runCatching { engine?.language = Locale("es", "MX") }
+                    ttsReady = true
+                }
+            }
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                    isSpeakingVarka = true
+                }
+                override fun onDone(utteranceId: String?) {
+                    isSpeakingVarka = false
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    isSpeakingVarka = false
+                }
+            })
+            engine
+        }
+        DisposableEffect(Unit) {
+            onDispose {
+                runCatching {
+                    varkaTts.stop()
+                    varkaTts.shutdown()
+                }
+            }
+        }
+        LaunchedEffect(soundMuted) {
+            if (soundMuted && isSpeakingVarka) {
+                runCatching { varkaTts.stop() }
+                isSpeakingVarka = false
+            }
+        }
+        LaunchedEffect(openLetterModal) {
+            while (true) {
+                modalNowMs = System.currentTimeMillis()
+                delay(1000L)
+            }
+        }
+
+        val cleanBody = remember(featuredMessage.text, partnerName, myName) {
+            CoupleContentRepository.formatLoveText(featuredMessage.text, partnerName, myName)
+                .replace("**", "")
+                .trim()
+        }
+        val formattedSign = remember(featuredMessage.signOff, partnerName, myName) {
+            CoupleContentRepository.formatLoveText(featuredMessage.signOff, partnerName, myName)
+                .replace("**", "")
+                .trim()
+        }
+        val speechResIds = remember {
+            listOf(
+                R.string.varka_speech_0,
+                R.string.varka_speech_1,
+                R.string.varka_speech_2,
+                R.string.varka_speech_3,
+                R.string.varka_speech_4,
+                R.string.varka_speech_5,
+                R.string.varka_speech_6,
+                R.string.varka_speech_7
+            )
+        }
+        val speechIdx = remember(featuredMessage.id) {
+            ((featuredMessage.id.hashCode() and 0x7fffffff) % speechResIds.size)
+        }
+        val varkaSpeechLine = stringResource(speechResIds[speechIdx])
+
+        val fiveHourMs = 5L * 60L * 60L * 1000L
+        val nextRotateInMs = fiveHourMs - (modalNowMs % fiveHourMs)
+        val rotateHours = nextRotateInMs / 3_600_000L
+        val rotateMins = (nextRotateInMs % 3_600_000L) / 60_000L
+
+        val cooldownRemainingMs = (8_000L - (modalNowMs - varkaLastSwitchMs)).coerceAtLeast(0L)
+        val cooldownSec = ((cooldownRemainingMs + 999L) / 1000L).toInt()
+        val isSwitchCooldown = cooldownRemainingMs > 0L
 
         AlertDialog(
             onDismissRequest = {
                 soundManager?.play(AppSoundEffect.TAP)
+                runCatching { varkaTts.stop() }
+                isSpeakingVarka = false
                 openLetterModal = false
             },
             shape = amorCardShape(),
             icon = { Text(featuredMessage.emoji, fontSize = 32.sp) },
             title = {
-                Text(
-                    featuredMessage.title,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontFamily = AmorDisplayLetterFont),
-                    fontWeight = FontWeight.Bold
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        featuredMessage.title,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontFamily = AmorDisplayLetterFont),
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.varka_next_rotation_fmt, rotateHours.toInt(), rotateMins.toInt()),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                    ) {
+                        Text(
+                            text = "“$varkaSpeechLine”",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = AmorMetaSnasmFont),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
                     Text(
-                        formattedBody,
+                        cleanBody,
                         style = MaterialTheme.typography.bodyLarge.copy(fontFamily = AmorDisplayLetterFont)
                     )
                     Text(
@@ -1958,6 +2075,55 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
                     )
+                    OutlinedButton(
+                        onClick = {
+                            if (soundMuted) {
+                                soundManager?.play(AppSoundEffect.TAP)
+                                return@OutlinedButton
+                            }
+                            if (isSpeakingVarka) {
+                                runCatching { varkaTts.stop() }
+                                isSpeakingVarka = false
+                            } else if (ttsReady) {
+                                soundManager?.play(AppSoundEffect.TAP)
+                                val spoken = "$varkaSpeechLine. $cleanBody"
+                                runCatching {
+                                    varkaTts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "varka_${featuredMessage.id}")
+                                }
+                            }
+                        },
+                        enabled = !soundMuted && ttsReady,
+                        shape = amorControlShape(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("letter_modal_tts_button")
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                soundMuted -> Icons.AutoMirrored.Filled.VolumeOff
+                                isSpeakingVarka -> Icons.Default.Stop
+                                else -> Icons.AutoMirrored.Filled.VolumeUp
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(
+                                when {
+                                    soundMuted -> R.string.varka_tts_muted
+                                    isSpeakingVarka -> R.string.varka_tts_stop
+                                    else -> R.string.varka_tts_listen
+                                }
+                            ),
+                            fontFamily = AmorMetaSnasmFont,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -1967,6 +2133,8 @@ fun HomeScreen(
                 ) {
                     Button(
                         onClick = {
+                            runCatching { varkaTts.stop() }
+                            isSpeakingVarka = false
                             onSendLetterToChat(featuredMessage)
                             openLetterModal = false
                         },
@@ -1974,7 +2142,7 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 46.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("letter_modal_send_chat_button")
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1992,26 +2160,43 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(
-                            onClick = onNewSurpriseMessage,
+                            onClick = {
+                                runCatching { varkaTts.stop() }
+                                isSpeakingVarka = false
+                                onNewSurpriseMessage()
+                            },
+                            enabled = !isSwitchCooldown,
                             shape = amorControlShape(),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 42.dp)
+                                .weight(1.1f)
+                                .heightIn(min = 48.dp)
                                 .testTag("letter_modal_another_button")
                         ) {
-                            Text(stringResource(R.string.home_letter_another), fontFamily = AmorMetaSnasmFont, maxLines = 1, softWrap = false)
+                            Text(
+                                text = if (isSwitchCooldown) {
+                                    stringResource(R.string.varka_cooldown_fmt, cooldownSec)
+                                } else {
+                                    stringResource(R.string.home_letter_another)
+                                },
+                                fontFamily = AmorMetaSnasmFont,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         OutlinedButton(
                             onClick = {
+                                runCatching { varkaTts.stop() }
+                                isSpeakingVarka = false
                                 onSaveLetterToJar(featuredMessage)
                                 openLetterModal = false
                             },
                             shape = amorControlShape(),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier
-                                .weight(1.25f)
-                                .heightIn(min = 42.dp)
+                                .weight(1.2f)
+                                .heightIn(min = 48.dp)
                                 .testTag("letter_modal_save_jar_button")
                         ) {
                             Icon(Icons.Default.Favorite, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -2021,11 +2206,13 @@ fun HomeScreen(
                         TextButton(
                             onClick = {
                                 soundManager?.play(AppSoundEffect.TAP)
+                                runCatching { varkaTts.stop() }
+                                isSpeakingVarka = false
                                 openLetterModal = false
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier
-                                .heightIn(min = 42.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("letter_modal_close_button")
                         ) {
                             Text(stringResource(R.string.varka_dialog_close), fontFamily = AmorMetaSnasmFont, maxLines = 1, softWrap = false)

@@ -74,6 +74,7 @@ class LovePreferences(private val context: Context) {
         val NIGHT_REMINDER_ENABLED = booleanPreferencesKey("night_reminder_enabled")
         val NIGHT_REMINDER_LAST_DAY = stringPreferencesKey("night_reminder_last_day")
         val SNOW_ENABLED = booleanPreferencesKey("snow_enabled")
+        val SEASONAL_EFFECTS_ENABLED = booleanPreferencesKey("seasonal_effects_enabled")
         val CHRISTMAS_TREE_CONFIG_CACHE = stringPreferencesKey("christmas_tree_config_cache")
         val CHRISTMAS_GIFTS_CACHE = stringPreferencesKey("christmas_gifts_cache")
         val WEEKLY_GOAL_CACHE = stringPreferencesKey("weekly_goal_cache")
@@ -96,6 +97,10 @@ class LovePreferences(private val context: Context) {
         val CHAT_BG_PRESET = stringPreferencesKey("chat_bg_preset")
         val CHAT_BG_UPDATED_AT_MS = longPreferencesKey("chat_bg_updated_at_ms")
         val CHAT_BG_AUTHOR_NAME = stringPreferencesKey("chat_bg_author_name")
+        val CHAT_OUTBOX_JSON = stringPreferencesKey("chat_outbox_json_v1")
+        val VARKA_WINDOW_NUM = longPreferencesKey("varka_window_num_v1")
+        val VARKA_OFFSET = intPreferencesKey("varka_offset_v1")
+        val VARKA_LAST_SWITCH_MS = longPreferencesKey("varka_last_switch_ms_v1")
     }
 
     val themePresetFlow: Flow<AmorThemePreset> = context.loveDataStore.data.map { prefs ->
@@ -216,6 +221,10 @@ class LovePreferences(private val context: Context) {
 
     val snowEnabledFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
         prefs[Keys.SNOW_ENABLED] ?: true
+    }
+
+    val seasonalEffectsEnabledFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.SEASONAL_EFFECTS_ENABLED] ?: true
     }
 
     val treeTabVisibilityFlow: Flow<TreeTabVisibility> = context.loveDataStore.data.map { prefs ->
@@ -532,6 +541,10 @@ class LovePreferences(private val context: Context) {
         context.loveDataStore.edit { it[Keys.SNOW_ENABLED] = enabled }
     }
 
+    suspend fun setSeasonalEffectsEnabled(enabled: Boolean) {
+        context.loveDataStore.edit { it[Keys.SEASONAL_EFFECTS_ENABLED] = enabled }
+    }
+
     suspend fun setTreeTabVisibility(visibility: TreeTabVisibility) {
         context.loveDataStore.edit { it[Keys.TREE_TAB_VISIBILITY] = visibility.key }
     }
@@ -740,6 +753,39 @@ class LovePreferences(private val context: Context) {
     suspend fun cacheCapsules(capsules: List<CoupleMemoryDoc>) {
         context.loveDataStore.edit {
             it[Keys.CAPSULES_CACHE] = WeeklyRhythmLogic.encodeCapsulesCache(capsules)
+        }
+    }
+
+    suspend fun getChatOutboxJson(): String {
+        val prefs = context.loveDataStore.data.first()
+        return prefs[Keys.CHAT_OUTBOX_JSON].orEmpty()
+    }
+
+    suspend fun saveChatOutboxJson(json: String) {
+        context.loveDataStore.edit { prefs ->
+            val trimmed = json.take(450_000)
+            if (trimmed.isBlank() || trimmed == "[]") {
+                prefs.remove(Keys.CHAT_OUTBOX_JSON)
+            } else {
+                prefs[Keys.CHAT_OUTBOX_JSON] = trimmed
+            }
+        }
+    }
+
+    suspend fun readVarkaState(): Triple<Long, Int, Long> {
+        val prefs = context.loveDataStore.data.first()
+        return Triple(
+            prefs[Keys.VARKA_WINDOW_NUM] ?: -1L,
+            (prefs[Keys.VARKA_OFFSET] ?: 0).coerceAtLeast(0),
+            (prefs[Keys.VARKA_LAST_SWITCH_MS] ?: 0L).coerceAtLeast(0L)
+        )
+    }
+
+    suspend fun saveVarkaState(windowNum: Long, offset: Int, lastSwitchMs: Long) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.VARKA_WINDOW_NUM] = windowNum
+            prefs[Keys.VARKA_OFFSET] = offset.coerceAtLeast(0)
+            prefs[Keys.VARKA_LAST_SWITCH_MS] = lastSwitchMs.coerceAtLeast(0L)
         }
     }
 }

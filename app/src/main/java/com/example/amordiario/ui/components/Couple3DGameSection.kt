@@ -49,6 +49,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.amordiario.R
 import com.example.amordiario.data.CoupleMemoryDoc
+import com.example.amordiario.data.TurnGameSync
 import com.example.amordiario.data.WeeklyGameLogic
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
@@ -115,6 +119,7 @@ fun Couple3DGameSection(
     soundManager: GameSoundManager,
     onAddWeeklyPoints: (forMe: Boolean, pointsDelta: Int, currentDisplayedScore: Int) -> Unit,
     onCelebrate: () -> Unit,
+    onSaveTurnGame: (gameKey: String, title: String, jsonBody: String, emoji: String) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val weekKey = remember { WeeklyGameLogic.currentWeekKey() }
@@ -131,7 +136,21 @@ fun Couple3DGameSection(
         )
     }
 
-    var playingForMe by remember { mutableStateOf(true) }
+    val canSync = myUid.isNotBlank() && partnerUid.isNotBlank()
+    val remoteTurnDoc = remember(memories) {
+        memories.firstOrNull { it.id == TurnGameSync.docIdFor(TurnGameSync.GAME_ARENA3D) }
+    }
+    var turnState by remember(myUid, partnerUid) {
+        mutableStateOf(TurnGameSync.Arena3dTurnState.fromJson(remoteTurnDoc?.body, myUid, partnerUid))
+    }
+    LaunchedEffect(remoteTurnDoc?.body, remoteTurnDoc?.eventTimestamp, myUid, partnerUid) {
+        val parsed = TurnGameSync.Arena3dTurnState.fromJson(remoteTurnDoc?.body, myUid, partnerUid)
+        if (parsed.updatedAtMs >= turnState.updatedAtMs) {
+            turnState = parsed
+        }
+    }
+    val activeTurnUid = turnState.turnUid.ifBlank { TurnGameSync.assignRoles(myUid, partnerUid).first }
+    val isMyTurn = canSync && activeTurnUid == myUid
     var isRoundRunning by remember { mutableStateOf(false) }
     var roundTimeRemainingSec by remember { mutableFloatStateOf(25f) }
     var roundPoints by remember { mutableIntStateOf(0) }
@@ -168,6 +187,10 @@ fun Couple3DGameSection(
     }
 
     fun startNewRound() {
+        if (!canSync || !isMyTurn) {
+            soundManager.play(GameSoundEffect.ALERT)
+            return
+        }
         soundManager.play(GameSoundEffect.CARD_OPEN)
         crystals.clear()
         sparks.clear()
@@ -203,6 +226,22 @@ fun Couple3DGameSection(
                         isRoundRunning = false
                         soundManager.play(GameSoundEffect.SUCCESS)
                         onCelebrate()
+                        if (canSync && isMyTurn) {
+                            val next = turnState.copy(
+                                round = turnState.round + 1,
+                                turnUid = partnerUid,
+                                lastActorUid = myUid,
+                                lastRoundScore = roundPoints,
+                                updatedAtMs = System.currentTimeMillis()
+                            )
+                            turnState = next
+                            onSaveTurnGame(
+                                TurnGameSync.GAME_ARENA3D,
+                                "Arena 3D · R${next.round}",
+                                next.toJson(),
+                                "✨"
+                            )
+                        }
                     }
                     spawnTimer += dt
                     if (spawnTimer >= 0.68f && crystals.size < 8) {
@@ -283,7 +322,7 @@ fun Couple3DGameSection(
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                 ) {
                     Text(
-                        text = weekKey,
+                        text = stringResource(R.string.weekly_label_this_week),
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = AmorMetaSnasmFont,
                         fontWeight = FontWeight.Bold,
@@ -301,11 +340,8 @@ fun Couple3DGameSection(
                 WeeklyScorePill(
                     name = scoreboard.myName,
                     score = scoreboard.myScore,
-                    highlighted = playingForMe,
-                    onClick = {
-                        soundManager.play(GameSoundEffect.CHIP_SELECT)
-                        playingForMe = true
-                    },
+                    highlighted = isMyTurn,
+                    onClick = {},
                     modifier = Modifier
                         .weight(1f)
                         .testTag("game3d_score_mine")
@@ -313,11 +349,8 @@ fun Couple3DGameSection(
                 WeeklyScorePill(
                     name = scoreboard.partnerName,
                     score = scoreboard.partnerScore,
-                    highlighted = !playingForMe,
-                    onClick = {
-                        soundManager.play(GameSoundEffect.CHIP_SELECT)
-                        playingForMe = false
-                    },
+                    highlighted = canSync && !isMyTurn,
+                    onClick = {},
                     modifier = Modifier
                         .weight(1f)
                         .testTag("game3d_score_partner")
@@ -332,30 +365,35 @@ fun Couple3DGameSection(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Active turn + round progress
+            // Active synced turn status + round progress
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FilterChip(
-                    selected = playingForMe,
-                    onClick = {
-                        soundManager.play(GameSoundEffect.CHIP_SELECT)
-                        playingForMe = !playingForMe
-                    },
-                    label = {
-                        Text(
-                            text = stringResource(
-                                R.string.game3d_turn_label,
-                                if (playingForMe) scoreboard.myName else scoreboard.partnerName
-                            ),
-                            fontFamily = AmorMetaSnasmFont,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isMyTurn) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
                     }
-                )
+                ) {
+                    Text(
+                        text = when {
+                            !canSync -> stringResource(R.string.turn_link_required)
+                            isMyTurn -> stringResource(R.string.game3d_turn_mine_label, scoreboard.myName)
+                            else -> stringResource(R.string.turn_waiting_partner_fmt, scoreboard.partnerName)
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = AmorMetaSnasmFont,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isMyTurn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
                 Text(
                     text = if (isRoundRunning) {
                         stringResource(
@@ -420,8 +458,12 @@ fun Couple3DGameSection(
                             cameraPitch = (cameraPitch + dragAmount.y * 0.0028f).coerceIn(-0.45f, 0.45f)
                         }
                     }
-                    .pointerInput(isRoundRunning, playingForMe, scoreboard.myScore, scoreboard.partnerScore) {
+                    .pointerInput(isRoundRunning, isMyTurn, canSync, scoreboard.myScore) {
                         detectTapGestures { tapOffset ->
+                            if (!canSync || !isMyTurn) {
+                                soundManager.play(GameSoundEffect.ALERT)
+                                return@detectTapGestures
+                            }
                             if (!isRoundRunning) {
                                 startNewRound()
                                 return@detectTapGestures
@@ -441,8 +483,7 @@ fun Couple3DGameSection(
                                     val bonus = if (comboCount >= 4) 1 else 0
                                     val totalGain = delta + bonus
                                     roundPoints += totalGain
-                                    val currentDisplayed = if (playingForMe) scoreboard.myScore else scoreboard.partnerScore
-                                    onAddWeeklyPoints(playingForMe, totalGain, currentDisplayed)
+                                    onAddWeeklyPoints(true, totalGain, scoreboard.myScore)
                                     soundManager.play(
                                         if (c.kind == CrystalKind.GOLD_STAR) GameSoundEffect.SUCCESS
                                         else GameSoundEffect.HEARTBEAT
@@ -712,9 +753,14 @@ fun Couple3DGameSection(
                         modifier = Modifier
                             .align(Alignment.Center)
                             .padding(16.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite }
                     ) {
                         Text(
-                            text = stringResource(R.string.game3d_tap_to_start),
+                            text = when {
+                                !canSync -> stringResource(R.string.turn_link_required)
+                                !isMyTurn -> stringResource(R.string.turn_waiting_partner_fmt, scoreboard.partnerName)
+                                else -> stringResource(R.string.game3d_tap_to_start)
+                            },
                             color = Color.White,
                             fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.Bold,
@@ -732,6 +778,7 @@ fun Couple3DGameSection(
             ) {
                 Button(
                     onClick = { startNewRound() },
+                    enabled = isMyTurn,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)

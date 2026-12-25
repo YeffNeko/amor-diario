@@ -104,7 +104,14 @@ const GAMES_STRINGS = {
     weekly_goal_recap_btn: "Resumen",
     weekly_goal_capsule_btn_desc: "Abrir cápsulas del tiempo",
     weekly_recap_title: "Resumen semanal de momentos",
-    weekly_recap_subtitle_fmt: "Semana {0} · {1}/7 días activos",
+    weekly_recap_subtitle_fmt: "Esta semana · {1}/7 días activos",
+    turn_link_required: "🔒 Vincula a tu pareja para jugar en tiempo real",
+    turn_waiting_partner_fmt: "Turno de tu pareja ({0}) · Esperando…",
+    game3d_turn_mine_label: "Tu turno: {0}",
+    games_quiz_your_turn: "Tu turno · Escribe tu respuesta",
+    games_quiz_send_turn_btn: "Enviar mi respuesta y pasar turno",
+    games_quiz_partner_ready_fmt: "✅ {0} ya respondió (oculta hasta revelar)",
+    games_quiz_both_ready: "✨ ¡Ambos respondieron! Ya pueden revelar 3D",
     weekly_recap_streak_fmt: "Racha compartida: {0} días",
     weekly_recap_stat_questions: "Preguntas",
     weekly_recap_stat_wildcards_fmt: "Comodines: {0}",
@@ -250,7 +257,14 @@ const GAMES_STRINGS = {
     weekly_goal_recap_btn: "Recap",
     weekly_goal_capsule_btn_desc: "Open time capsules",
     weekly_recap_title: "Weekly moments recap",
-    weekly_recap_subtitle_fmt: "Week {0} · {1}/7 active days",
+    weekly_recap_subtitle_fmt: "This week · {1}/7 active days",
+    turn_link_required: "🔒 Link your partner to play in real time",
+    turn_waiting_partner_fmt: "Partner's turn ({0}) · Waiting…",
+    game3d_turn_mine_label: "Your turn: {0}",
+    games_quiz_your_turn: "Your turn · Write your answer",
+    games_quiz_send_turn_btn: "Send my answer & pass turn",
+    games_quiz_partner_ready_fmt: "✅ {0} answered (hidden until reveal)",
+    games_quiz_both_ready: "✨ Both answered! Ready to reveal 3D",
     weekly_recap_streak_fmt: "Shared streak: {0} days",
     weekly_recap_stat_questions: "Questions",
     weekly_recap_stat_wildcards_fmt: "Wildcards: {0}",
@@ -1094,7 +1108,8 @@ function mountArena3D(canvas, hudEl, statusBtn, controls) {
     playSound,
     triggerHeartPulse,
     isAnimationsEnabled,
-    onRoundEnd
+    onRoundEnd,
+    canPlay = () => true
   } = controls;
 
   if (runtime.arenaRafId !== null) cancelAnimationFrame(runtime.arenaRafId);
@@ -1135,6 +1150,10 @@ function mountArena3D(canvas, hudEl, statusBtn, controls) {
   };
 
   const startRound = () => {
+    if (!canPlay()) {
+      playSound("ALERT");
+      return;
+    }
     st.playing = true;
     st.timeLeft = 25;
     st.roundPts = 0;
@@ -1180,6 +1199,10 @@ function mountArena3D(canvas, hudEl, statusBtn, controls) {
       startRound();
       return;
     }
+    if (!canPlay()) {
+      playSound("ALERT");
+      return;
+    }
 
     // Check near-to-far so foreground orb wins
     const ordered = [...st.orbs].sort((a, b) => a.z - b.z);
@@ -1200,8 +1223,7 @@ function mountArena3D(canvas, hudEl, statusBtn, controls) {
           st.roundPts += earned;
 
           const sb = getScoreboard();
-          const currentDisplayed = gs.playingForMe ? sb.myScore : sb.partnerScore;
-          onAddPoints(gs.playingForMe, earned, currentDisplayed);
+          onAddPoints(true, earned, sb.myScore);
 
           if (st.combo % 5 === 0) {
             playSound("SUCCESS");
@@ -1597,37 +1619,52 @@ export function renderGamesView(ctx) {
 
     // Active Mini-Game
     if (gs.selectedGame === "GAME_3D") {
+      const canSync3d = Boolean(myUid && partnerUid && ctx.onSaveTurnGame);
+      const [roleA3d] = [myUid, partnerUid].sort();
+      const memList3d = ctx.getMemories ? ctx.getMemories() : memories;
+      const remoteArenaDoc = canSync3d ? (memList3d || []).find((m) => m.id === "turngame_arena3d") : null;
+      let parsedArena = null;
+      if (remoteArenaDoc?.body) {
+        try { parsedArena = JSON.parse(remoteArenaDoc.body); } catch { parsedArena = null; }
+      }
+      if (parsedArena && (!gs.arena3dState || (parsedArena.updatedAtMs || 0) >= (gs.arena3dState.updatedAtMs || 0))) {
+        gs.arena3dState = parsedArena;
+      }
+      const arenaState = gs.arena3dState || { round: 1, starterUid: roleA3d, turnUid: roleA3d, lastActorUid: "", lastRoundScore: 0, updatedAtMs: 0 };
+      const activeArenaTurn = arenaState.currentTurnUid || arenaState.turnUid || roleA3d;
+      const isMyArenaTurn = canSync3d && activeArenaTurn === myUid;
+
       const myPillPts = el("div", { class: "arena-score-pts", text: gt(lang, "game3d_pts_fmt", scoreboard.myScore) });
       const partnerPillPts = el("div", { class: "arena-score-pts", text: gt(lang, "game3d_pts_fmt", scoreboard.partnerScore) });
 
-      const myPill = el("button", {
-        type: "button",
-        class: `arena-score-pill ${gs.playingForMe ? "active" : ""}`,
-        onclick: () => {
-          playSound("CHIP_SELECT");
-          gs.playingForMe = true;
-          rerender();
-        }
+      const myPill = el("div", {
+        class: `arena-score-pill ${isMyArenaTurn ? "active" : ""}`
       }, [
         el("div", { class: "arena-score-name", text: myName }),
         myPillPts
       ]);
-      const partnerPill = el("button", {
-        type: "button",
-        class: `arena-score-pill ${!gs.playingForMe ? "active" : ""}`,
-        onclick: () => {
-          playSound("CHIP_SELECT");
-          gs.playingForMe = false;
-          rerender();
-        }
+      const partnerPill = el("div", {
+        class: `arena-score-pill ${canSync3d && !isMyArenaTurn ? "active" : ""}`
       }, [
         el("div", { class: "arena-score-name", text: partnerName }),
         partnerPillPts
       ]);
 
       const canvas = el("canvas", { class: "arena-3d-canvas" });
-      const hudEl = el("div", { class: "arena-hud-text", text: gt(lang, "game3d_tap_to_start") });
-      const playBtn = el("button", { type: "button", class: "btn btn-primary", text: gt(lang, "game3d_play_btn") });
+      const hudEl = el("div", {
+        class: "arena-hud-text",
+        text: !canSync3d
+          ? gt(lang, "turn_link_required")
+          : !isMyArenaTurn
+            ? gt(lang, "turn_waiting_partner_fmt", partnerName)
+            : gt(lang, "game3d_tap_to_start")
+      });
+      const playBtn = el("button", {
+        type: "button",
+        class: "btn btn-primary",
+        disabled: !isMyArenaTurn,
+        text: gt(lang, "game3d_play_btn")
+      });
 
       const arenaCard = el("div", { class: "card stack-sm" }, [
         el("div", { class: "games-card-head" }, [
@@ -1637,7 +1674,14 @@ export function renderGamesView(ctx) {
         ]),
         el("div", { class: "arena-score-row" }, [myPill, partnerPill]),
         el("div", { class: "arena-turn-row" }, [
-          el("span", { class: "arena-turn-badge", text: gt(lang, "game3d_turn_label", gs.playingForMe ? myName : partnerName) }),
+          el("span", {
+            class: "arena-turn-badge",
+            text: !canSync3d
+              ? gt(lang, "turn_link_required")
+              : isMyArenaTurn
+                ? gt(lang, "game3d_turn_mine_label", myName)
+                : gt(lang, "turn_waiting_partner_fmt", partnerName)
+          }),
           el("span", { class: "arena-legend", text: gt(lang, "game3d_legend") })
         ]),
         el("div", { class: "arena-stage" }, [canvas]),
@@ -1652,8 +1696,10 @@ export function renderGamesView(ctx) {
           gs,
           themePreset,
           getScoreboard: () => extractWeeklyScoreboard(ctx.getMemories ? ctx.getMemories() : memories, myUid, partnerUid, weekKey, ctx.getLocalWeeklyScores ? ctx.getLocalWeeklyScores() : localWeeklyScores),
-          onAddPoints: (forMe, delta, currentDisplayed) => {
-            const next = onAddWeekly3DPoints(forMe, delta, currentDisplayed);
+          canPlay: () => isMyArenaTurn,
+          onAddPoints: (_forMe, delta, currentDisplayed) => {
+            if (!isMyArenaTurn) return;
+            const next = onAddWeekly3DPoints(true, delta, currentDisplayed);
             if (next) {
               myPillPts.textContent = gt(lang, "game3d_pts_fmt", next.myScore);
               partnerPillPts.textContent = gt(lang, "game3d_pts_fmt", next.partnerScore);
@@ -1662,43 +1708,118 @@ export function renderGamesView(ctx) {
           playSound,
           triggerHeartPulse,
           isAnimationsEnabled,
-          onRoundEnd: () => {}
+          onRoundEnd: (roundPts) => {
+            if (!canSync3d || !isMyArenaTurn) return;
+            const nextState = {
+              round: (arenaState.round || 1) + 1,
+              starterUid: arenaState.starterUid || roleA3d,
+              turnUid: partnerUid,
+              currentTurnUid: partnerUid,
+              actorUid: myUid,
+              lastActorUid: myUid,
+              lastRoundScore: Math.max(0, Number(roundPts) || 0),
+              updatedAtMs: Date.now()
+            };
+            gs.arena3dState = nextState;
+            ctx.onSaveTurnGame("arena3d", `Arena 3D · R${nextState.round}`, JSON.stringify(nextState), "✨");
+            rerender();
+          }
         });
       });
     } else if (gs.selectedGame === "QUIZ") {
-      const q = ALL_QUESTIONS[gs.questionIndex % ALL_QUESTIONS.length];
+      const canSyncQuiz = Boolean(myUid && partnerUid && ctx.onSaveTurnGame);
+      const [roleAQ, roleBQ] = [myUid, partnerUid].sort();
+      const memListQ = ctx.getMemories ? ctx.getMemories() : memories;
+      const remoteQuizDoc = canSyncQuiz ? (memListQ || []).find((m) => m.id === "turngame_quiz") : null;
+      let parsedQuiz = null;
+      if (remoteQuizDoc?.body) {
+        try { parsedQuiz = JSON.parse(remoteQuizDoc.body); } catch { parsedQuiz = null; }
+      }
+      if (parsedQuiz && (!gs.quizSyncState || (parsedQuiz.updatedAtMs || 0) >= (gs.quizSyncState.updatedAtMs || 0))) {
+        gs.quizSyncState = parsedQuiz;
+      }
+      const qst = gs.quizSyncState || {
+        round: 1,
+        questionIndex: gs.questionIndex || 0,
+        answersByUid: {},
+        starterUid: roleAQ,
+        turnUid: roleAQ,
+        currentTurnUid: roleAQ,
+        revealed: false,
+        affinityScore: gs.quizAffinity || 65,
+        confetti: false,
+        updatedAtMs: 0
+      };
+      const activeQIdx = Math.max(0, Number(qst.questionIndex) || 0) % ALL_QUESTIONS.length;
+      const q = ALL_QUESTIONS[activeQIdx];
+      const answers = qst.answersByUid || {};
+      const mySavedAns = canSyncQuiz ? String(answers[myUid] || "") : String(gs.quizMyAnswer || "");
+      const partnerSavedAns = canSyncQuiz ? String(answers[partnerUid] || "") : "";
+      const mySubmitted = mySavedAns.trim().length > 0;
+      const partnerSubmitted = partnerSavedAns.trim().length > 0;
+      const bothSubmitted = mySubmitted && partnerSubmitted;
+      const revealed = Boolean(qst.revealed);
+      const activeTurnUid = qst.currentTurnUid || qst.turnUid || roleAQ;
+      const isMyQuizTurn = canSyncQuiz && !revealed && !mySubmitted && activeTurnUid === myUid;
+
+      const saveQuizState = (next) => {
+        gs.quizSyncState = next;
+        gs.questionIndex = next.questionIndex;
+        gs.quizAffinity = next.affinityScore;
+        gs.quizFlipped = Boolean(next.revealed);
+        gs.quizConfetti = Boolean(next.confetti);
+        if (canSyncQuiz) {
+          ctx.onSaveTurnGame("quiz", `Duelo de Preguntas · R${next.round}`, JSON.stringify(next), "🎴");
+        }
+      };
+
       const quickOptions = [
         gt(lang, "games_quiz_quick1"),
         gt(lang, "games_quiz_quick2"),
         gt(lang, "games_quiz_quick3"),
         gt(lang, "games_quiz_quick4")
       ];
+      const draftKey = `qdraft_${qst.round}_${activeQIdx}`;
+      if (gs.quizDraftKey !== draftKey) {
+        gs.quizDraftKey = draftKey;
+        gs.quizMyAnswer = mySavedAns;
+      }
       const myInput = el("input", {
         type: "text",
         class: "input",
-        value: gs.quizMyAnswer,
+        disabled: !isMyQuizTurn,
+        value: isMyQuizTurn ? gs.quizMyAnswer : mySavedAns,
         placeholder: gt(lang, "games_quiz_answer_label_fmt", myName),
-        oninput: (e) => { gs.quizMyAnswer = e.target.value; }
-      });
-      const partnerInput = el("input", {
-        type: "text",
-        class: "input",
-        value: gs.quizPartnerAnswer,
-        placeholder: gt(lang, "games_quiz_answer_label_fmt", partnerName),
-        oninput: (e) => { gs.quizPartnerAnswer = e.target.value; }
+        oninput: (e) => { if (isMyQuizTurn) gs.quizMyAnswer = e.target.value; }
       });
 
+      const statusBannerText = !canSyncQuiz
+        ? gt(lang, "turn_link_required")
+        : revealed
+          ? gt(lang, "games_quiz_revealed_title")
+          : bothSubmitted
+            ? gt(lang, "games_quiz_both_ready")
+            : isMyQuizTurn
+              ? gt(lang, "games_quiz_your_turn")
+              : gt(lang, "turn_waiting_partner_fmt", partnerName);
+
       const quizCard = el("div", { class: "card stack-md" }, [
+        el("div", {
+          class: `turn-status-pill ${isMyQuizTurn || bothSubmitted ? "is-my-turn" : "is-waiting"}`,
+          role: "status",
+          "aria-live": "polite",
+          text: statusBannerText
+        }),
         el("div", { class: "stack-sm" }, [
           el("div", { class: "row-between" }, [
             el("span", { class: "games-label-bold", text: gt(lang, "games_quiz_affinity_title") }),
-            el("span", { class: "games-affinity-pct", text: `${gs.quizAffinity}%` })
+            el("span", { class: "games-affinity-pct", text: `${qst.affinityScore || 65}%` })
           ]),
           el("div", { class: "progress-track" }, [
-            el("div", { class: "progress-fill", style: { width: `${gs.quizAffinity}%` } })
+            el("div", { class: "progress-fill", style: { width: `${qst.affinityScore || 65}%` } })
           ])
         ]),
-        el("div", { class: `quiz-flip-scene ${gs.quizFlipped ? "is-flipped" : ""}` }, [
+        el("div", { class: `quiz-flip-scene ${revealed ? "is-flipped" : ""}` }, [
           el("div", { class: "quiz-flip-inner" }, [
             el("div", { class: "quiz-face quiz-front" }, [
               el("div", { class: "games-chip-badge", text: gt(lang, "games_quiz_category_fmt", q.category) }),
@@ -1709,19 +1830,25 @@ export function renderGamesView(ctx) {
               el("div", { class: "games-card-title", text: gt(lang, "games_quiz_revealed_title") }),
               el("div", { class: "quiz-answer-box" }, [
                 el("strong", { text: `${myName}: ` }),
-                el("span", { text: gs.quizMyAnswer.trim() || gt(lang, "games_quiz_no_answer") })
+                el("span", { text: mySavedAns.trim() || gt(lang, "games_quiz_no_answer") })
               ]),
               el("div", { class: "quiz-answer-box" }, [
                 el("strong", { text: `${partnerName}: ` }),
-                el("span", { text: gs.quizPartnerAnswer.trim() || gt(lang, "games_quiz_no_answer") })
+                el("span", { text: partnerSavedAns.trim() || gt(lang, "games_quiz_no_answer") })
               ]),
               el("button", {
                 type: "button",
                 class: "btn btn-gold btn-sm",
                 text: gt(lang, "games_quiz_match_btn"),
                 onclick: () => {
-                  gs.quizAffinity = Math.min(100, gs.quizAffinity + 7);
-                  gs.quizConfetti = true;
+                  saveQuizState({
+                    ...qst,
+                    affinityScore: Math.min(100, (qst.affinityScore || 65) + 7),
+                    confetti: true,
+                    actorUid: myUid,
+                    lastActorUid: myUid,
+                    updatedAtMs: Date.now()
+                  });
                   playSound("SUCCESS");
                   triggerHeartPulse();
                   rerender();
@@ -1730,13 +1857,15 @@ export function renderGamesView(ctx) {
             ])
           ])
         ]),
-        gs.quizConfetti ? el("div", { class: "quiz-confetti-row", text: "✨ 💖 🎉 💘 ✨" }) : null,
+        qst.confetti ? el("div", { class: "quiz-confetti-row", text: "✨ 💖 🎉 💘 ✨" }) : null,
         el("div", { class: "games-quick-row" }, quickOptions.map((opt) =>
           el("button", {
             type: "button",
             class: "chip",
+            disabled: !isMyQuizTurn,
             text: opt,
             onclick: () => {
+              if (!isMyQuizTurn) return;
               playSound("CHIP_SELECT");
               gs.quizMyAnswer = opt;
               myInput.value = opt;
@@ -1747,32 +1876,85 @@ export function renderGamesView(ctx) {
           el("label", { text: gt(lang, "games_quiz_answer_label_fmt", myName) }),
           myInput
         ]),
-        el("div", { class: "field" }, [
-          el("label", { text: gt(lang, "games_quiz_answer_label_fmt", partnerName) }),
-          partnerInput
+        isMyQuizTurn
+          ? el("button", {
+              type: "button",
+              class: "btn btn-primary",
+              text: gt(lang, "games_quiz_send_turn_btn"),
+              onclick: () => {
+                const clean = String(gs.quizMyAnswer || "").trim();
+                if (!clean) { playSound("ALERT"); return; }
+                playSound("MSG_SENT");
+                saveQuizState({
+                  ...qst,
+                  questionIndex: activeQIdx,
+                  questionId: q.id || String(activeQIdx),
+                  answersByUid: { ...answers, [myUid]: clean },
+                  turnUid: partnerUid,
+                  currentTurnUid: partnerUid,
+                  actorUid: myUid,
+                  lastActorUid: myUid,
+                  updatedAtMs: Date.now()
+                });
+                rerender();
+              }
+            })
+          : null,
+        el("div", { class: "quiz-answer-box" }, [
+          el("span", {
+            text: !canSyncQuiz
+              ? gt(lang, "turn_link_required")
+              : revealed
+                ? `${partnerName}: ${partnerSavedAns.trim() || gt(lang, "games_quiz_no_answer")}`
+                : partnerSubmitted
+                  ? gt(lang, "games_quiz_partner_ready_fmt", partnerName)
+                  : gt(lang, "turn_waiting_partner_fmt", partnerName)
+          })
         ]),
         el("div", { class: "games-btn-row" }, [
           el("button", {
             type: "button",
             class: "btn btn-primary",
-            text: gt(lang, gs.quizFlipped ? "games_quiz_show_question" : "games_quiz_reveal_3d"),
+            disabled: !canSyncQuiz || (!bothSubmitted && !revealed),
+            text: gt(lang, revealed ? "games_quiz_show_question" : "games_quiz_reveal_3d"),
             onclick: () => {
+              if (!canSyncQuiz || (!bothSubmitted && !revealed)) return;
               playSound("FLIP");
-              gs.quizFlipped = !gs.quizFlipped;
+              saveQuizState({
+                ...qst,
+                revealed: !revealed,
+                actorUid: myUid,
+                lastActorUid: myUid,
+                updatedAtMs: Date.now()
+              });
               rerender();
             }
           }),
           el("button", {
             type: "button",
             class: "btn btn-ghost",
+            disabled: !canSyncQuiz || (!revealed && !bothSubmitted && activeTurnUid !== myUid),
             text: `${gt(lang, "games_quiz_next")} →`,
             onclick: () => {
               playSound("CARD_OPEN");
-              gs.questionIndex = (gs.questionIndex + 1) % ALL_QUESTIONS.length;
-              gs.quizFlipped = false;
+              const nextStarter = qst.starterUid === roleAQ ? roleBQ : roleAQ;
+              saveQuizState({
+                round: (qst.round || 1) + 1,
+                questionIndex: (activeQIdx + 1) % ALL_QUESTIONS.length,
+                questionId: "",
+                answersByUid: {},
+                starterUid: nextStarter,
+                turnUid: nextStarter,
+                currentTurnUid: nextStarter,
+                actorUid: myUid,
+                lastActorUid: myUid,
+                revealed: false,
+                affinityScore: qst.affinityScore || 65,
+                confetti: false,
+                updatedAtMs: Date.now()
+              });
               gs.quizMyAnswer = "";
-              gs.quizPartnerAnswer = "";
-              gs.quizConfetti = false;
+              gs.quizDraftKey = "";
               rerender();
             }
           })
@@ -1781,20 +1963,22 @@ export function renderGamesView(ctx) {
           el("button", {
             type: "button",
             class: "btn btn-ghost",
+            disabled: !revealed && !bothSubmitted,
             text: `💬 ${gt(lang, "games_quiz_share_chat")}`,
             onclick: () => {
               playSound("MSG_SENT");
-              const summary = `[DUELO_PREGUNTAS]: ${q.text}\n• ${myName}: ${gs.quizMyAnswer.trim() || "—"}\n• ${partnerName}: ${gs.quizPartnerAnswer.trim() || "—"}`;
+              const summary = `[DUELO_PREGUNTAS]: ${q.text}\n• ${myName}: ${mySavedAns.trim() || "—"}\n• ${partnerName}: ${partnerSavedAns.trim() || "—"}`;
               onShareQuizToChat(summary);
             }
           }),
           el("button", {
             type: "button",
             class: "btn btn-ghost",
+            disabled: !revealed && !bothSubmitted,
             text: `🫙 ${gt(lang, "games_quiz_save_memory")}`,
             onclick: () => {
               playSound("SUCCESS");
-              onSaveQuizToJar(q.text, `${myName}: ${gs.quizMyAnswer.trim() || "—"}\n${partnerName}: ${gs.quizPartnerAnswer.trim() || "—"}`);
+              onSaveQuizToJar(q.text, `${myName}: ${mySavedAns.trim() || "—"}\n${partnerName}: ${partnerSavedAns.trim() || "—"}`);
             }
           })
         ])

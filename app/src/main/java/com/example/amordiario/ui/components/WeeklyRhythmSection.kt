@@ -178,7 +178,7 @@ fun WeeklyGoalBannerCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = stringResource(R.string.weekly_recap_subtitle_fmt, goal.weekKey, activeDaysCount),
+                        text = stringResource(R.string.weekly_recap_subtitle_fmt, stringResource(R.string.weekly_label_this_week), activeDaysCount),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -363,7 +363,7 @@ fun WeeklyMomentsRecapDialog(
                 Text(
                     text = stringResource(
                         R.string.weekly_recap_subtitle_fmt,
-                        recap.weekKey,
+                        stringResource(R.string.weekly_label_this_week),
                         recap.activeDaysCount
                     ),
                     style = MaterialTheme.typography.labelMedium,
