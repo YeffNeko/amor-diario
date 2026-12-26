@@ -73,6 +73,11 @@ class LovePreferences(private val context: Context) {
         val GAME3D_PARTNER_SCORE = intPreferencesKey("game3d_partner_score")
         val NIGHT_REMINDER_ENABLED = booleanPreferencesKey("night_reminder_enabled")
         val NIGHT_REMINDER_LAST_DAY = stringPreferencesKey("night_reminder_last_day")
+        val AUTO_SLEEP_WINDOW_CUSTOMIZED = booleanPreferencesKey("auto_sleep_window_customized")
+        val AUTO_SLEEP_ACTIVITY_HISTORY_CSV = stringPreferencesKey("auto_sleep_activity_history_csv")
+        val AUTO_SLEEP_BEDTIME_HISTORY_CSV = stringPreferencesKey("auto_sleep_bedtime_history_csv")
+        val WIND_DOWN_SCHEDULED_FOR_MS = longPreferencesKey("wind_down_scheduled_for_ms")
+        val WIND_DOWN_SCHEDULED_CYCLE_KEY = stringPreferencesKey("wind_down_scheduled_cycle_key")
         val SNOW_ENABLED = booleanPreferencesKey("snow_enabled")
         val SEASONAL_EFFECTS_ENABLED = booleanPreferencesKey("seasonal_effects_enabled")
         val CHRISTMAS_TREE_CONFIG_CACHE = stringPreferencesKey("christmas_tree_config_cache")
@@ -101,6 +106,7 @@ class LovePreferences(private val context: Context) {
         val VARKA_WINDOW_NUM = longPreferencesKey("varka_window_num_v1")
         val VARKA_OFFSET = intPreferencesKey("varka_offset_v1")
         val VARKA_LAST_SWITCH_MS = longPreferencesKey("varka_last_switch_ms_v1")
+        val PET_PENDING_OPS_JSON = stringPreferencesKey("pet_pending_ops_json_v1")
     }
 
     val themePresetFlow: Flow<AmorThemePreset> = context.loveDataStore.data.map { prefs ->
@@ -247,13 +253,29 @@ class LovePreferences(private val context: Context) {
         WeeklyRhythmLogic.decodeCapsulesCache(prefs[Keys.CAPSULES_CACHE])
     }
 
+    private fun parseActivityHistory(csv: String?): List<Long> {
+        if (csv.isNullOrBlank()) return emptyList()
+        return csv.split(",")
+            .mapNotNull { it.trim().toLongOrNull()?.takeIf { ts -> ts > 0L } }
+            .sorted()
+            .takeLast(40)
+    }
+
     private fun mapAutoSleepState(prefs: Preferences): AutoSleepTrackerState {
+        val customized = prefs[Keys.AUTO_SLEEP_WINDOW_CUSTOMIZED] ?: false
+        val savedWindowStart = prefs[Keys.AUTO_SLEEP_WINDOW_START_MIN]
+        val resolvedStart = if (customized && savedWindowStart != null) {
+            savedWindowStart.coerceIn(0, 1439)
+        } else {
+            SleepDetectionLogic.localFallbackBedtimeMinutes()
+        }
         return AutoSleepTrackerState(
             enabled = prefs[Keys.AUTO_SLEEP_ENABLED] ?: true,
-            windowStartMinutes = (prefs[Keys.AUTO_SLEEP_WINDOW_START_MIN]
-                ?: SleepDetectionLogic.DEFAULT_WINDOW_START_MIN).coerceIn(0, 1439),
+            windowStartMinutes = resolvedStart,
             windowEndMinutes = (prefs[Keys.AUTO_SLEEP_WINDOW_END_MIN]
                 ?: SleepDetectionLogic.DEFAULT_WINDOW_END_MIN).coerceIn(0, 1439),
+            windowCustomized = customized,
+            recentActivityMillis = parseActivityHistory(prefs[Keys.AUTO_SLEEP_ACTIVITY_HISTORY_CSV]),
             candidateBedMillis = (prefs[Keys.AUTO_SLEEP_CANDIDATE_BED_MS] ?: 0L).coerceAtLeast(0L),
             pendingWakeMillis = (prefs[Keys.AUTO_SLEEP_PENDING_WAKE_MS] ?: 0L).coerceAtLeast(0L),
             lastActivityMillis = (prefs[Keys.AUTO_SLEEP_LAST_ACTIVITY_MS] ?: 0L).coerceAtLeast(0L),
@@ -456,6 +478,7 @@ class LovePreferences(private val context: Context) {
         context.loveDataStore.edit { prefs ->
             prefs[Keys.AUTO_SLEEP_WINDOW_START_MIN] = ((startMinutes % 1440) + 1440) % 1440
             prefs[Keys.AUTO_SLEEP_WINDOW_END_MIN] = ((endMinutes % 1440) + 1440) % 1440
+            prefs[Keys.AUTO_SLEEP_WINDOW_CUSTOMIZED] = true
         }
     }
 
@@ -535,6 +558,88 @@ class LovePreferences(private val context: Context) {
             }
         }
         return shouldSend
+    }
+
+    suspend fun getLastNightReminderCycleKey(): String {
+        return context.loveDataStore.data.first()[Keys.NIGHT_REMINDER_LAST_DAY].orEmpty()
+    }
+
+    suspend fun recordLocalActivityTimestamp(timestampMillis: Long = System.currentTimeMillis()) {
+        if (timestampMillis <= 0L) return
+        context.loveDataStore.edit { prefs ->
+            val existing = parseActivityHistory(prefs[Keys.AUTO_SLEEP_ACTIVITY_HISTORY_CSV]).toMutableList()
+            val last = existing.lastOrNull() ?: 0L
+            // Bucket pings by 5 minutes to stay compact and deduplicated
+            if (timestampMillis - last >= 5 * 60_000L) {
+                existing.add(timestampMillis)
+                val cutoff = timestampMillis - 14L * 86_400_000L
+                val pruned = existing.filter { it >= cutoff }.takeLast(40)
+                prefs[Keys.AUTO_SLEEP_ACTIVITY_HISTORY_CSV] = pruned.joinToString(",")
+            }
+            prefs[Keys.AUTO_SLEEP_LAST_ACTIVITY_MS] = timestampMillis
+        }
+    }
+
+    suspend fun recordSleepBedtimeHistory(
+        dayKey: String,
+        bedTimeMinutes: Int,
+        loggedAtMillis: Long
+    ) {
+        val cleanDay = dayKey.trim()
+        if (cleanDay.isBlank() || bedTimeMinutes !in 0..1439) return
+        context.loveDataStore.edit { prefs ->
+            val current = readSleepBedtimeHistoryInternal(prefs).toMutableList()
+            current.removeAll { it.dayKey == cleanDay }
+            current.add(
+                SleepRecordDoc(
+                    id = "hist_$cleanDay",
+                    userId = "self",
+                    dayKey = cleanDay,
+                    bedTimeMinutes = bedTimeMinutes,
+                    loggedAtMillis = loggedAtMillis.coerceAtLeast(0L)
+                )
+            )
+            val kept = current.sortedBy { it.loggedAtMillis }.takeLast(14)
+            prefs[Keys.AUTO_SLEEP_BEDTIME_HISTORY_CSV] = kept.joinToString(",") {
+                "${it.dayKey}:${it.bedTimeMinutes}:${it.loggedAtMillis}"
+            }
+        }
+    }
+
+    private fun readSleepBedtimeHistoryInternal(prefs: Preferences): List<SleepRecordDoc> {
+        val raw = prefs[Keys.AUTO_SLEEP_BEDTIME_HISTORY_CSV].orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split(",").mapNotNull { entry ->
+            val parts = entry.split(":")
+            if (parts.size < 3) return@mapNotNull null
+            val day = parts[0].trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val bed = parts[1].toIntOrNull()?.takeIf { it in 0..1439 } ?: return@mapNotNull null
+            val ts = parts[2].toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+            SleepRecordDoc(
+                id = "hist_$day",
+                userId = "self",
+                dayKey = day,
+                bedTimeMinutes = bed,
+                loggedAtMillis = ts
+            )
+        }
+    }
+
+    suspend fun readSleepBedtimeHistory(): List<SleepRecordDoc> {
+        return readSleepBedtimeHistoryInternal(context.loveDataStore.data.first())
+    }
+
+    suspend fun saveWindDownSchedule(cycleKey: String, scheduledForMillis: Long) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.WIND_DOWN_SCHEDULED_CYCLE_KEY] = cycleKey.trim()
+            prefs[Keys.WIND_DOWN_SCHEDULED_FOR_MS] = scheduledForMillis.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun readWindDownSchedule(): Pair<String, Long> {
+        val prefs = context.loveDataStore.data.first()
+        return (prefs[Keys.WIND_DOWN_SCHEDULED_CYCLE_KEY].orEmpty()) to
+            (prefs[Keys.WIND_DOWN_SCHEDULED_FOR_MS] ?: 0L)
     }
 
     suspend fun setSnowEnabled(enabled: Boolean) {
@@ -786,6 +891,22 @@ class LovePreferences(private val context: Context) {
             prefs[Keys.VARKA_WINDOW_NUM] = windowNum
             prefs[Keys.VARKA_OFFSET] = offset.coerceAtLeast(0)
             prefs[Keys.VARKA_LAST_SWITCH_MS] = lastSwitchMs.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun getPendingPetOpsJson(): String {
+        val prefs = context.loveDataStore.data.first()
+        return prefs[Keys.PET_PENDING_OPS_JSON].orEmpty()
+    }
+
+    suspend fun savePendingPetOpsJson(json: String) {
+        context.loveDataStore.edit { prefs ->
+            val trimmed = json.take(12_000)
+            if (trimmed.isBlank() || trimmed == "[]") {
+                prefs.remove(Keys.PET_PENDING_OPS_JSON)
+            } else {
+                prefs[Keys.PET_PENDING_OPS_JSON] = trimmed
+            }
         }
     }
 }

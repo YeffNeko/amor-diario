@@ -2417,6 +2417,125 @@ class LoveRepository(
         }
     }
 
+    suspend fun unlockOrSwitchPet(
+        coupleId: String,
+        memberUids: List<String>,
+        speciesKey: String,
+        petName: String,
+        outfitKey: String,
+        opId: String
+    ): Result<PetTxResult> {
+        val path = "couples/$coupleId"
+        return try {
+            val uid = requireUserId()
+            val roomRef = db.collection("couples").document(coupleId)
+            val pet91Ref = roomRef.collection("memories").document(Pet91Engine.DOC_ID)
+
+            val roomSnap = roomRef.get().await()
+            if (!roomSnap.exists()) {
+                return Result.failure(IllegalStateException("La sala aún no existe."))
+            }
+            val pet91Snap = runCatching { pet91Ref.get().await() }.getOrNull()
+            val currentCoins = (roomSnap.getLong("petCoins") ?: PetEconomyHelper.DEFAULT_STARTING_COINS.toLong())
+                .toInt().coerceAtLeast(0)
+            val currentSpecies = roomSnap.getString("petSpecies").orEmpty().ifBlank { "chick" }
+            val currentUnlockedOutfits = PetLifecycleHelper.parseUnlockedOutfits(roomSnap.getString("petUnlockedOutfits"))
+            val safeOutfit = outfitKey.trim().lowercase()
+                .takeIf { it in currentUnlockedOutfits && PetOutfit.entries.any { o -> o.key == it } }
+                ?: roomSnap.getString("petOutfit")?.takeIf { it.isNotBlank() }
+                ?: "crown"
+
+            val existingBody = pet91Snap?.takeIf { it.exists() }?.getString("body")
+            val currentPet91 = Pet91Engine.fromJson(existingBody, null)
+            val snapshot = PetEconomySnapshot(
+                coins = currentCoins,
+                unlockedPets = PetEconomyHelper.effectiveUnlockedPets(currentPet91.unlockedPets, currentSpecies),
+                activePetId = currentSpecies,
+                processedOpIds = currentPet91.processedOpIds
+            )
+            val tx = PetEconomyHelper.applyUnlockOrSwitch(snapshot, speciesKey, opId)
+            when (tx) {
+                is PetTxResult.InvalidSpecies,
+                is PetTxResult.InsufficientCoins -> return Result.success(tx)
+                is PetTxResult.Success -> {
+                    if (tx.alreadyProcessed) {
+                        return Result.success(tx)
+                    }
+                    val sp = PetSpecies.entries.firstOrNull { it.key == tx.snapshot.activePetId } ?: PetSpecies.CHICK
+                    val cleanName = petName.trim().take(40).ifBlank { sp.displayName }
+                    val nowMs = System.currentTimeMillis()
+                    val roomUpdates = mutableMapOf<String, Any>(
+                        "petSpecies" to sp.key,
+                        "petName" to cleanName,
+                        "petOutfit" to safeOutfit,
+                        "petLastCaredAtMillis" to nowMs,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    if (tx.newlyUnlocked && tx.chargedCoins > 0) {
+                        roomUpdates["petCoins"] = tx.snapshot.coins.toLong().coerceIn(0L, 1_000_000L)
+                    }
+                    roomRef.update(roomUpdates).await()
+
+                    val nextPet91 = currentPet91.copy(
+                        unlockedPets = tx.snapshot.unlockedPets,
+                        activePetId = sp.key,
+                        processedOpIds = tx.snapshot.processedOpIds,
+                        updatedAtMs = nowMs
+                    )
+                    val cleanMembers = memberUids.ifEmpty { listOf(uid) }.let { list ->
+                        if (uid in list) list else listOf(uid) + list
+                    }.distinct().take(2)
+                    val createPayload = mapOf(
+                        "coupleId" to coupleId,
+                        "authorUid" to uid,
+                        "memberUids" to cleanMembers,
+                        "memoryType" to "quiz",
+                        "title" to "Estado Mascota 9.1",
+                        "body" to nextPet91.toJson().take(3900),
+                        "category" to TurnGameSync.categoryFor(Pet91Engine.GAME_KEY),
+                        "emoji" to "🐾",
+                        "eventTimestamp" to nowMs,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    val updatePayload = mapOf(
+                        "title" to "Estado Mascota 9.1",
+                        "body" to nextPet91.toJson().take(3900),
+                        "category" to TurnGameSync.categoryFor(Pet91Engine.GAME_KEY),
+                        "emoji" to "🐾",
+                        "eventTimestamp" to nowMs,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    try {
+                        upsertMemoryNoGet(
+                            pet91Ref,
+                            preferUpdate = pet91Snap?.exists() == true,
+                            createPayload = createPayload,
+                            updatePayload = updatePayload
+                        )
+                    } catch (e: Exception) {
+                        // Roll back room fields if persisting unlockedPets/opId fails
+                        runCatching {
+                            val rollback = mutableMapOf<String, Any>(
+                                "petSpecies" to currentSpecies,
+                                "petCoins" to currentCoins.toLong(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                            roomRef.update(rollback).await()
+                        }
+                        throw e
+                    }
+                    Result.success(tx)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(FirestoreOperationException(OperationType.UPDATE, path, e))
+        }
+    }
+
     suspend fun saveMemory(
         coupleId: String,
         memberUids: List<String>,

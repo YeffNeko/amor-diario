@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.amordiario.R
@@ -107,22 +108,43 @@ fun CoupleRecipesSection(
                             showAddDialog = true
                         },
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.testTag("add_recipe_button")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("add_recipe_button")
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.recipes_new_btn))
+                        Text(
+                            text = stringResource(R.string.recipes_new_btn),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChip(
                         selected = statusFilter == "all",
                         onClick = {
                             playSound(AppSoundEffect.CHIP_SELECT)
                             statusFilter = "all"
                         },
-                        label = { Text(stringResource(R.string.recipes_filter_all_fmt, recipes.size), fontFamily = AmorMetaSnasmFont) }
+                        label = {
+                            Text(
+                                text = stringResource(R.string.recipes_filter_all_fmt, recipes.size),
+                                fontFamily = AmorMetaSnasmFont,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     FilterChip(
                         selected = statusFilter == "pending",
@@ -130,7 +152,16 @@ fun CoupleRecipesSection(
                             playSound(AppSoundEffect.CHIP_SELECT)
                             statusFilter = "pending"
                         },
-                        label = { Text(stringResource(R.string.recipes_filter_todo_fmt, recipes.count { it.status != "completed" }), fontFamily = AmorMetaSnasmFont) }
+                        label = {
+                            Text(
+                                text = stringResource(R.string.recipes_filter_todo_fmt, recipes.count { it.status != "completed" }),
+                                fontFamily = AmorMetaSnasmFont,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     FilterChip(
                         selected = statusFilter == "completed",
@@ -138,7 +169,16 @@ fun CoupleRecipesSection(
                             playSound(AppSoundEffect.CHIP_SELECT)
                             statusFilter = "completed"
                         },
-                        label = { Text(stringResource(R.string.recipes_filter_done_fmt, recipes.count { it.status == "completed" }), fontFamily = AmorMetaSnasmFont) }
+                        label = {
+                            Text(
+                                text = stringResource(R.string.recipes_filter_done_fmt, recipes.count { it.status == "completed" }),
+                                fontFamily = AmorMetaSnasmFont,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                 }
             }
@@ -387,22 +427,43 @@ fun CoupleWishlistSection(
                             showAddDialog = true
                         },
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.testTag("add_wishlist_button")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("add_wishlist_button")
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.wishlist_add_btn))
+                        Text(
+                            text = stringResource(R.string.wishlist_add_btn),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChip(
                         selected = statusFilter == "all",
                         onClick = {
                             playSound(AppSoundEffect.CHIP_SELECT)
                             statusFilter = "all"
                         },
-                        label = { Text(stringResource(R.string.recipes_filter_all_fmt, items.size), fontFamily = AmorMetaSnasmFont) }
+                        label = {
+                            Text(
+                                text = stringResource(R.string.recipes_filter_all_fmt, items.size),
+                                fontFamily = AmorMetaSnasmFont,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     FilterChip(
                         selected = statusFilter == "pending",
@@ -410,7 +471,16 @@ fun CoupleWishlistSection(
                             playSound(AppSoundEffect.CHIP_SELECT)
                             statusFilter = "pending"
                         },
-                        label = { Text(stringResource(R.string.recipes_filter_todo_fmt, items.count { it.status != "completed" }), fontFamily = AmorMetaSnasmFont) }
+                        label = {
+                            Text(
+                                text = stringResource(R.string.recipes_filter_todo_fmt, items.count { it.status != "completed" }),
+                                fontFamily = AmorMetaSnasmFont,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     FilterChip(
                         selected = statusFilter == "completed",
@@ -418,7 +488,16 @@ fun CoupleWishlistSection(
                             playSound(AppSoundEffect.CHIP_SELECT)
                             statusFilter = "completed"
                         },
-                        label = { Text(stringResource(R.string.wishlist_filter_done_fmt, items.count { it.status == "completed" }), fontFamily = AmorMetaSnasmFont) }
+                        label = {
+                            Text(
+                                text = stringResource(R.string.wishlist_filter_done_fmt, items.count { it.status == "completed" }),
+                                fontFamily = AmorMetaSnasmFont,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                 }
             }

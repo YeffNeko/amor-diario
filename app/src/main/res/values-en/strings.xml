@@ -13,6 +13,8 @@
     <string name="widget_glance_distance_msg_description">Shows live distance, update time, and preview of the latest chat message.</string>
     <string name="widget_glance_heartbeat_title">Amor Diario · Quick Heartbeat</string>
     <string name="widget_glance_heartbeat_description">Direct home-screen button to send an instant heartbeat or hug.</string>
+    <string name="widget_photo_love_title">Amor Diario · Photo &amp; Love Counter</string>
+    <string name="widget_photo_love_description">Customizable widget with couple photos, love counter, and your chosen style.</string>
 
     <!-- Onboarding Tutorial -->
     <string name="onboarding_skip">Skip</string>

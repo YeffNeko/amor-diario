@@ -13,6 +13,8 @@
     <string name="widget_glance_distance_msg_description">실시간 거리, 업데이트 시간, 최근 채팅 메시지를 미리 봅니다.</string>
     <string name="widget_glance_heartbeat_title">Amor Diario · 빠른 심장박동</string>
     <string name="widget_glance_heartbeat_description">홈 화면에서 한 번의 탭으로 즉시 두근거림이나 포옹을 보냅니다.</string>
+    <string name="widget_photo_love_title">Amor Diario · 사진 &amp; 사랑 카운터</string>
+    <string name="widget_photo_love_description">커플 사진, 사랑의 일수 카운터, 스타일을 자유롭게 꾸밀 수 있는 위젯.</string>
 
     <!-- Onboarding Tutorial -->
     <string name="onboarding_skip">건너뛰기</string>

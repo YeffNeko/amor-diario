@@ -2410,6 +2410,160 @@ class LoveViewModel(
         }
     }
 
+    fun unlockOrSwitchPet(
+        speciesKey: String,
+        petName: String,
+        outfitKey: String,
+        opId: String = com.example.amordiario.data.PetEconomyHelper.newOpId(),
+        onDone: ((Boolean, String) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            if (auth.currentUser?.uid != currentUserId || _isSigningOut.value) {
+                val msg = tr(R.string.vm_banner_signin_for_pet)
+                emitSound(AppSoundEffect.ERROR)
+                _statusBanner.value = msg
+                onDone?.invoke(false, msg)
+                return@launch
+            }
+            val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+                ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            if (coupleId == null) {
+                val pending = com.example.amordiario.data.PetEconomyHelper.decodePendingOps(
+                    preferences.getPendingPetOpsJson()
+                ).toMutableList()
+                if (pending.none { it.opId == opId }) {
+                    pending.add(
+                        com.example.amordiario.data.PendingPetOp(
+                            opId = opId,
+                            speciesKey = speciesKey.trim().lowercase(),
+                            petName = petName.trim().take(40),
+                            outfitKey = outfitKey.trim().lowercase().ifBlank { "crown" },
+                            createdAtMs = System.currentTimeMillis()
+                        )
+                    )
+                    preferences.savePendingPetOpsJson(
+                        com.example.amordiario.data.PetEconomyHelper.encodePendingOps(pending)
+                    )
+                }
+                val msg = "Sin conexión: cambio guardado en cola para sincronizar (${opId.takeLast(6)})."
+                emitSound(AppSoundEffect.TAP)
+                _statusBanner.value = msg
+                onDone?.invoke(false, msg)
+                return@launch
+            }
+
+            val memberUids = coupleRoom.value?.memberUids.orEmpty()
+            val res = repository.unlockOrSwitchPet(
+                coupleId = coupleId,
+                memberUids = memberUids,
+                speciesKey = speciesKey,
+                petName = petName,
+                outfitKey = outfitKey,
+                opId = opId
+            )
+            val tx = res.getOrNull()
+            when {
+                tx is com.example.amordiario.data.PetTxResult.Success -> {
+                    val sp = com.example.amordiario.data.PetSpecies.entries.firstOrNull { it.key == tx.snapshot.activePetId }
+                        ?: com.example.amordiario.data.PetSpecies.CHICK
+                    val cleanName = petName.trim().ifBlank { sp.displayName }
+                    val pending = com.example.amordiario.data.PetEconomyHelper.decodePendingOps(
+                        preferences.getPendingPetOpsJson()
+                    ).filterNot { it.opId == opId }
+                    preferences.savePendingPetOpsJson(
+                        com.example.amordiario.data.PetEconomyHelper.encodePendingOps(pending)
+                    )
+                    emitSound(AppSoundEffect.SUCCESS)
+                    triggerHearts()
+                    val msg = when {
+                        tx.alreadyProcessed -> "Cambio ya sincronizado: $cleanName (${sp.displayName})."
+                        tx.newlyUnlocked -> "¡Desbloqueaste a ${sp.displayName} ${sp.emoji} por ${tx.chargedCoins} monedas y ahora es $cleanName! 🐾"
+                        else -> "¡Activaste a $cleanName (${sp.displayName}) ${sp.emoji}! 🐾"
+                    }
+                    _statusBanner.value = msg
+                    onDone?.invoke(true, msg)
+                }
+                tx is com.example.amordiario.data.PetTxResult.InsufficientCoins -> {
+                    val msg = "Necesitas ${tx.needed} monedas 🪙 (tienes ${tx.have})."
+                    emitSound(AppSoundEffect.ERROR)
+                    _statusBanner.value = msg
+                    onDone?.invoke(false, msg)
+                }
+                tx is com.example.amordiario.data.PetTxResult.InvalidSpecies -> {
+                    val msg = "Mascota no válida."
+                    emitSound(AppSoundEffect.ERROR)
+                    _statusBanner.value = msg
+                    onDone?.invoke(false, msg)
+                }
+                else -> {
+                    val err = res.exceptionOrNull()
+                    val errText = err?.message.orEmpty().lowercase()
+                    val looksTransient = errText.contains("unavailable") || errText.contains("offline") ||
+                        errText.contains("network") || errText.contains("timeout")
+                    if (looksTransient) {
+                        val pending = com.example.amordiario.data.PetEconomyHelper.decodePendingOps(
+                            preferences.getPendingPetOpsJson()
+                        ).toMutableList()
+                        if (pending.none { it.opId == opId }) {
+                            pending.add(
+                                com.example.amordiario.data.PendingPetOp(
+                                    opId = opId,
+                                    speciesKey = speciesKey.trim().lowercase(),
+                                    petName = petName.trim().take(40),
+                                    outfitKey = outfitKey.trim().lowercase().ifBlank { "crown" },
+                                    createdAtMs = System.currentTimeMillis()
+                                )
+                            )
+                            preferences.savePendingPetOpsJson(
+                                com.example.amordiario.data.PetEconomyHelper.encodePendingOps(pending)
+                            )
+                        }
+                    }
+                    val msg = if (looksTransient) {
+                        "No se pudo guardar ahora; se revirtió el cambio y quedó en cola."
+                    } else if (err != null) {
+                        fmtErr(err, R.string.vm_err_update_pet)
+                    } else {
+                        "No se pudo guardar la mascota; se revirtió el cambio."
+                    }
+                    emitSound(AppSoundEffect.ERROR)
+                    _statusBanner.value = msg
+                    onDone?.invoke(false, msg)
+                }
+            }
+        }
+    }
+
+    fun flushPendingPetOps() {
+        viewModelScope.launch {
+            val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+                ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+                ?: return@launch
+            val pending = com.example.amordiario.data.PetEconomyHelper.decodePendingOps(
+                preferences.getPendingPetOpsJson()
+            )
+            if (pending.isEmpty()) return@launch
+            val memberUids = coupleRoom.value?.memberUids.orEmpty()
+            val remaining = mutableListOf<com.example.amordiario.data.PendingPetOp>()
+            for (op in pending) {
+                val res = repository.unlockOrSwitchPet(
+                    coupleId = coupleId,
+                    memberUids = memberUids,
+                    speciesKey = op.speciesKey,
+                    petName = op.petName,
+                    outfitKey = op.outfitKey,
+                    opId = op.opId
+                )
+                if (res.isFailure) {
+                    remaining.add(op)
+                }
+            }
+            preferences.savePendingPetOpsJson(
+                com.example.amordiario.data.PetEconomyHelper.encodePendingOps(remaining)
+            )
+        }
+    }
+
     fun setBondMode(mode: BondMode) {
         emitSound(AppSoundEffect.CHIP_SELECT)
         viewModelScope.launch {
@@ -4634,6 +4788,7 @@ class LoveViewModel(
         emitSound(AppSoundEffect.TAP)
         viewModelScope.launch {
             preferences.setAutoSleepWindow(startMinutes, endMinutes)
+            AutoSleepMonitor.scheduleNextWindDownCheck(appContext)
             val normStart = ((startMinutes % 1440) + 1440) % 1440
             val normEnd = ((endMinutes % 1440) + 1440) % 1440
             _statusBanner.value = tr(R.string.vm_banner_sleep_window_fmt, SleepHelper.formatClockMinutes(normStart), SleepHelper.formatClockMinutes(normEnd))
@@ -4646,6 +4801,7 @@ class LoveViewModel(
             preferences.setNightReminderEnabled(enabled)
             val autoEnabled = preferences.readAutoSleepState().enabled
             AutoSleepMonitor.syncSchedule(appContext, enabled || autoEnabled)
+            AutoSleepMonitor.scheduleNextWindDownCheck(appContext)
         }
     }
 
@@ -4806,6 +4962,12 @@ class LoveViewModel(
             if (res.isSuccess) {
                 val saved = res.getOrNull()
                 preferences.markManualSleepDayKey(saved?.dayKey ?: dayKey)
+                preferences.recordSleepBedtimeHistory(
+                    dayKey = saved?.dayKey ?: dayKey,
+                    bedTimeMinutes = bedMinutes,
+                    loggedAtMillis = saved?.loggedAtMillis ?: System.currentTimeMillis()
+                )
+                AutoSleepMonitor.triggerWindDownRescheduleAsync(appContext)
                 recordGentleConnectionDay()
                 emitSound(AppSoundEffect.SLEEP_LOG)
                 val durationLabel = saved?.let { SleepHelper.formatDuration(it.durationMinutes) }.orEmpty()

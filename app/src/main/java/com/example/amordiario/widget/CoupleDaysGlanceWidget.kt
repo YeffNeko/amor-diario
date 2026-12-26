@@ -3,6 +3,7 @@ package com.example.amordiario.widget
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,12 +54,45 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snapshot = GlanceWidgetThemeHelper.loadSnapshot(context)
-        val palette = GlanceWidgetThemeHelper.paletteForTheme(snapshot.themeKey)
+        val config = WidgetCustomStorage.load(context)
+        val tokens = WidgetCustomConfig.resolvePalette(config.stylePreset, snapshot.themeKey)
+        val palette = if (config.stylePreset == WidgetStylePreset.FOLLOW_APP) {
+            GlanceWidgetThemeHelper.paletteForTheme(snapshot.themeKey)
+        } else {
+            GlanceWidgetPalette(
+                outerBg = Color(tokens.outerBgArgb),
+                cardBg = Color(tokens.cardBgArgb),
+                borderColor = Color(tokens.borderArgb),
+                primaryColor = Color(tokens.primaryArgb),
+                onPrimaryColor = Color(tokens.onPrimaryArgb),
+                titleColor = Color(tokens.titleArgb),
+                bodyColor = Color(tokens.bodyArgb),
+                chipBg = Color(tokens.chipBgArgb),
+                chipText = Color(tokens.chipTextArgb),
+                isGlass = tokens.isGlass
+            )
+        }
+
+        val couplePhoto = WidgetCustomStorage.loadCouplePhoto(context, secondary = false, maxDim = 520)
         val avatarBitmap = if (snapshot.isLoggedIn && snapshot.hasCouple) {
             GlanceWidgetThemeHelper.decodeAvatarBitmap(snapshot.partnerAvatarBase64)
         } else {
             null
         }
+        val scrimBackdrop = if (couplePhoto != null) {
+            WidgetCustomStorage.renderRoundedPhotoCard(
+                photo = couplePhoto,
+                widthPx = 480,
+                heightPx = 300,
+                cornerRadiusPx = (config.cornerPreset.radiusDp * context.resources.displayMetrics.density),
+                baseBgArgb = tokens.outerBgArgb,
+                scrimColorArgb = tokens.scrimArgb,
+                scrimAlpha = config.overlayAlpha,
+                borderArgb = tokens.borderArgb,
+                borderWidthPx = 4f
+            )
+        } else null
+
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
             action = "com.example.amordiario.GLANCE_COUPLE_DAYS"
             putExtra(AmorWidgetProvider.EXTRA_OPEN_TAB, "our_love")
@@ -69,8 +103,10 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
             GlanceTheme {
                 CoupleDaysWidgetContent(
                     snapshot = snapshot,
+                    config = config,
                     palette = palette,
                     avatarBitmap = avatarBitmap,
+                    scrimBackdrop = scrimBackdrop,
                     openAppIntent = openAppIntent
                 )
             }
@@ -80,8 +116,10 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
     @Composable
     private fun CoupleDaysWidgetContent(
         snapshot: WidgetSnapshotState,
+        config: WidgetCustomConfig,
         palette: GlanceWidgetPalette,
         avatarBitmap: android.graphics.Bitmap?,
+        scrimBackdrop: android.graphics.Bitmap?,
         openAppIntent: Intent
     ) {
         val isFriends = snapshot.bondMode == "friends"
@@ -95,20 +133,48 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
             !snapshot.hasCouple -> if (isFriends) "🤝 Esperando conexión" else "💌 Esperando pareja"
             else -> snapshot.partnerMood
         }
+        val titleText = WidgetCustomConfig.effectiveTitle(config, snapshot.coupleTitle, snapshot.isLoggedIn)
+        val reunionText = WidgetCustomConfig.effectiveReunionBadge(
+            config,
+            if (snapshot.isLoggedIn && snapshot.hasCouple) snapshot.reunionBadge else "✨ v9.1",
+            snapshot.isLoggedIn,
+            snapshot.hasCouple
+        )
+        val footerText = WidgetCustomConfig.effectiveFooterLine(
+            config,
+            snapshot.sinceText,
+            snapshot.isLoggedIn,
+            snapshot.hasCouple
+        )
+        val outerRadius = config.cornerPreset.radiusDp.dp
+        val innerRadius = (config.cornerPreset.radiusDp - 2).coerceAtLeast(8).dp
+        val hasPhotoBackdrop = scrimBackdrop != null
+        val fgTitle = if (hasPhotoBackdrop) Color.White else palette.titleColor
+        val fgBody = if (hasPhotoBackdrop) Color(0xFFF3E7EE) else palette.bodyColor
+        val fgPrimary = if (hasPhotoBackdrop) Color.White else palette.primaryColor
 
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(palette.borderColor)
-                .cornerRadius(palette.outerRadiusDp.dp)
-                .padding(if (palette.isGlass) 2.dp else 1.5.dp)
+                .background(if (hasPhotoBackdrop) Color.Transparent else palette.borderColor)
+                .cornerRadius(outerRadius)
+                .padding(if (hasPhotoBackdrop) 0.dp else if (palette.isGlass) 2.dp else 1.5.dp)
                 .clickable(actionStartActivity(openAppIntent))
         ) {
+            if (scrimBackdrop != null) {
+                Image(
+                    provider = ImageProvider(scrimBackdrop),
+                    contentDescription = "Foto de pareja",
+                    contentScale = ContentScale.Crop,
+                    modifier = GlanceModifier.fillMaxSize().cornerRadius(outerRadius)
+                )
+            }
+
             Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .background(palette.outerBg)
-                    .cornerRadius(palette.innerRadiusDp.dp)
+                    .background(if (hasPhotoBackdrop) Color.Transparent else palette.outerBg)
+                    .cornerRadius(innerRadius)
                     .padding(12.dp),
                 verticalAlignment = Alignment.Vertical.CenterVertically
             ) {
@@ -152,9 +218,9 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
 
                     Column(modifier = GlanceModifier.defaultWeight()) {
                         Text(
-                            text = if (snapshot.isLoggedIn) snapshot.coupleTitle else "Amor Diario",
+                            text = titleText,
                             style = TextStyle(
-                                color = ColorProvider(palette.titleColor),
+                                color = ColorProvider(fgTitle),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             ),
@@ -163,28 +229,30 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
                         Text(
                             text = statusLabel,
                             style = TextStyle(
-                                color = ColorProvider(palette.bodyColor),
+                                color = ColorProvider(fgBody),
                                 fontSize = 10.sp
                             ),
                             maxLines = 1
                         )
                     }
 
-                    Box(
-                        modifier = GlanceModifier
-                            .background(palette.chipBg)
-                            .cornerRadius(12.dp)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = if (snapshot.isLoggedIn && snapshot.hasCouple) snapshot.reunionBadge else "✨ v9.1",
-                            style = TextStyle(
-                                color = ColorProvider(palette.chipText),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            maxLines = 1
-                        )
+                    if (reunionText.isNotBlank()) {
+                        Box(
+                            modifier = GlanceModifier
+                                .background(if (hasPhotoBackdrop) Color(0x66000000) else palette.chipBg)
+                                .cornerRadius(12.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = reunionText,
+                                style = TextStyle(
+                                    color = ColorProvider(if (hasPhotoBackdrop) Color.White else palette.chipText),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
 
@@ -193,39 +261,50 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
                 Row(
                     modifier = GlanceModifier
                         .fillMaxWidth()
-                        .background(palette.cardBg)
+                        .background(if (hasPhotoBackdrop) Color(0x4D000000) else palette.cardBg)
                         .cornerRadius(palette.cardRadiusDp.dp)
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = GlanceModifier.defaultWeight()) {
-                        Text(
-                            text = if (snapshot.isLoggedIn && snapshot.hasCouple) {
-                                val unit = if (isFriends) {
-                                    if (snapshot.daysCount == 1L) "día conectados" else "días conectados"
+                        if (config.showDaysCounter) {
+                            val unit = WidgetCustomConfig.effectiveDaysUnit(
+                                snapshot.daysCount,
+                                snapshot.isLoggedIn,
+                                snapshot.hasCouple,
+                                snapshot.bondMode,
+                                config.showHeartIcon
+                            )
+                            Text(
+                                text = if (snapshot.isLoggedIn && snapshot.hasCouple) {
+                                    "${snapshot.daysCount} $unit"
                                 } else {
-                                    if (snapshot.daysCount == 1L) "día juntos" else "días juntos"
-                                }
-                                "${snapshot.daysCount} $unit"
-                            } else {
-                                if (isFriends) "Conecta tu amistad" else "Conecta tu pareja"
-                            },
-                            style = TextStyle(
-                                color = ColorProvider(palette.primaryColor),
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            maxLines = 1
-                        )
-                        Text(
-                            text = moodLabel,
-                            style = TextStyle(
-                                color = ColorProvider(palette.titleColor),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            maxLines = 1
-                        )
+                                    if (isFriends) "Conecta tu amistad" else "Conecta tu pareja"
+                                },
+                                style = TextStyle(
+                                    color = ColorProvider(fgPrimary),
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                        val secondaryLine = when {
+                            config.showPartnerMood -> moodLabel
+                            footerText.isNotBlank() -> footerText
+                            else -> ""
+                        }
+                        if (secondaryLine.isNotBlank()) {
+                            Text(
+                                text = secondaryLine,
+                                style = TextStyle(
+                                    color = ColorProvider(fgTitle),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

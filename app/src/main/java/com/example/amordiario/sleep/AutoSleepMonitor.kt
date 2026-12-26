@@ -39,6 +39,7 @@ object AutoSleepMonitor {
     private const val TAG = "AutoSleepMonitor"
     private const val WORK_PERIODIC = "amor_auto_sleep_periodic"
     private const val WORK_SYNC = "amor_auto_sleep_sync"
+    private const val WORK_WIND_DOWN = "amor_night_wind_down_check"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     internal val stateMutex = Mutex()
@@ -56,6 +57,8 @@ object AutoSleepMonitor {
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                addAction(Intent.ACTION_TIME_CHANGED)
             }
             runCatching {
                 ContextCompat.registerReceiver(
@@ -80,6 +83,7 @@ object AutoSleepMonitor {
                 val autoSleepEnabled = prefs.readAutoSleepState().enabled
                 val nightEnabled = prefs.isNightReminderEnabled()
                 syncSchedule(appCtx, autoSleepEnabled || nightEnabled)
+                scheduleNextWindDownCheck(appCtx)
             }.onFailure { err ->
                 Log.w(TAG, "Auto-sleep schedule init skipped: ${err.message}")
             }
@@ -99,9 +103,86 @@ object AutoSleepMonitor {
                 ExistingPeriodicWorkPolicy.KEEP,
                 periodicRequest
             )
+            scope.launch { runCatching { scheduleNextWindDownCheck(appCtx) } }
         } else {
             wm.cancelUniqueWork(WORK_PERIODIC)
             wm.cancelUniqueWork(WORK_SYNC)
+            wm.cancelUniqueWork(WORK_WIND_DOWN)
+        }
+    }
+
+    suspend fun scheduleNextWindDownCheck(context: Context) {
+        val appCtx = context.applicationContext
+        val wm = runCatching { WorkManager.getInstance(appCtx) }.getOrNull() ?: return
+        val prefs = LovePreferences(appCtx)
+        if (!prefs.isNightReminderEnabled()) {
+            wm.cancelUniqueWork(WORK_WIND_DOWN)
+            prefs.saveWindDownSchedule("", 0L)
+            return
+        }
+        val nowMs = System.currentTimeMillis()
+        val autoState = prefs.readAutoSleepState()
+        val hcSession = runCatching {
+            HealthConnectSleepReader.readLatestSleepSession(appCtx)
+        }.getOrNull()
+        val sleepHistory = buildCombinedSleepHistory(prefs, hcSession)
+        val habitual = WeeklyRhythmLogic.computeHabitualBedtime(
+            nowMillis = nowMs,
+            sleepLogs = sleepHistory,
+            recentActivityMillis = autoState.recentActivityMillis,
+            customWindowStartMinutes = autoState.windowStartMinutes,
+            windowCustomized = autoState.windowCustomized,
+            currentUserId = "self"
+        )
+        val lastSentCycle = prefs.getLastNightReminderCycleKey()
+        val loggedTonight = WeeklyRhythmLogic.isLoggedTonight(nowMs, sleepHistory, "self")
+        val plan = WeeklyRhythmLogic.planNextWindDownCheck(
+            nowMillis = nowMs,
+            bedtimeResult = habitual,
+            lastSentCycleKey = lastSentCycle,
+            loggedTonight = loggedTonight
+        )
+        prefs.saveWindDownSchedule(plan.cycleDayKey, plan.triggerAtMillis)
+        val request = OneTimeWorkRequestBuilder<NightWindDownWorker>()
+            .setInitialDelay(plan.delayMillis.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+            .addTag(WORK_WIND_DOWN)
+            .addTag(plan.notificationTag)
+            .build()
+        wm.enqueueUniqueWork(
+            WORK_WIND_DOWN,
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
+    }
+
+    internal suspend fun buildCombinedSleepHistory(
+        prefs: LovePreferences,
+        hcSession: HealthConnectSleepResult?
+    ): List<SleepRecordDoc> {
+        val history = prefs.readSleepBedtimeHistory().toMutableList()
+        if (hcSession != null) {
+            history.removeAll { it.dayKey == hcSession.dayKey }
+            history.add(
+                SleepRecordDoc(
+                    id = "hc_local_${hcSession.dayKey}",
+                    userId = "self",
+                    dayKey = hcSession.dayKey,
+                    bedTimeMinutes = hcSession.bedTimeMinutes,
+                    wakeTimeMinutes = hcSession.wakeTimeMinutes,
+                    durationMinutes = hcSession.durationMinutes,
+                    qualityKey = hcSession.quality.key,
+                    note = if (hcSession.fromWatch) SleepHelper.AUTO_NOTE_HEALTH_CONNECT_WATCH else SleepHelper.AUTO_NOTE_HEALTH_CONNECT,
+                    loggedAtMillis = hcSession.wakeMillis
+                )
+            )
+        }
+        return history.sortedBy { it.loggedAtMillis }.takeLast(14)
+    }
+
+    fun triggerWindDownRescheduleAsync(context: Context) {
+        val appCtx = context.applicationContext
+        scope.launch {
+            runCatching { scheduleNextWindDownCheck(appCtx) }
         }
     }
 
@@ -127,6 +208,11 @@ object AutoSleepMonitor {
         val appCtx = context.applicationContext
         val prefs = LovePreferences(appCtx)
         val nowMs = System.currentTimeMillis()
+        if (action == Intent.ACTION_TIMEZONE_CHANGED || action == Intent.ACTION_TIME_CHANGED) {
+            scheduleNextWindDownCheck(appCtx)
+            return
+        }
+        runCatching { prefs.recordLocalActivityTimestamp(nowMs) }
         val transition = stateMutex.withLock {
             val current = prefs.readAutoSleepState()
             if (!current.enabled) return
@@ -149,6 +235,9 @@ object AutoSleepMonitor {
         }
         if (transition.shouldScheduleSync || (action == Intent.ACTION_USER_PRESENT && transition.nextState.hasPendingSync)) {
             triggerSyncNow(appCtx, transition.delayMinutes)
+        }
+        if (action == Intent.ACTION_SCREEN_OFF) {
+            scheduleNextWindDownCheck(appCtx)
         }
     }
 
@@ -186,10 +275,18 @@ object AutoSleepMonitor {
             }
         }
         if (shouldSync) {
+            runCatching {
+                prefs.recordSleepBedtimeHistory(
+                    dayKey = hcSession.dayKey,
+                    bedTimeMinutes = hcSession.bedTimeMinutes,
+                    loggedAtMillis = hcSession.wakeMillis
+                )
+            }
             val res = LoveRepository(appCtx).syncPendingAutoSleep(prefs)
             if (res.isFailure) {
                 triggerSyncNow(appCtx, 0L)
             }
+            runCatching { scheduleNextWindDownCheck(appCtx) }
         }
         return true
     }
@@ -200,6 +297,8 @@ object AutoSleepMonitor {
         val hcFound = syncHealthConnectSleep(appCtx)
         val prefs = LovePreferences(appCtx)
         val nowMs = System.currentTimeMillis()
+        runCatching { prefs.recordLocalActivityTimestamp(nowMs) }
+        runCatching { scheduleNextWindDownCheck(appCtx) }
         if (hcFound) {
             stateMutex.withLock {
                 val current = prefs.readAutoSleepState()
@@ -243,7 +342,9 @@ class AutoSleepScreenReceiver : BroadcastReceiver() {
         if (action !in setOf(
                 Intent.ACTION_SCREEN_OFF,
                 Intent.ACTION_SCREEN_ON,
-                Intent.ACTION_USER_PRESENT
+                Intent.ACTION_USER_PRESENT,
+                Intent.ACTION_TIMEZONE_CHANGED,
+                Intent.ACTION_TIME_CHANGED
             )
         ) {
             return
@@ -297,7 +398,10 @@ class AutoSleepPeriodicWorker(
             HealthConnectSleepReader.readLatestSleepSession(applicationContext)
         }.getOrNull()
         runCatching {
-            maybeNotifyNightWindDown(prefs, currentState.windowStartMinutes, hcSession, nowMs)
+            val (_, scheduledForMs) = prefs.readWindDownSchedule()
+            if (prefs.isNightReminderEnabled() && scheduledForMs <= 0L) {
+                AutoSleepMonitor.scheduleNextWindDownCheck(applicationContext)
+            }
         }
         if (!currentState.enabled) {
             return Result.success()
@@ -326,70 +430,86 @@ class AutoSleepPeriodicWorker(
         }
         return Result.success()
     }
+}
 
-    private suspend fun maybeNotifyNightWindDown(
-        prefs: LovePreferences,
-        windowStartMinutes: Int,
-        hcSession: HealthConnectSleepResult?,
-        nowMs: Long
-    ) {
-        val nightEnabled = prefs.isNightReminderEnabled()
-        if (!nightEnabled) return
-        val audioSnapshot = prefs.readAudioSnapshot()
-        if (!audioSnapshot.notificationsEnabled || audioSnapshot.quietModeEnabled) return
-        val notifManager = LoveNotificationManager(applicationContext)
-        notifManager.syncAudioPreferences(
-            soundsEnabled = audioSnapshot.notificationSoundsEnabled,
-            vibEnabled = audioSnapshot.vibrationEnabled,
-            quietMode = audioSnapshot.quietModeEnabled
-        )
-        val hasPermission = notifManager.hasNotificationPermission()
-        if (!hasPermission) return
+class NightWindDownWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
 
-        val hcLogs = hcSession?.let { session ->
-            listOf(
-                SleepRecordDoc(
-                    id = "hc_local_${session.dayKey}",
-                    userId = "self",
-                    dayKey = session.dayKey,
-                    bedTimeMinutes = session.bedTimeMinutes,
-                    wakeTimeMinutes = session.wakeTimeMinutes,
-                    durationMinutes = session.durationMinutes,
-                    qualityKey = session.quality.key,
-                    note = if (session.fromWatch) SleepHelper.AUTO_NOTE_HEALTH_CONNECT_WATCH else SleepHelper.AUTO_NOTE_HEALTH_CONNECT,
-                    loggedAtMillis = session.wakeMillis
-                )
+    override suspend fun doWork(): Result {
+        val prefs = LovePreferences(applicationContext)
+        try {
+            val nightEnabled = prefs.isNightReminderEnabled()
+            val audioSnapshot = prefs.readAudioSnapshot()
+            val notifManager = LoveNotificationManager(applicationContext)
+            notifManager.syncAudioPreferences(
+                soundsEnabled = audioSnapshot.notificationSoundsEnabled,
+                vibEnabled = audioSnapshot.vibrationEnabled,
+                quietMode = audioSnapshot.quietModeEnabled
             )
-        }.orEmpty()
-        val effectiveWindowStart = hcSession?.bedTimeMinutes ?: windowStartMinutes
-
-        val state = WeeklyRhythmLogic.evaluateNightWindDown(
-            nowMillis = nowMs,
-            windowStartMinutes = effectiveWindowStart,
-            nightReminderEnabled = true,
-            sleepLogs = hcLogs,
-            currentUserId = "self",
-            healthConnectGranted = HealthConnectSleepReader.hasSleepPermission(applicationContext)
-        )
-        if (!WeeklyRhythmLogic.shouldSendNightReminder(
+            val hasPermission = notifManager.hasNotificationPermission()
+            val nowMs = System.currentTimeMillis()
+            val autoState = prefs.readAutoSleepState()
+            val hcSession = runCatching {
+                HealthConnectSleepReader.readLatestSleepSession(applicationContext)
+            }.getOrNull()
+            val sleepHistory = AutoSleepMonitor.buildCombinedSleepHistory(prefs, hcSession)
+            val habitual = WeeklyRhythmLogic.computeHabitualBedtime(
+                nowMillis = nowMs,
+                sleepLogs = sleepHistory,
+                recentActivityMillis = autoState.recentActivityMillis,
+                customWindowStartMinutes = autoState.windowStartMinutes,
+                windowCustomized = autoState.windowCustomized,
+                currentUserId = "self"
+            )
+            val currentCycleKey = WeeklyRhythmLogic.computeNightCycleDayKey(nowMs)
+            val lastSentCycleKey = prefs.getLastNightReminderCycleKey()
+            val loggedTonight = WeeklyRhythmLogic.isLoggedTonight(nowMs, sleepHistory, "self")
+            val (scheduledCycleKey, scheduledForMs) = prefs.readWindDownSchedule()
+            val plan = WeeklyRhythmLogic.planNextWindDownCheck(
+                nowMillis = nowMs,
+                bedtimeResult = habitual,
+                lastSentCycleKey = "",
+                loggedTonight = false
+            )
+            val effectiveScheduledMs = if (scheduledCycleKey == currentCycleKey && scheduledForMs > 0L) {
+                scheduledForMs
+            } else {
+                plan.triggerAtMillis
+            }
+            val decision = WeeklyRhythmLogic.validateWindDownDelivery(
+                nowMillis = nowMs,
+                scheduledForMillis = effectiveScheduledMs,
+                windowStartMillis = plan.windowStartMillis,
+                windowEndMillis = plan.windowEndMillis,
                 nightReminderEnabled = nightEnabled,
                 notificationsEnabled = audioSnapshot.notificationsEnabled,
                 quietModeEnabled = audioSnapshot.quietModeEnabled,
                 hasPermission = hasPermission,
-                mode = state.mode
+                loggedTonight = loggedTonight,
+                lastSentCycleKey = lastSentCycleKey,
+                currentCycleKey = currentCycleKey
             )
-        ) {
-            return
+            if (decision == com.example.amordiario.data.WindDownDeliveryDecision.SEND) {
+                val acquired = AutoSleepMonitor.stateMutex.withLock {
+                    prefs.tryMarkNightReminderSent(currentCycleKey)
+                }
+                if (acquired) {
+                    val tag = WeeklyRhythmLogic.windDownNotificationTag(currentCycleKey)
+                    notifManager.showNightWindDownNotification(
+                        title = applicationContext.getString(R.string.sleep_night_notif_title),
+                        body = applicationContext.getString(R.string.sleep_night_notif_body_fmt, plan.bedtimeLabel),
+                        tag = tag
+                    )
+                }
+            }
+        } catch (err: Exception) {
+            Log.w("NightWindDownWorker", "Wind-down check skipped: ${err.message}")
+        } finally {
+            // Always self-reschedule the next adaptive check (even after stale/Doze discard)
+            runCatching { AutoSleepMonitor.scheduleNextWindDownCheck(applicationContext) }
         }
-        val todayKey = CoupleContentRepository.currentDayKey(nowMs)
-        val acquired = AutoSleepMonitor.stateMutex.withLock {
-            prefs.tryMarkNightReminderSent(todayKey)
-        }
-        if (acquired) {
-            notifManager.showNightWindDownNotification(
-                title = applicationContext.getString(R.string.sleep_night_notif_title),
-                body = applicationContext.getString(R.string.sleep_night_notif_body_fmt, state.bedtimeLabel)
-            )
-        }
+        return Result.success()
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -95,6 +96,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -659,7 +661,12 @@ fun NoteItDrawingStudio(
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     listOf(
                         "Fino" to 0.008f,
                         "Medio" to 0.016f,
@@ -672,7 +679,16 @@ fun NoteItDrawingStudio(
                                 playSound(AppSoundEffect.CHIP_SELECT)
                                 brushWidthNorm = wNorm
                             },
-                            label = { Text(label, fontFamily = AmorMetaSnasmFont) }
+                            label = {
+                                Text(
+                                    text = label,
+                                    fontFamily = AmorMetaSnasmFont,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
                 }
@@ -754,6 +770,7 @@ fun NoteItDrawingStudio(
                     }
                 },
                 shape = controlShape,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
@@ -761,7 +778,12 @@ fun NoteItDrawingStudio(
             ) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.noteit_send_btn))
+                Text(
+                    text = stringResource(R.string.noteit_send_btn),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             OutlinedButton(
                 onClick = {
@@ -785,6 +807,7 @@ fun NoteItDrawingStudio(
                     }
                 },
                 shape = controlShape,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
@@ -792,7 +815,13 @@ fun NoteItDrawingStudio(
             ) {
                 Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.noteit_save_widget_btn), fontFamily = AmorMetaSnasmFont)
+                Text(
+                    text = stringResource(R.string.noteit_save_widget_btn),
+                    fontFamily = AmorMetaSnasmFont,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 

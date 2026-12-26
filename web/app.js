@@ -113,6 +113,17 @@ const CHAT_EDIT_CATEGORY = "chat_edit";
 const CHAT_BG_CATEGORY = "chat_bg_config";
 const PARTNER_AVATAR_CACHE_KEY = "amor_diario_partner_avatar_v1";
 const SELF_AVATAR_CACHE_KEY = "amor_diario_self_avatar_v1";
+const ACTIVITY_HISTORY_KEY = "amor_diario_activity_history_v1";
+const WIND_DOWN_STATE_KEY = "amor_diario_wind_down_state_v1";
+const WIND_DOWN_TAG_PREFIX = "amor_wind_down_";
+const WIND_DOWN_LEAD_MIN = 60;
+const WIND_DOWN_EARLY_WIN_MIN = 90;
+const WIND_DOWN_LATE_WIN_MIN = 30;
+const WIND_DOWN_MAX_STALENESS_MS = 45 * 60 * 1000;
+const WIND_DOWN_EARLY_TOLERANCE_MS = 15 * 60 * 1000;
+const WIND_DOWN_NIGHT_PIVOT_MIN = 18 * 60;
+const WIND_DOWN_LATE_CUTOFF_MIN = 270;
+const WIND_DOWN_MAX_TIMER_CHUNK_MS = 6 * 60 * 60 * 1000;
 const CHAT_BG_CACHE_KEY = "amor_diario_chat_bg_v1";
 const MAX_CHAT_BG_BASE64 = 240000;
 const CHAT_BG_PRESETS = [
@@ -356,6 +367,7 @@ function loadPrefs() {
         snowEnabled: p.snowEnabled !== false,
         seasonalEffectsEnabled: p.seasonalEffectsEnabled !== false,
         readReceiptsEnabled: p.readReceiptsEnabled !== false,
+        nightReminderEnabled: p.nightReminderEnabled !== false,
         treeTabVisibility: ["auto_dec", "always", "home_only"].includes(p.treeTabVisibility)
           ? p.treeTabVisibility
           : "auto_dec"
@@ -364,7 +376,13 @@ function loadPrefs() {
   } catch {
     // ignore
   }
-  return { snowEnabled: true, seasonalEffectsEnabled: true, readReceiptsEnabled: true, treeTabVisibility: "auto_dec" };
+  return {
+    snowEnabled: true,
+    seasonalEffectsEnabled: true,
+    readReceiptsEnabled: true,
+    nightReminderEnabled: true,
+    treeTabVisibility: "auto_dec"
+  };
 }
 
 function savePrefs(prefs) {
@@ -373,6 +391,364 @@ function savePrefs(prefs) {
   } catch {
     // ignore
   }
+}
+
+// ---------------------------------------------------------------------------
+// Adaptive "Hora de bajar el ritmo" Notification Scheduler (mirrors Android)
+// ---------------------------------------------------------------------------
+let windDownTimerId = null;
+
+function pad2(n) {
+  return String(Math.floor(n)).padStart(2, "0");
+}
+
+function fmtClockMinutes(minutes) {
+  const safe = ((Math.round(minutes) % 1440) + 1440) % 1440;
+  return `${pad2(Math.floor(safe / 60))}:${pad2(safe % 60)}`;
+}
+
+function loadActivityHistoryWeb() {
+  try {
+    const raw = localStorage.getItem(ACTIVITY_HISTORY_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return arr.map(Number).filter((ts) => Number.isFinite(ts) && ts > 0).sort((a, b) => a - b).slice(-40);
+  } catch {
+    return [];
+  }
+}
+
+function recordLocalActivityPingWeb(tsMs = Date.now()) {
+  if (!Number.isFinite(tsMs) || tsMs <= 0) return;
+  try {
+    const list = loadActivityHistoryWeb();
+    const last = list[list.length - 1] || 0;
+    if (tsMs - last < 5 * 60 * 1000) return;
+    const cutoff = tsMs - 14 * 86400000;
+    const next = [...list, Math.round(tsMs)].filter((t) => t >= cutoff).slice(-40);
+    localStorage.setItem(ACTIVITY_HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // ignore quota
+  }
+}
+
+function loadWindDownStateWeb() {
+  try {
+    const raw = localStorage.getItem(WIND_DOWN_STATE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        lastSentCycleKey: typeof p.lastSentCycleKey === "string" ? p.lastSentCycleKey : "",
+        scheduledCycleKey: typeof p.scheduledCycleKey === "string" ? p.scheduledCycleKey : "",
+        scheduledForMillis: Number(p.scheduledForMillis || 0) || 0
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { lastSentCycleKey: "", scheduledCycleKey: "", scheduledForMillis: 0 };
+}
+
+function saveWindDownStateWeb(next) {
+  try {
+    localStorage.setItem(WIND_DOWN_STATE_KEY, JSON.stringify({
+      lastSentCycleKey: String(next.lastSentCycleKey || ""),
+      scheduledCycleKey: String(next.scheduledCycleKey || ""),
+      scheduledForMillis: Number(next.scheduledForMillis || 0) || 0
+    }));
+  } catch {
+    // ignore
+  }
+}
+
+function computeNightCycleDayKeyWeb(nowMs) {
+  const d = new Date(nowMs);
+  const mod = d.getHours() * 60 + d.getMinutes();
+  if (mod <= WIND_DOWN_LATE_CUTOFF_MIN) {
+    d.setDate(d.getDate() - 1);
+  }
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function localFallbackBedtimeMinutesWeb(nowMs) {
+  const dow = new Date(nowMs).getDay(); // 0=Sun..6=Sat
+  return (dow === 5 || dow === 6) ? 23 * 60 : 22 * 60 + 30;
+}
+
+function toNightOffsetWeb(minuteOfDay) {
+  const safe = ((Math.round(minuteOfDay) % 1440) + 1440) % 1440;
+  return (safe - WIND_DOWN_NIGHT_PIVOT_MIN + 1440) % 1440;
+}
+
+function fromNightOffsetWeb(offsetMinutes) {
+  const rounded = Math.max(0, Math.min(720, Math.floor((offsetMinutes + 2) / 5) * 5));
+  return (WIND_DOWN_NIGHT_PIVOT_MIN + rounded) % 1440;
+}
+
+function isLoggedTonightWeb(nowMs, sleepLogs, myUid) {
+  const list = Array.isArray(sleepLogs) ? sleepLogs : [];
+  const mine = list.filter((s) => !myUid || s.userId === myUid);
+  const candidates = mine.length ? mine : list;
+  let latest = 0;
+  for (const s of candidates) {
+    const ts = Number(s.loggedAtMillis || s.createdAtMs || 0);
+    if (ts > latest) latest = ts;
+  }
+  if (!latest) return false;
+  return latest >= nowMs - 8 * 3600000 && latest <= nowMs + 15 * 60000;
+}
+
+function computeHabitualBedtimeWeb(nowMs, sleepLogs, activityHistory, myUid) {
+  const cutoff = nowMs - 14 * 86400000;
+
+  // 1) Recent sleep logs (weighted by recency)
+  const relevantSleeps = (Array.isArray(sleepLogs) ? sleepLogs : [])
+    .filter((s) => (!myUid || s.userId === myUid) && (Number(s.loggedAtMillis || 0) === 0 || Number(s.loggedAtMillis || 0) >= cutoff))
+    .sort((a, b) => Number(a.loggedAtMillis || 0) - Number(b.loggedAtMillis || 0))
+    .slice(-14);
+  const sleepOffsets = relevantSleeps
+    .map((s) => toNightOffsetWeb(Number(s.bedTimeMinutes)))
+    .filter((o) => Number.isFinite(o) && o >= 0 && o <= 660);
+  if (sleepOffsets.length > 0) {
+    let wSum = 0;
+    let wTotal = 0;
+    sleepOffsets.forEach((off, idx) => {
+      const w = idx + 1;
+      wSum += off * w;
+      wTotal += w;
+    });
+    const avg = Math.max(120, Math.min(570, Math.floor(wSum / wTotal)));
+    return { bedtimeMinutes: fromNightOffsetWeb(avg), source: "sleep_history", sampleCount: sleepOffsets.length };
+  }
+
+  // 2) Recent local evening/night activity history (latest per night cycle)
+  const latestByCycle = new Map();
+  (Array.isArray(activityHistory) ? activityHistory : [])
+    .filter((ts) => ts >= cutoff && ts <= nowMs)
+    .sort((a, b) => a - b)
+    .forEach((ts) => {
+      const d = new Date(ts);
+      const off = toNightOffsetWeb(d.getHours() * 60 + d.getMinutes());
+      if (off >= 60 && off <= 630) {
+        const cycle = computeNightCycleDayKeyWeb(ts);
+        const prev = latestByCycle.get(cycle);
+        if (prev == null || off > prev) latestByCycle.set(cycle, off);
+      }
+    });
+  if (latestByCycle.size > 0) {
+    const offsets = [...latestByCycle.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, v]) => v)
+      .slice(-14);
+    let wSum = 0;
+    let wTotal = 0;
+    offsets.forEach((off, idx) => {
+      const w = idx + 1;
+      wSum += off * w;
+      wTotal += w;
+    });
+    const avg = Math.max(150, Math.min(570, Math.floor(wSum / wTotal) + 15));
+    return { bedtimeMinutes: fromNightOffsetWeb(avg), source: "activity_history", sampleCount: offsets.length };
+  }
+
+  // 3) Dynamic local device calendar fallback (no fixed 21:00)
+  return { bedtimeMinutes: localFallbackBedtimeMinutesWeb(nowMs), source: "local_fallback", sampleCount: 0 };
+}
+
+function cycleBoundsMillisWeb(cycleDayKey, bedtimeMinutes) {
+  const parts = String(cycleDayKey || "").split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
+  const [year, month, day] = parts;
+  const offset = toNightOffsetWeb(bedtimeMinutes);
+  const bedDate = new Date(year, month - 1, day, 18, 0, 0, 0);
+  bedDate.setMinutes(bedDate.getMinutes() + offset);
+  const bedMs = bedDate.getTime();
+  const triggerMs = bedMs - WIND_DOWN_LEAD_MIN * 60000;
+  const windowStartMs = bedMs - WIND_DOWN_EARLY_WIN_MIN * 60000;
+  const rawEndMs = bedMs + WIND_DOWN_LATE_WIN_MIN * 60000;
+  const lateCap = new Date(year, month - 1, day + 1, 4, 30, 0, 0).getTime();
+  const windowEndMs = Math.max(windowStartMs + 30 * 60000, Math.min(rawEndMs, lateCap));
+  return { triggerMs, windowStartMs, windowEndMs, bedMs };
+}
+
+function planNextWindDownWeb(nowMs, bedtimeInfo, lastSentCycleKey, loggedTonight) {
+  const curCycle = computeNightCycleDayKeyWeb(nowMs);
+  const curBounds = cycleBoundsMillisWeb(curCycle, bedtimeInfo.bedtimeMinutes)
+    || { triggerMs: nowMs + 60000, windowStartMs: nowMs, windowEndMs: nowMs + 90 * 60000 };
+  const alreadyHandled = (lastSentCycleKey && lastSentCycleKey === curCycle) || loggedTonight;
+  const pastWindow = nowMs > curBounds.windowEndMs;
+
+  if (!alreadyHandled && !pastWindow) {
+    const shouldTriggerNow = nowMs >= curBounds.windowStartMs
+      && nowMs <= curBounds.windowEndMs
+      && nowMs >= curBounds.triggerMs - WIND_DOWN_EARLY_TOLERANCE_MS;
+    return {
+      cycleDayKey: curCycle,
+      tag: `${WIND_DOWN_TAG_PREFIX}${curCycle}`,
+      bedtimeMinutes: bedtimeInfo.bedtimeMinutes,
+      bedtimeLabel: fmtClockMinutes(bedtimeInfo.bedtimeMinutes),
+      triggerAtMillis: curBounds.triggerMs,
+      windowStartMillis: curBounds.windowStartMs,
+      windowEndMillis: curBounds.windowEndMs,
+      delayMillis: shouldTriggerNow ? 0 : Math.max(60000, curBounds.triggerMs - nowMs),
+      source: bedtimeInfo.source,
+      shouldTriggerNow
+    };
+  }
+
+  const nextNoon = new Date(nowMs);
+  nextNoon.setDate(nextNoon.getDate() + 1);
+  nextNoon.setHours(12, 0, 0, 0);
+  const nextCycle = computeNightCycleDayKeyWeb(nextNoon.getTime());
+  const nextBed = bedtimeInfo.source === "local_fallback"
+    ? localFallbackBedtimeMinutesWeb(nextNoon.getTime())
+    : bedtimeInfo.bedtimeMinutes;
+  const nextBounds = cycleBoundsMillisWeb(nextCycle, nextBed)
+    || { triggerMs: nowMs + 12 * 3600000, windowStartMs: nowMs + 11 * 3600000, windowEndMs: nowMs + 14 * 3600000 };
+  return {
+    cycleDayKey: nextCycle,
+    tag: `${WIND_DOWN_TAG_PREFIX}${nextCycle}`,
+    bedtimeMinutes: nextBed,
+    bedtimeLabel: fmtClockMinutes(nextBed),
+    triggerAtMillis: nextBounds.triggerMs,
+    windowStartMillis: nextBounds.windowStartMs,
+    windowEndMillis: nextBounds.windowEndMs,
+    delayMillis: Math.max(60000, nextBounds.triggerMs - nowMs),
+    source: bedtimeInfo.source,
+    shouldTriggerNow: false
+  };
+}
+
+function validateWindDownDeliveryWeb({
+  nowMs,
+  scheduledForMillis,
+  windowStartMillis,
+  windowEndMillis,
+  enabled,
+  quietMode,
+  hasPermission,
+  loggedTonight,
+  lastSentCycleKey,
+  currentCycleKey
+}) {
+  if (!enabled || quietMode || !hasPermission) return "skip_disabled";
+  if (loggedTonight) return "skip_logged_tonight";
+  if (lastSentCycleKey && lastSentCycleKey === currentCycleKey) return "skip_already_sent";
+  if (scheduledForMillis > 0) {
+    if (nowMs - scheduledForMillis > WIND_DOWN_MAX_STALENESS_MS) return "skip_stale_delayed";
+    if (scheduledForMillis - nowMs > WIND_DOWN_EARLY_TOLERANCE_MS) return "skip_too_early";
+  }
+  if (nowMs < windowStartMillis || nowMs > windowEndMillis) return "skip_outside_window";
+  return "send";
+}
+
+function getWebNotificationPermission() {
+  try {
+    return typeof Notification !== "undefined" ? Notification.permission : "unsupported";
+  } catch {
+    return "unsupported";
+  }
+}
+
+async function showWindDownNotificationWeb(plan) {
+  const title = state.lang === "en" ? "Time to wind down 🌙" : "Hora de bajar el ritmo 🌙";
+  const body = state.lang === "en"
+    ? `Your usual rest window starts around ${plan.bedtimeLabel}. Unplug for a few minutes and enjoy a calm night.`
+    : `Tu descanso habitual inicia cerca de las ${plan.bedtimeLabel}. Desconéctense unos minutos y preparen una noche tranquila.`;
+  const options = {
+    body,
+    tag: plan.tag,
+    renotify: false,
+    icon: "./icons/icon-192.png",
+    badge: "./icons/icon-192.png",
+    silent: Boolean(state.themePrefs?.quietModeEnabled || isAudioMuted()),
+    data: { url: "./", cycleDayKey: plan.cycleDayKey }
+  };
+  try {
+    if ("serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && typeof reg.showNotification === "function") {
+        await reg.showNotification(title, options);
+        return true;
+      }
+    }
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      new Notification(title, options);
+      return true;
+    }
+  } catch {
+    // ignore browser notification errors
+  }
+  return false;
+}
+
+async function runWindDownCheckWeb() {
+  const nowMs = Date.now();
+  const enabled = Boolean(state.prefs?.nightReminderEnabled);
+  const quietMode = Boolean(state.themePrefs?.quietModeEnabled);
+  const hasPermission = getWebNotificationPermission() === "granted";
+  const myUid = state.user?.uid || "";
+  const stored = loadWindDownStateWeb();
+  const habitual = computeHabitualBedtimeWeb(nowMs, state.sleepLogs, loadActivityHistoryWeb(), myUid);
+  const curCycle = computeNightCycleDayKeyWeb(nowMs);
+  const loggedTonight = isLoggedTonightWeb(nowMs, state.sleepLogs, myUid);
+  const curPlan = planNextWindDownWeb(nowMs, habitual, "", false);
+  const effectiveScheduledMs = (stored.scheduledCycleKey === curCycle && stored.scheduledForMillis > 0)
+    ? stored.scheduledForMillis
+    : curPlan.triggerAtMillis;
+
+  const decision = validateWindDownDeliveryWeb({
+    nowMs,
+    scheduledForMillis: effectiveScheduledMs,
+    windowStartMillis: curPlan.windowStartMillis,
+    windowEndMillis: curPlan.windowEndMillis,
+    enabled,
+    quietMode,
+    hasPermission,
+    loggedTonight,
+    lastSentCycleKey: stored.lastSentCycleKey,
+    currentCycleKey: curCycle
+  });
+
+  if (decision === "send") {
+    const shown = await showWindDownNotificationWeb(curPlan);
+    if (shown) {
+      saveWindDownStateWeb({
+        ...stored,
+        lastSentCycleKey: curCycle
+      });
+    }
+  }
+  // Always reschedule next adaptive check (even when stale/delayed delivery was discarded)
+  scheduleNextWindDownCheckWeb();
+}
+
+function scheduleNextWindDownCheckWeb() {
+  if (windDownTimerId) {
+    clearTimeout(windDownTimerId);
+    windDownTimerId = null;
+  }
+  if (!state.prefs?.nightReminderEnabled) return;
+  const nowMs = Date.now();
+  const myUid = state.user?.uid || "";
+  const stored = loadWindDownStateWeb();
+  const habitual = computeHabitualBedtimeWeb(nowMs, state.sleepLogs, loadActivityHistoryWeb(), myUid);
+  const loggedTonight = isLoggedTonightWeb(nowMs, state.sleepLogs, myUid);
+  const plan = planNextWindDownWeb(nowMs, habitual, stored.lastSentCycleKey, loggedTonight);
+
+  saveWindDownStateWeb({
+    lastSentCycleKey: stored.lastSentCycleKey,
+    scheduledCycleKey: plan.cycleDayKey,
+    scheduledForMillis: plan.triggerAtMillis
+  });
+
+  const waitMs = Math.min(WIND_DOWN_MAX_TIMER_CHUNK_MS, Math.max(5000, plan.delayMillis));
+  windDownTimerId = setTimeout(() => {
+    runWindDownCheckWeb().catch(() => {
+      scheduleNextWindDownCheckWeb();
+    });
+  }, waitMs);
 }
 
 function loadCache() {
@@ -1324,6 +1700,7 @@ function attachCoupleTabListeners() {
       })
       .sort((a, b) => (b.loggedAtMillis || 0) - (a.loggedAtMillis || 0));
     persistCache();
+    scheduleNextWindDownCheckWeb();
     render();
   }, onErr("sleepLogs")));
 }
@@ -4460,6 +4837,8 @@ async function saveSleepLogInCloud({ bedTimeMinutes, wakeTimeMinutes, durationMi
   };
   state.sleepLogs = [local, ...state.sleepLogs];
   persistCache();
+  recordLocalActivityPingWeb(now);
+  scheduleNextWindDownCheckWeb();
   render();
   if (!isCloudReady()) return true;
   try {
@@ -4857,6 +5236,8 @@ function renderVarkaWidgetCard() {
 
   return el("section", {
     class: "card stack-sm varka-widget-card",
+    role: "region",
+    "aria-label": isEn ? "Varka's Letter" : "Carta de Varka",
     "data-testid": "varka_widget_card"
   }, [
     el("div", { class: "varka-widget-head" }, [
@@ -4872,6 +5253,8 @@ function renderVarkaWidgetCard() {
       ]),
       el("span", {
         class: "varka-window-pill",
+        role: "status",
+        "aria-live": "polite",
         text: isEn ? `⏱ Next in ${remainingAuto}` : `⏱ Cambio en ${remainingAuto}`
       })
     ]),
@@ -6314,7 +6697,23 @@ function setTab(tabId) {
   }
   if (prevTab !== tabId) {
     playTabSound(tabId);
-    const navItems = getNavItems();
+    const navItems = (() => {
+      try {
+        if (typeof getNavItems === "function") return getNavItems();
+        if (typeof visibleNavItems === "function") return visibleNavItems();
+      } catch (_err) {
+        // Fallback below if navigation list is not initialized yet.
+      }
+      return [
+        { id: "home" },
+        { id: "tree" },
+        { id: "chat" },
+        { id: "couple" },
+        { id: "games" },
+        { id: "moments" },
+        { id: "settings" }
+      ];
+    })();
     const prevIdx = navItems.findIndex((i) => i.id === prevTab);
     const nextIdx = navItems.findIndex((i) => i.id === tabId);
     _tabTransition.dir = (prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx)
@@ -7484,12 +7883,13 @@ function renderChatView() {
     id: "chat-typing-bubble",
     class: `chat-typing-bubble${presence.isTyping ? " is-visible" : ""}`,
     role: "status",
-    "aria-live": "polite"
+    "aria-live": "polite",
+    "data-sender": "partner"
   }, [
     el("div", { class: "chat-typing-dots", "aria-hidden": "true" }, [
       el("span"), el("span"), el("span")
     ]),
-    el("span", { text: isEn ? `${partnerName} is typing…` : `${partnerName} está escribiendo…` })
+    el("span", { class: "chat-typing-label", text: isEn ? `${partnerName} is typing…` : `${partnerName} está escribiendo…` })
   ]));
 
   const messagesBox = el("div", {
@@ -8870,6 +9270,63 @@ function renderSettingsView() {
         ])
       ]),
 
+      (() => {
+        const perm = getWebNotificationPermission();
+        const habitual = computeHabitualBedtimeWeb(Date.now(), state.sleepLogs, loadActivityHistoryWeb(), state.user?.uid || "");
+        const bedLabel = fmtClockMinutes(habitual.bedtimeMinutes);
+        const sourceLabel = habitual.source === "sleep_history"
+          ? (state.lang === "en" ? "based on sleep logs" : "según tu sueño reciente")
+          : habitual.source === "activity_history"
+            ? (state.lang === "en" ? "based on recent activity" : "según tu actividad reciente")
+            : (state.lang === "en" ? "based on local schedule" : "según tu horario local");
+        return el("div", { class: "toggle-row", style: { flexDirection: "column", alignItems: "stretch", gap: "8px" } }, [
+          el("div", { class: "row-between", style: { gap: "10px", alignItems: "center" } }, [
+            el("div", { style: { minWidth: "0", flex: "1 1 auto" } }, [
+              el("div", { style: { fontWeight: "700" }, text: state.lang === "en" ? "🌙 Automatic wind-down cue" : "🌙 Aviso «Hora de bajar el ritmo»" }),
+              el("div", {
+                style: { fontSize: "0.8rem", color: "var(--text-muted)" },
+                text: state.prefs.nightReminderEnabled
+                  ? `${state.lang === "en" ? "Target" : "Descanso habitual"}: ${bedLabel} (${sourceLabel})`
+                  : (state.lang === "en" ? "Paused" : "En pausa")
+              })
+            ]),
+            el("label", { class: "switch" }, [
+              el("input", {
+                type: "checkbox",
+                checked: Boolean(state.prefs.nightReminderEnabled),
+                "data-testid": "settings_wind_down_switch",
+                onchange: async (e) => {
+                  const enabled = e.target.checked;
+                  state.prefs.nightReminderEnabled = enabled;
+                  savePrefs(state.prefs);
+                  if (enabled && getWebNotificationPermission() === "default" && typeof Notification !== "undefined") {
+                    await Notification.requestPermission().catch(() => {});
+                  }
+                  scheduleNextWindDownCheckWeb();
+                  render();
+                }
+              }),
+              el("span", { class: "slider" })
+            ])
+          ]),
+          state.prefs.nightReminderEnabled && perm === "default" ? el("button", {
+            type: "button",
+            class: "btn btn-soft",
+            "data-testid": "settings_wind_down_perm_btn",
+            text: state.lang === "en" ? "Enable browser notifications" : "Activar permiso de notificaciones",
+            onclick: async () => {
+              try {
+                if (typeof Notification !== "undefined") {
+                  await Notification.requestPermission();
+                }
+              } catch { /* ignore */ }
+              scheduleNextWindDownCheckWeb();
+              render();
+            }
+          }) : null
+        ]);
+      })(),
+
       el("div", { class: "toggle-row", style: { flexDirection: "column", alignItems: "stretch" } }, [
         el("div", {}, [
           el("div", { style: { fontWeight: "700" }, text: `🎄 ${t(state.lang, "settingsTreeVis")}` }),
@@ -9465,15 +9922,25 @@ runEntrySplash(state.themePrefs.themePreset, "v9.1");
 playSound("WELCOME");
 render();
 
+recordLocalActivityPingWeb(Date.now());
+scheduleNextWindDownCheckWeb();
+
 window.addEventListener("online", () => {
   state.online = true;
+  recordLocalActivityPingWeb(Date.now());
   updateMyPresence({ onlineNow: true, lastActiveAtMillis: Date.now() });
   flushChatOutboxQueue();
+  runWindDownCheckWeb().catch(() => scheduleNextWindDownCheckWeb());
   render();
 });
 window.addEventListener("offline", () => { state.online = false; render(); });
+window.addEventListener("focus", () => {
+  recordLocalActivityPingWeb(Date.now());
+  runWindDownCheckWeb().catch(() => scheduleNextWindDownCheckWeb());
+});
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
+    recordLocalActivityPingWeb(Date.now());
     setTypingActive(false);
     stopVarkaSpeech();
     voicePlayer.stop();
@@ -9482,14 +9949,17 @@ document.addEventListener("visibilitychange", () => {
     renderScreenInvasionOverlay();
     updateMyPresence({ onlineNow: false, lastActiveAtMillis: Date.now(), typingUntilMillis: 0 });
   } else {
+    recordLocalActivityPingWeb(Date.now());
     ambientBg.update();
     syncSeasonalState();
     renderScreenInvasionOverlay();
     updateMyPresence({ onlineNow: true, lastActiveAtMillis: Date.now() });
+    runWindDownCheckWeb().catch(() => scheduleNextWindDownCheckWeb());
     if (state.tab === "chat") markLatestPartnerMessagesRead();
   }
 });
 window.addEventListener("pagehide", () => {
+  recordLocalActivityPingWeb(Date.now());
   setTypingActive(false);
   stopVarkaSpeech();
   voiceRecorder.stopSilently();
@@ -9505,6 +9975,10 @@ window.addEventListener("beforeinstallprompt", (e) => {
 // Keep countdowns fresh every 30s without disrupting hidden tabs or focused inputs
 setInterval(() => {
   if (document.hidden) return;
+  const storedWd = loadWindDownStateWeb();
+  if (state.prefs?.nightReminderEnabled && storedWd.scheduledForMillis > 0 && Date.now() >= storedWd.scheduledForMillis) {
+    runWindDownCheckWeb().catch(() => scheduleNextWindDownCheckWeb());
+  }
   if (!state.modal && (state.tab === "tree" || state.tab === "home") && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName || "")) {
     render();
   }

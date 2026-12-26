@@ -150,6 +150,7 @@ fun OurLoveHubScreen(
         feedbackMessage: String?
     ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _ -> },
     onPurchaseOrEquipOutfit: (PetOutfit) -> Unit = {},
+    onUnlockOrSwitchPet: (speciesKey: String, petName: String, outfitKey: String, opId: String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, onDone -> onDone(false, "No disponible") },
     onSavePet91State: (jsonBody: String) -> Unit = {},
     partnerUid: String = "",
     onSavePetCoopState: (jsonBody: String) -> Unit = {},
@@ -446,6 +447,7 @@ fun OurLoveHubScreen(
                                 partnerMoodEmoji = partnerMoodEmoji,
                                 onPetGesture = onPetGesture,
                                 onPurchaseOrEquipOutfit = onPurchaseOrEquipOutfit,
+                                onUnlockOrSwitchPet = onUnlockOrSwitchPet,
                                 memories = memories,
                                 onSavePet91State = onSavePet91State,
                                 currentUserId = currentUserId,

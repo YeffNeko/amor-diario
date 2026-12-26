@@ -1,9 +1,11 @@
 package com.example.amordiario.ui.screens
 
+import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -11,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -72,6 +75,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.annotation.StringRes
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -492,12 +496,25 @@ private fun AnimatedCoupleQuizGame(
         }
     }
 
+    val quizContext = LocalContext.current
+    val animationsEnabled = remember(quizContext) {
+        Settings.Global.getFloat(
+            quizContext.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        ) > 0f
+    }
+
     val flipRotation by animateFloatAsState(
         targetValue = if (revealed) 180f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
+        animationSpec = if (animationsEnabled) {
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow
+            )
+        } else {
+            snap()
+        },
         label = "quiz_card_flip"
     )
 
@@ -510,12 +527,21 @@ private fun AnimatedCoupleQuizGame(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = amorControlShape(),
             color = if (isMyTurn || bothSubmitted) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f)
             } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
             },
+            border = BorderStroke(
+                1.dp,
+                if (isMyTurn || bothSubmitted) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.34f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                }
+            ),
+            tonalElevation = 1.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
@@ -530,15 +556,20 @@ private fun AnimatedCoupleQuizGame(
                 style = MaterialTheme.typography.labelMedium,
                 fontFamily = AmorMetaSnasmFont,
                 fontWeight = FontWeight.Bold,
-                color = if (isMyTurn || bothSubmitted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                color = if (isMyTurn || bothSubmitted) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
             )
         }
 
         Card(
             shape = amorSubcardShape(),
-            colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)),
-            border = amorCardBorder()
+            colors = amorCardColors(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.58f)),
+            border = amorCardBorder(),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
@@ -574,6 +605,7 @@ private fun AnimatedCoupleQuizGame(
                     }
                 ),
                 border = amorCardBorder(),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
@@ -590,9 +622,13 @@ private fun AnimatedCoupleQuizGame(
                     AnimatedContent(
                         targetState = activeQuestion,
                         transitionSpec = {
-                            (fadeIn(tween(280)) + slideInHorizontally { it / 4 })
-                                .togetherWith(fadeOut(tween(200)) + slideOutHorizontally { -it / 4 })
-                                .using(SizeTransform(clip = false))
+                            if (animationsEnabled) {
+                                (fadeIn(tween(280)) + slideInHorizontally { it / 4 })
+                                    .togetherWith(fadeOut(tween(200)) + slideOutHorizontally { -it / 4 })
+                                    .using(SizeTransform(clip = false))
+                            } else {
+                                fadeIn(snap()).togetherWith(fadeOut(snap()))
+                            }
                         },
                         label = "question_transition"
                     ) { q ->

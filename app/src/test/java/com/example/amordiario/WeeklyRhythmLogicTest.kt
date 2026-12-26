@@ -418,4 +418,188 @@ class WeeklyRhythmLogicTest {
         )
         assertEquals(3, recap.moodsSharedCount)
     }
+
+    @Test
+    fun habitualBedtimeAdaptsFromSleepAndActivityWithoutFixed2100() {
+        val tz = TimeZone.getTimeZone("UTC")
+        // Thursday evening 2026-12-10 18:00 UTC
+        val thursdayMs = Calendar.getInstance(tz).apply {
+            set(2026, Calendar.DECEMBER, 10, 18, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        // Friday evening 2026-12-11 18:00 UTC
+        val fridayMs = Calendar.getInstance(tz).apply {
+            set(2026, Calendar.DECEMBER, 11, 18, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        // Local fallback adapts to weekday (22:30) vs weekend (23:00), never fixed 21:00
+        val thuFallback = WeeklyRhythmLogic.computeHabitualBedtime(
+            nowMillis = thursdayMs,
+            sleepLogs = emptyList(),
+            recentActivityMillis = emptyList(),
+            windowCustomized = false,
+            timeZone = tz
+        )
+        assertEquals(com.example.amordiario.data.BedtimeSource.LOCAL_FALLBACK, thuFallback.source)
+        assertEquals(22 * 60 + 30, thuFallback.bedtimeMinutes)
+        assertTrue(thuFallback.bedtimeMinutes != 21 * 60)
+
+        val friFallback = WeeklyRhythmLogic.computeHabitualBedtime(
+            nowMillis = fridayMs,
+            sleepLogs = emptyList(),
+            recentActivityMillis = emptyList(),
+            windowCustomized = false,
+            timeZone = tz
+        )
+        assertEquals(23 * 60, friFallback.bedtimeMinutes)
+
+        // Activity history overrides local fallback (23:15 & 23:45 -> ~23:45 + 15m buffer = 00:00? Wait weighted avg)
+        val act1 = Calendar.getInstance(tz).apply { set(2026, Calendar.DECEMBER, 8, 23, 15, 0) }.timeInMillis
+        val act2 = Calendar.getInstance(tz).apply { set(2026, Calendar.DECEMBER, 9, 23, 45, 0) }.timeInMillis
+        val fromActivity = WeeklyRhythmLogic.computeHabitualBedtime(
+            nowMillis = thursdayMs,
+            sleepLogs = emptyList(),
+            recentActivityMillis = listOf(act1, act2),
+            windowCustomized = false,
+            timeZone = tz
+        )
+        assertEquals(com.example.amordiario.data.BedtimeSource.ACTIVITY_HISTORY, fromActivity.source)
+        assertEquals(2, fromActivity.sampleCount)
+        assertTrue(fromActivity.bedtimeMinutes >= 23 * 60 + 30 || fromActivity.bedtimeMinutes <= 30)
+
+        // Sleep history takes highest priority including midnight-crossing bedtimes (23:30 and 00:30 -> ~00:10)
+        val sleeps = listOf(
+            SleepRecordDoc(id = "s1", userId = "self", dayKey = "2026-12-09", bedTimeMinutes = 23 * 60 + 30, loggedAtMillis = thursdayMs - 86_400_000L),
+            SleepRecordDoc(id = "s2", userId = "self", dayKey = "2026-12-10", bedTimeMinutes = 30, loggedAtMillis = thursdayMs - 3_600_000L)
+        )
+        val fromSleep = WeeklyRhythmLogic.computeHabitualBedtime(
+            nowMillis = thursdayMs,
+            sleepLogs = sleeps,
+            recentActivityMillis = listOf(act1, act2),
+            currentUserId = "self",
+            timeZone = tz
+        )
+        assertEquals(com.example.amordiario.data.BedtimeSource.SLEEP_HISTORY, fromSleep.source)
+        assertEquals(10, fromSleep.bedtimeMinutes) // weighted (330*1 + 390*2)/3 = 370 -> 00:10
+    }
+
+    @Test
+    fun windDownValidatesWindowStalenessAndReschedulesWithCycleTagDedup() {
+        val tz = TimeZone.getTimeZone("UTC")
+        // Midnight-crossing check: 00:15 on Dec 12 still belongs to cycle 2026-12-11
+        val afterMidnightMs = Calendar.getInstance(tz).apply {
+            set(2026, Calendar.DECEMBER, 12, 0, 15, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        assertEquals("2026-12-11", WeeklyRhythmLogic.computeNightCycleDayKey(afterMidnightMs, tz))
+        assertEquals("amor_wind_down_2026-12-11", WeeklyRhythmLogic.windDownNotificationTag("2026-12-11"))
+
+        val bedtime = com.example.amordiario.data.HabitualBedtimeResult(
+            bedtimeMinutes = 23 * 60, // 23:00
+            source = com.example.amordiario.data.BedtimeSource.SLEEP_HISTORY,
+            sampleCount = 4
+        )
+        // At 21:00 UTC on Dec 11 -> scheduled for 22:00 (lead 60m)
+        val ninePmMs = Calendar.getInstance(tz).apply {
+            set(2026, Calendar.DECEMBER, 11, 21, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val plan = WeeklyRhythmLogic.planNextWindDownCheck(
+            nowMillis = ninePmMs,
+            bedtimeResult = bedtime,
+            lastSentCycleKey = "",
+            loggedTonight = false,
+            timeZone = tz
+        )
+        assertEquals("2026-12-11", plan.cycleDayKey)
+        assertEquals("amor_wind_down_2026-12-11", plan.notificationTag)
+        assertEquals(60 * 60_000L, plan.delayMillis)
+        assertFalse(plan.shouldTriggerNow)
+
+        // Fresh inside window -> SEND
+        assertEquals(
+            com.example.amordiario.data.WindDownDeliveryDecision.SEND,
+            WeeklyRhythmLogic.validateWindDownDelivery(
+                nowMillis = plan.triggerAtMillis + 5 * 60_000L,
+                scheduledForMillis = plan.triggerAtMillis,
+                windowStartMillis = plan.windowStartMillis,
+                windowEndMillis = plan.windowEndMillis,
+                nightReminderEnabled = true,
+                notificationsEnabled = true,
+                quietModeEnabled = false,
+                hasPermission = true,
+                loggedTonight = false,
+                lastSentCycleKey = "",
+                currentCycleKey = plan.cycleDayKey
+            )
+        )
+
+        // Delayed > 45m by Doze/offline -> SKIP_STALE_DELAYED
+        assertEquals(
+            com.example.amordiario.data.WindDownDeliveryDecision.SKIP_STALE_DELAYED,
+            WeeklyRhythmLogic.validateWindDownDelivery(
+                nowMillis = plan.triggerAtMillis + 50 * 60_000L,
+                scheduledForMillis = plan.triggerAtMillis,
+                windowStartMillis = plan.windowStartMillis,
+                windowEndMillis = plan.windowEndMillis,
+                nightReminderEnabled = true,
+                notificationsEnabled = true,
+                quietModeEnabled = false,
+                hasPermission = true,
+                loggedTonight = false,
+                lastSentCycleKey = "",
+                currentCycleKey = plan.cycleDayKey
+            )
+        )
+
+        // Too early (> 15m before scheduled) -> SKIP_TOO_EARLY
+        assertEquals(
+            com.example.amordiario.data.WindDownDeliveryDecision.SKIP_TOO_EARLY,
+            WeeklyRhythmLogic.validateWindDownDelivery(
+                nowMillis = plan.triggerAtMillis - 20 * 60_000L,
+                scheduledForMillis = plan.triggerAtMillis,
+                windowStartMillis = plan.windowStartMillis,
+                windowEndMillis = plan.windowEndMillis,
+                nightReminderEnabled = true,
+                notificationsEnabled = true,
+                quietModeEnabled = false,
+                hasPermission = true,
+                loggedTonight = false,
+                lastSentCycleKey = "",
+                currentCycleKey = plan.cycleDayKey
+            )
+        )
+
+        // Already sent same cycle -> SKIP_ALREADY_SENT
+        assertEquals(
+            com.example.amordiario.data.WindDownDeliveryDecision.SKIP_ALREADY_SENT,
+            WeeklyRhythmLogic.validateWindDownDelivery(
+                nowMillis = plan.triggerAtMillis + 5 * 60_000L,
+                scheduledForMillis = plan.triggerAtMillis,
+                windowStartMillis = plan.windowStartMillis,
+                windowEndMillis = plan.windowEndMillis,
+                nightReminderEnabled = true,
+                notificationsEnabled = true,
+                quietModeEnabled = false,
+                hasPermission = true,
+                loggedTonight = false,
+                lastSentCycleKey = "2026-12-11",
+                currentCycleKey = "2026-12-11"
+            )
+        )
+
+        // Once sent, next plan automatically advances to 2026-12-12
+        val nextPlan = WeeklyRhythmLogic.planNextWindDownCheck(
+            nowMillis = plan.triggerAtMillis + 5 * 60_000L,
+            bedtimeResult = bedtime,
+            lastSentCycleKey = "2026-12-11",
+            loggedTonight = false,
+            timeZone = tz
+        )
+        assertEquals("2026-12-12", nextPlan.cycleDayKey)
+        assertEquals("amor_wind_down_2026-12-12", nextPlan.notificationTag)
+        assertFalse(nextPlan.shouldTriggerNow)
+        assertTrue(nextPlan.delayMillis > 20 * 3_600_000L)
+    }
 }

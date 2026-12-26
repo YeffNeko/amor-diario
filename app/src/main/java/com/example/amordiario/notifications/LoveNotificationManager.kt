@@ -26,6 +26,7 @@ class LoveNotificationManager(private val context: Context) {
         const val EXTRA_OPEN_REQUESTS = "extra_open_requests"
         const val EXTRA_OPEN_CALL_ID = "extra_open_call_id"
         const val EXTRA_OPEN_CALL_COUPLE_ID = "extra_open_call_couple_id"
+        const val NOTIFICATION_ID_WIND_DOWN = 2099
     }
 
     @Volatile
@@ -255,7 +256,11 @@ class LoveNotificationManager(private val context: Context) {
         }
     }
 
-    fun showNightWindDownNotification(title: String, body: String) {
+    fun showNightWindDownNotification(
+        title: String,
+        body: String,
+        tag: String = "amor_wind_down"
+    ) {
         if (!hasNotificationPermission()) return
         ensureChannels()
 
@@ -264,7 +269,7 @@ class LoveNotificationManager(private val context: Context) {
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
-            2099,
+            NOTIFICATION_ID_WIND_DOWN,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -275,13 +280,18 @@ class LoveNotificationManager(private val context: Context) {
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .applyAudioPreferences()
             .build()
 
         try {
-            NotificationManagerCompat.from(context).notify(2099, notification)
+            NotificationManagerCompat.from(context).notify(
+                tag.ifBlank { "amor_wind_down" },
+                NOTIFICATION_ID_WIND_DOWN,
+                notification
+            )
         } catch (_: SecurityException) {
         }
     }

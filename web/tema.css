@@ -34,45 +34,45 @@
   --on-tertiary-container: #451A03;
   --outline: #DAD0D5;
 
-  --bg-deep: #FFFFFF;
-  --bg-mid: #FFFFFF;
-  --bg-glow: rgba(225, 29, 72, 0.14);
+  --bg-deep: #FCF9FA;
+  --bg-mid: #FCF9FA;
+  --bg-glow: rgba(225, 29, 72, 0.12);
   --surface: #FFFFFF;
   --surface-strong: #FFFFFF;
-  --surface-soft: rgba(255, 228, 234, 0.45);
+  --surface-soft: rgba(248, 236, 241, 0.68);
   --surface-variant: #F4EFF2;
-  --border: rgba(218, 208, 213, 0.45);
-  --border-strong: rgba(225, 29, 72, 0.45);
-  --bnav-bg: linear-gradient(to top, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.22) 62%, transparent 100%);
+  --border: rgba(196, 178, 187, 0.38);
+  --border-strong: rgba(225, 29, 72, 0.34);
+  --bnav-bg: linear-gradient(to top, rgba(252, 249, 250, 0.78) 0%, rgba(252, 249, 250, 0.36) 62%, transparent 100%);
   --bnav-border: transparent;
   --bnav-active-bg: #FBCDD8;
-  --bnav-active-fg: #E11D48;
-  --bnav-active-border: rgba(225, 29, 72, 0.28);
-  --bnav-inactive-fg: rgba(93, 80, 85, 0.80);
-  --text-main: #171215;
-  --text-on-bg: #171215;
-  --text-muted: #5D5055;
-  --text-dim: rgba(93, 80, 85, 0.8);
+  --bnav-active-fg: #C8153E;
+  --bnav-active-border: rgba(225, 29, 72, 0.22);
+  --bnav-inactive-fg: rgba(74, 60, 66, 0.84);
+  --text-main: #181115;
+  --text-on-bg: #181115;
+  --text-muted: #514248;
+  --text-dim: rgba(81, 66, 72, 0.82);
   --gold: #E11D48;
   --gold-soft: #E11D48;
   --crimson: #E11D48;
   --rose: #BE4B65;
   --emerald: #167A5B;
   --ice: #B45309;
-  --snow: #171215;
+  --snow: #181115;
 
-  --chat-bubble-bg: #FFE4EA;
-  --chat-bubble-fg: #4C0519;
-  --chat-bubble-border: rgba(225, 29, 72, 0.28);
-  --dock-bg: #FFE4EA;
-  --dock-fg: #4C0519;
-  --dock-border: rgba(225, 29, 72, 0.45);
-  --dock-shadow: 0 8px 22px rgba(225, 29, 72, 0.24);
+  --chat-bubble-bg: #FFE6EC;
+  --chat-bubble-fg: #440416;
+  --chat-bubble-border: rgba(225, 29, 72, 0.20);
+  --dock-bg: #FFE6EC;
+  --dock-fg: #440416;
+  --dock-border: rgba(225, 29, 72, 0.32);
+  --dock-shadow: 0 6px 18px rgba(225, 29, 72, 0.16);
 
   --radius-sm: 14px;
-  --radius-md: 20px;
-  --radius-lg: 24px;
-  --shadow-card: 0 6px 20px rgba(23, 18, 21, 0.08);
+  --radius-md: 18px;
+  --radius-lg: 22px;
+  --shadow-card: 0 4px 16px rgba(23, 18, 21, 0.055);
   --shadow-glow: none;
 
   --font-display: "MidnightLetters", "PlusJakartaSans", system-ui, sans-serif;
@@ -135,7 +135,7 @@ button, input, textarea, select {
   font-family: var(--font-label) !important;
 }
 
-/* Cards & surfaces — stepped editorial silhouette */
+/* Cards & surfaces — soft elevated silhouette, thinner border & light shadow */
 .card,
 .chat-card,
 .card-hero,
@@ -150,14 +150,14 @@ button, input, textarea, select {
 .tree-plaque,
 .pairing-box {
   background-color: var(--surface) !important;
-  background-image: linear-gradient(90deg, var(--primary) 0%, var(--tertiary, var(--primary)) 52%, transparent 100%) !important;
-  background-size: 100% 2.5px !important;
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--primary) 72%, transparent) 0%, color-mix(in srgb, var(--tertiary, var(--primary)) 45%, transparent) 52%, transparent 100%) !important;
+  background-size: 100% 2px !important;
   background-repeat: no-repeat !important;
   background-position: 0 0 !important;
-  border: 1.5px solid var(--border) !important;
-  border-radius: 20px 6px 20px 6px !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius-lg) !important;
   color: var(--text-main) !important;
-  box-shadow: var(--shadow-card), inset 0 1px 0 color-mix(in srgb, var(--primary) 16%, transparent) !important;
+  box-shadow: var(--shadow-card) !important;
 }
 
 html[data-theme-glass="true"] .card,
@@ -187,8 +187,8 @@ html[data-theme-glass="true"] .chat-quick-bar {
 .diag-banner,
 .gift-card,
 .pairing-box {
-  border-radius: 16px 5px 16px 5px !important;
-  background-size: 100% 2px !important;
+  border-radius: var(--radius-md) !important;
+  background-size: 100% 1.5px !important;
 }
 
 .card-subtitle,
@@ -241,13 +241,13 @@ html[data-theme-glass="true"] .chat-quick-bar {
   box-shadow: none !important;
 }
 
-/* Chat bubbles — directional stepped corners */
+/* Chat bubbles — consistent soft directional corners */
 .chat-bubble {
   background: var(--chat-bubble-bg) !important;
   border-color: var(--chat-bubble-border) !important;
   color: var(--chat-bubble-fg) !important;
-  border-radius: 6px 18px 18px 4px !important;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14) !important;
+  border-radius: 18px 18px 18px 6px !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08) !important;
 }
 
 .chat-row.mine .chat-bubble,
@@ -256,7 +256,7 @@ html[data-theme-glass="true"] .chat-quick-bar {
   background: var(--primary) !important;
   border-color: var(--primary) !important;
   color: var(--on-primary) !important;
-  border-radius: 18px 6px 4px 18px !important;
+  border-radius: 18px 18px 6px 18px !important;
 }
 
 /* Inputs & Textareas */
@@ -271,10 +271,10 @@ html[data-theme-glass="true"] .chat-quick-bar {
   color: var(--text-dim) !important;
 }
 
-/* Buttons & Chips — stepped geometry + 48px touch target */
+/* Buttons & Chips — consistent rounded geometry + 48px touch target */
 .btn {
   min-height: 48px !important;
-  border-radius: 14px 4px 14px 4px !important;
+  border-radius: var(--radius-sm) !important;
   font-weight: 800 !important;
   transition: transform 0.12s ease, opacity 0.12s ease, box-shadow 0.16s ease;
 }
@@ -1771,16 +1771,16 @@ html[data-theme-glass="true"] .chat-reaction-picker {
 
 .chat-bubble-v2 {
   max-width: min(84%, 440px);
-  padding: 12px 13px 8px;
-  border-radius: 20px 6px 20px 6px;
+  padding: 11px 13px 8px;
+  border-radius: 18px 18px 18px 6px;
   background-color: var(--surface-variant);
-  background-image: linear-gradient(90deg, var(--primary) 0%, var(--secondary, var(--primary)) 55%, transparent 100%);
-  background-size: 100% 2.5px;
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--primary) 70%, transparent) 0%, color-mix(in srgb, var(--secondary, var(--primary)) 40%, transparent) 52%, transparent 100%);
+  background-size: 100% 2px;
   background-repeat: no-repeat;
   background-position: 0 0;
   color: var(--text-main);
-  border: 1.5px solid var(--border);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1790,60 +1790,60 @@ html[data-theme-glass="true"] .chat-reaction-picker {
 
 .chat-msg-col.mine .chat-bubble-v2 {
   background-color: var(--primary-container);
-  background-image: linear-gradient(90deg, var(--primary) 0%, var(--tertiary, var(--secondary)) 58%, transparent 100%);
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--primary) 82%, transparent) 0%, color-mix(in srgb, var(--tertiary, var(--secondary)) 45%, transparent) 58%, transparent 100%);
   color: var(--on-primary-container);
-  border-radius: 20px 6px 20px 6px;
-  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
+  border-radius: 18px 18px 6px 18px;
+  border-color: color-mix(in srgb, var(--primary) 26%, var(--border));
 }
 
 .chat-msg-col.partner .chat-bubble-v2 {
   background-color: var(--surface-variant);
-  background-image: linear-gradient(90deg, var(--outline, var(--border-strong)) 0%, var(--primary) 42%, transparent 100%);
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--outline, var(--border-strong)) 55%, transparent) 0%, color-mix(in srgb, var(--primary) 30%, transparent) 42%, transparent 100%);
   color: var(--text-main);
-  border-radius: 6px 20px 6px 20px;
+  border-radius: 18px 18px 18px 6px;
 }
 
 .chat-bubble-v2.is-hug {
   background-color: var(--secondary-container) !important;
-  background-image: linear-gradient(90deg, var(--secondary) 0%, var(--primary) 62%, transparent 100%) !important;
-  background-size: 100% 3px !important;
+  background-image: linear-gradient(90deg, var(--secondary) 0%, color-mix(in srgb, var(--primary) 65%, transparent) 62%, transparent 100%) !important;
+  background-size: 100% 2.5px !important;
   background-repeat: no-repeat !important;
   background-position: 0 0 !important;
-  border-color: color-mix(in srgb, var(--secondary) 52%, transparent) !important;
+  border-color: color-mix(in srgb, var(--secondary) 36%, var(--border)) !important;
   color: var(--on-secondary-container) !important;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2) !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1) !important;
 }
 
 .chat-bubble-v2.is-special {
   background-color: var(--tertiary-container) !important;
-  background-image: linear-gradient(90deg, var(--tertiary, var(--gold)) 0%, var(--primary) 62%, transparent 100%) !important;
-  background-size: 100% 3px !important;
+  background-image: linear-gradient(90deg, var(--tertiary, var(--gold)) 0%, color-mix(in srgb, var(--primary) 65%, transparent) 62%, transparent 100%) !important;
+  background-size: 100% 2.5px !important;
   background-repeat: no-repeat !important;
   background-position: 0 0 !important;
-  border-color: color-mix(in srgb, var(--tertiary, var(--gold)) 56%, transparent) !important;
+  border-color: color-mix(in srgb, var(--tertiary, var(--gold)) 38%, var(--border)) !important;
   color: var(--on-tertiary-container) !important;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2) !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1) !important;
 }
 
 .chat-msg-col.mine .chat-bubble-v2.is-hug,
 .chat-msg-col.mine .chat-bubble-v2.is-special {
-  border-radius: 20px 6px 20px 6px !important;
+  border-radius: 18px 18px 6px 18px !important;
 }
 
 .chat-msg-col.partner .chat-bubble-v2.is-hug,
 .chat-msg-col.partner .chat-bubble-v2.is-special {
-  border-radius: 6px 20px 6px 20px !important;
+  border-radius: 18px 18px 18px 6px !important;
 }
 
 .chat-msg-col.varka .chat-bubble-v2,
 .chat-msg-col.system .chat-bubble-v2,
 .chat-bubble-v2.is-varka {
   max-width: min(92%, 520px);
-  border-radius: var(--radius-lg, 18px) !important;
-  border-color: color-mix(in srgb, var(--tertiary, var(--primary)) 58%, var(--border)) !important;
+  border-radius: var(--radius-lg) !important;
+  border-color: color-mix(in srgb, var(--tertiary, var(--primary)) 40%, var(--border)) !important;
   background-color: var(--tertiary-container) !important;
   background-image: linear-gradient(90deg, var(--tertiary, var(--primary)) 0%, var(--primary) 52%, var(--secondary, var(--tertiary)) 100%) !important;
-  background-size: 100% 3px !important;
+  background-size: 100% 2px !important;
   background-repeat: no-repeat !important;
   background-position: 0 0 !important;
   color: var(--on-tertiary-container) !important;
@@ -3587,12 +3587,114 @@ html[data-animations="off"] .games-wheel-disc {
   font-family: var(--font-label);
   font-size: 0.82rem;
   font-weight: 700;
+  white-space: nowrap;
+  flex: 0 0 auto;
   cursor: pointer;
 }
 .couple-shell .chip-btn.active {
   background: var(--primary-container);
   color: var(--on-primary-container);
   border: 1.5px solid var(--primary);
+}
+.couple-filter-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  max-width: 100%;
+  padding-bottom: 2px;
+}
+.couple-filter-row::-webkit-scrollbar {
+  display: none;
+}
+.couple-nowrap-btn {
+  white-space: nowrap;
+  flex: 0 0 auto;
+  min-height: 48px;
+}
+.couple-btn-row .btn {
+  white-space: nowrap;
+  min-height: 48px;
+}
+
+/* Mascotas 16-model selector cards */
+.pet16-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+@media (max-width: 340px) {
+  .pet16-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.pet16-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 68px;
+  padding: 10px 10px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border, rgba(148, 163, 184, 0.35));
+  background: var(--surface, rgba(255, 255, 255, 0.92));
+  color: var(--text-main, #1f2937);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.pet16-card:active {
+  transform: scale(0.98);
+}
+.pet16-card.is-preview {
+  border-color: var(--primary, #e11d48);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary, #e11d48) 22%, transparent);
+}
+.pet16-card.is-active {
+  background: color-mix(in srgb, var(--primary-container, #ffe4e6) 72%, var(--surface, #ffffff));
+  border-color: var(--primary, #e11d48);
+}
+.pet16-card.is-locked {
+  opacity: 0.92;
+  background: color-mix(in srgb, var(--surface-variant, #f8fafc) 82%, var(--surface, #ffffff));
+}
+.pet16-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 6px;
+}
+.pet16-family-tag {
+  font-size: 0.66rem;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.pet16-fam-classic .pet16-family-tag { background: rgba(244, 114, 182, 0.18); color: #9d174d; }
+.pet16-fam-forest .pet16-family-tag { background: rgba(34, 197, 94, 0.16); color: #166534; }
+.pet16-fam-aquatic .pet16-family-tag { background: rgba(14, 165, 233, 0.16); color: #075985; }
+.pet16-fam-wild .pet16-family-tag { background: rgba(245, 158, 11, 0.18); color: #92400e; }
+.pet16-name {
+  font-size: 0.86rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.pet16-state {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted, #64748b);
+  white-space: nowrap;
+}
+.pet16-card.is-active .pet16-state { color: var(--primary, #e11d48); }
+.pet16-card.is-unlocked .pet16-state { color: #15803d; }
+.pet16-card.is-locked .pet16-state { color: #b45309; }
+@media (prefers-reduced-motion: reduce) {
+  .pet16-card { transition: none; }
+  .pet16-card:active { transform: none; }
 }
 
 /* Pet Stage */
@@ -4461,20 +4563,20 @@ html[data-animations="off"] .couple-pet-avatar {
   }
 }
 
-/* Global Seasonal Overlay (Dec 25 Christmas / Dec 31 New Year) */
+/* Global Seasonal Overlay (Dec 25 Christmas / Dec 31 New Year) — tuned for legibility */
 .seasonal-overlay-canvas {
   position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 40;
+  z-index: 32;
   opacity: 0;
   transition: opacity 0.6s ease;
 }
 
 .seasonal-overlay-canvas.active {
-  opacity: 1;
+  opacity: 0.64;
 }
 
 html[data-animations="off"] .seasonal-overlay-canvas,
@@ -4519,11 +4621,15 @@ html[data-animations="off"] .seasonal-overlay-canvas.active {
   color: var(--text-muted);
 }
 
-/* ===== v9.1: Varka 5h Letter Widget ===== */
+/* ===== v9.1: Varka 5h Letter Widget (Elevated High-Contrast Editorial Card) ===== */
 .varka-widget-card {
   position: relative;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--primary, #e06d95) 28%, var(--border));
+  background:
+    radial-gradient(ellipse 68% 54% at 96% 6%, color-mix(in srgb, var(--tertiary, var(--primary)) 12%, transparent) 0%, transparent 72%),
+    var(--surface) !important;
+  border: 1px solid color-mix(in srgb, var(--primary, #e06d95) 26%, var(--border)) !important;
+  box-shadow: var(--shadow-card) !important;
 }
 
 .varka-widget-head {
@@ -4537,19 +4643,20 @@ html[data-animations="off"] .seasonal-overlay-canvas.active {
 .varka-widget-title-wrap {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .varka-widget-avatar {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.25rem;
-  background: color-mix(in srgb, var(--primary, #e06d95) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--primary, #e06d95) 32%, transparent);
+  font-size: 1.28rem;
+  background: color-mix(in srgb, var(--primary, #e06d95) 14%, var(--surface-variant));
+  border: 1px solid color-mix(in srgb, var(--primary, #e06d95) 26%, transparent);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--primary, #e06d95) 14%, transparent);
   flex-shrink: 0;
 }
 
@@ -4557,20 +4664,21 @@ html[data-animations="off"] .seasonal-overlay-canvas.active {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 10px;
+  padding: 6px 12px;
   border-radius: 999px;
-  font-size: 0.76rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  background: var(--surface-soft);
-  border: 1px solid var(--border);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--on-secondary-container, var(--text-main));
+  background: var(--secondary-container, var(--surface-soft));
+  border: 1px solid color-mix(in srgb, var(--secondary, var(--primary)) 22%, var(--border));
 }
 
 .varka-letter-box {
-  border-radius: 16px;
-  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  padding: 15px 16px;
   background: var(--surface-soft);
   border: 1px solid var(--border);
+  border-left: 3px solid color-mix(in srgb, var(--primary, #e06d95) 68%, transparent);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -4579,18 +4687,21 @@ html[data-animations="off"] .seasonal-overlay-canvas.active {
 .varka-letter-title {
   font-family: var(--font-display, inherit);
   font-weight: 800;
-  font-size: 1.02rem;
+  font-size: 1.05rem;
+  color: var(--text-main);
 }
 
 .varka-letter-body {
-  font-size: 0.94rem;
-  line-height: 1.5;
+  font-size: 0.96rem;
+  line-height: 1.56;
+  color: var(--text-main);
   white-space: pre-wrap;
 }
 
 .varka-letter-sign {
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   font-style: italic;
+  font-weight: 600;
   color: var(--text-muted);
 }
 
@@ -4598,12 +4709,13 @@ html[data-animations="off"] .seasonal-overlay-canvas.active {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--primary, #e06d95) 10%, transparent);
-  border: 1px dashed color-mix(in srgb, var(--primary, #e06d95) 30%, transparent);
-  font-size: 0.86rem;
-  line-height: 1.4;
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--primary, #e06d95) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--primary, #e06d95) 20%, var(--border));
+  color: var(--text-main);
+  font-size: 0.87rem;
+  line-height: 1.44;
 }
 
 .varka-speech-line .varka-speech-tag {
@@ -4625,13 +4737,18 @@ html[data-animations="off"] .seasonal-overlay-canvas.active {
 
 /* ===== v9.1: Optimistic Send Animation & Pop ===== */
 .chat-msg-col.is-optimistic-sending .chat-bubble-v2 {
-  opacity: 0.9;
-  animation: chatOptimisticGlide 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  opacity: 0.92;
+  border-style: dashed;
+  animation: chatOptimisticGlide 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .chat-msg-col.is-send-failed .chat-bubble-v2 {
-  border-color: rgba(239, 68, 68, 0.72) !important;
-  opacity: 0.95;
+  border-color: rgba(239, 68, 68, 0.62) !important;
+  opacity: 0.96;
+}
+
+.chat-msg-col.is-queued-offline .chat-bubble-v2 {
+  border-style: dashed !important;
 }
 
 .chat-fab-btn.is-sending-pop {
@@ -4640,11 +4757,11 @@ html[data-animations="off"] .seasonal-overlay-canvas.active {
 
 @keyframes chatOptimisticGlide {
   0% {
-    opacity: 0.55;
-    transform: translate3d(14px, 12px, 0) scale(0.94);
+    opacity: 0.58;
+    transform: translate3d(12px, 10px, 0) scale(0.95);
   }
   100% {
-    opacity: 0.9;
+    opacity: 0.92;
     transform: translate3d(0, 0, 0) scale(1);
   }
 }
@@ -4659,22 +4776,23 @@ html[data-animations="off"] .seasonal-overlay-canvas.active {
 .chat-typing-bubble {
   display: none;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   align-self: flex-start;
   padding: 10px 14px;
-  margin-top: 4px;
+  margin-top: 6px;
   border-radius: 18px 18px 18px 6px;
-  background: var(--surface-soft);
+  background: var(--surface-strong, var(--surface-variant));
   border: 1px solid var(--border);
-  font-size: 0.82rem;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.07);
+  font-size: 0.83rem;
   font-weight: 700;
-  color: var(--text-muted);
-  max-width: 82%;
+  color: var(--text-main);
+  max-width: 84%;
 }
 
 .chat-typing-bubble.is-visible {
   display: inline-flex;
-  animation: chatTypingReveal 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: chatTypingReveal 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .chat-typing-dots {

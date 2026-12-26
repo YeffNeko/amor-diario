@@ -166,6 +166,7 @@ export function formatVarkaCountdown(remainingMs, lang = "es") {
 
 export function getOptimisticSendClass(msg) {
   if (!msg) return "";
+  if (msg._localQueuedOffline) return " is-send-failed is-queued-offline";
   if (msg._localFailed) return " is-send-failed";
   if (msg._localPending) return " is-optimistic-sending";
   return "";

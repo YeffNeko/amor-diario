@@ -2745,6 +2745,13 @@ private fun SettingsPetPickerCard(
             ) {
                 PetSpecies.entries.forEach { sp ->
                     val isSelected = sp == selectedSpecies
+                    val isCurrent = sp == computed.species
+                    val price = com.example.amordiario.data.PetEconomyHelper.priceOf(sp.key)
+                    val badge = when {
+                        isCurrent -> " · Activa"
+                        price == 0 -> ""
+                        else -> " · ${price}🪙"
+                    }
                     FilterChip(
                         selected = isSelected,
                         onClick = {
@@ -2755,8 +2762,18 @@ private fun SettingsPetPickerCard(
                                 petNameInput = sp.displayName
                             }
                         },
-                        label = { Text("${sp.emoji} ${sp.displayName}", fontFamily = AmorMetaSnasmFont) },
-                        modifier = Modifier.testTag("settings_pet_species_${sp.key}")
+                        label = {
+                            Text(
+                                text = "${sp.emoji} ${sp.displayName}$badge",
+                                fontFamily = AmorMetaSnasmFont,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_pet_species_${sp.key}")
                     )
                 }
             }

@@ -13,6 +13,8 @@
     <string name="widget_glance_distance_msg_description">リアルタイムの距離、更新時刻、最新チャットメッセージを表示します。</string>
     <string name="widget_glance_heartbeat_title">Amor Diario · ハートビート</string>
     <string name="widget_glance_heartbeat_description">ホーム画面からワンタップで鼓動やハグを送るボタン。</string>
+    <string name="widget_photo_love_title">Amor Diario · 写真と愛カウンター</string>
+    <string name="widget_photo_love_description">カップルの写真・愛の日数カウンター・スタイルを自由にカスタマイズできます。</string>
 
     <!-- Onboarding Tutorial -->
     <string name="onboarding_skip">スキップ</string>

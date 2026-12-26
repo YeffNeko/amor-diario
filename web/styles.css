@@ -2,15 +2,15 @@
   --bg-deep: #071124;
   --bg-mid: #0e1e3d;
   --bg-glow: #1a2c56;
-  --surface: rgba(16, 33, 66, 0.82);
-  --surface-strong: rgba(20, 41, 80, 0.94);
-  --surface-soft: rgba(255, 255, 255, 0.06);
-  --border: rgba(255, 224, 150, 0.16);
-  --border-strong: rgba(255, 209, 102, 0.36);
+  --surface: rgba(18, 34, 62, 0.88);
+  --surface-strong: rgba(22, 42, 76, 0.96);
+  --surface-soft: rgba(255, 255, 255, 0.075);
+  --border: rgba(255, 228, 166, 0.14);
+  --border-strong: rgba(255, 214, 120, 0.30);
 
-  --text-main: #f6f8ff;
-  --text-muted: #b8c6e0;
-  --text-dim: #8fa3c7;
+  --text-main: #f8faff;
+  --text-muted: #c6d3ea;
+  --text-dim: #9db0d1;
 
   --gold: #ffd166;
   --gold-soft: #ffe8a3;
@@ -18,13 +18,13 @@
   --rose: #ff5c7a;
   --emerald: #2ec4b6;
   --ice: #a9d6e5;
-  --snow: #f4f7fb;
+  --snow: #f8faff;
 
-  --radius-sm: 12px;
+  --radius-sm: 14px;
   --radius-md: 18px;
   --radius-lg: 22px;
-  --shadow-card: 0 14px 36px rgba(2, 8, 22, 0.4);
-  --shadow-glow: 0 0 26px rgba(255, 209, 102, 0.18);
+  --shadow-card: 0 8px 24px rgba(4, 10, 24, 0.24);
+  --shadow-glow: 0 0 18px rgba(255, 209, 102, 0.12);
 
   --sidebar-w: 252px;
   --bottom-nav-h: 68px;
@@ -83,7 +83,7 @@ body.modal-open {
 }
 
 #snow-canvas.active {
-  opacity: 1;
+  opacity: 0.72;
 }
 
 /* App Shell Layout — clean full-width mobile, sidebar + main on desktop */
@@ -433,21 +433,21 @@ body.modal-open {
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
-/* Cards — stepped editorial silhouette */
+/* Cards — soft elevated surfaces with consistent radii */
 .card {
   width: 100%;
   min-width: 0;
   background-color: var(--surface);
   background-image: linear-gradient(90deg, var(--gold) 0%, var(--crimson) 52%, transparent 100%);
-  background-size: 100% 2.5px;
+  background-size: 100% 2px;
   background-repeat: no-repeat;
   background-position: 0 0;
   border: 1px solid var(--border);
-  border-radius: 20px 6px 20px 6px;
+  border-radius: var(--radius-lg);
   padding: 18px 16px 16px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   overflow-wrap: break-word;
 }
 
@@ -1255,35 +1255,35 @@ body.modal-open {
 
 .chat-bubble {
   padding: 11px 14px;
-  border-radius: 18px 6px 18px 18px;
-  background: rgba(255, 255, 255, 0.09);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px 18px 6px 18px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.11);
   color: var(--snow);
   font-size: 0.94rem;
-  line-height: 1.44;
+  line-height: 1.46;
   white-space: pre-wrap;
   word-break: break-word;
   max-width: 100%;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
 .chat-row.mine .chat-bubble {
-  background: linear-gradient(135deg, rgba(214, 40, 57, 0.72), rgba(168, 29, 49, 0.85));
-  border-color: rgba(255, 209, 102, 0.32);
-  border-radius: 18px 6px 4px 18px;
+  background: linear-gradient(135deg, rgba(214, 40, 57, 0.78), rgba(168, 29, 49, 0.88));
+  border-color: rgba(255, 214, 120, 0.24);
+  border-radius: 18px 18px 6px 18px;
 }
 
 .chat-row.partner .chat-bubble {
-  background: rgba(24, 47, 92, 0.92);
-  border-color: rgba(169, 214, 229, 0.24);
-  border-radius: 6px 18px 18px 4px;
+  background: rgba(24, 47, 92, 0.94);
+  border-color: rgba(169, 214, 229, 0.2);
+  border-radius: 18px 18px 18px 6px;
 }
 
 .chat-row.varka .chat-bubble,
 .chat-row.system .chat-bubble {
-  background: var(--tertiary-container, rgba(255, 240, 200, 0.14));
-  border-color: var(--tertiary, rgba(255, 209, 102, 0.42));
-  border-radius: 16px;
+  background: var(--tertiary-container, rgba(255, 240, 200, 0.16));
+  border-color: var(--tertiary, rgba(255, 209, 102, 0.34));
+  border-radius: 18px;
 }
 
 .chat-bubble-sticker {

@@ -535,6 +535,8 @@ fun SleepTrackerPanel(
 
                 val windDownPreview = remember(
                     autoSleepState.windowStartMinutes,
+                    autoSleepState.windowCustomized,
+                    autoSleepState.recentActivityMillis,
                     nightReminderEnabled,
                     sleepLogs,
                     currentUserId,
@@ -546,7 +548,9 @@ fun SleepTrackerPanel(
                         nightReminderEnabled = nightReminderEnabled,
                         sleepLogs = sleepLogs,
                         currentUserId = currentUserId,
-                        healthConnectGranted = healthConnectGranted
+                        healthConnectGranted = healthConnectGranted,
+                        recentActivityMillis = autoSleepState.recentActivityMillis,
+                        windowCustomized = autoSleepState.windowCustomized
                     )
                 }
 

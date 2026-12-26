@@ -32,7 +32,10 @@ data class Pet91State(
     val lastBathedAt: Long = 0L,
     val lastTickAt: Long = 0L,
     val actionEndsAt: Long = 0L,
-    val updatedAtMs: Long = 0L
+    val updatedAtMs: Long = 0L,
+    val unlockedPets: Set<String> = PetEconomyHelper.starterPets,
+    val activePetId: String = "chick",
+    val processedOpIds: List<String> = emptyList()
 ) {
     fun effectiveAction(nowMs: Long = System.currentTimeMillis()): Pet91Action {
         if (currentAction == Pet91Action.EATING.key ||
@@ -48,6 +51,7 @@ data class Pet91State(
     }
 
     fun toJson(): String = JSONObject().apply {
+        val safeUnlocked = PetEconomyHelper.effectiveUnlockedPets(unlockedPets, activePetId)
         put("v", 91)
         put("hunger", hunger.coerceIn(0, 100))
         put("hygiene", hygiene.coerceIn(0, 100))
@@ -63,6 +67,9 @@ data class Pet91State(
         put("lastTickAt", lastTickAt)
         put("actionEndsAt", actionEndsAt)
         put("updatedAtMs", updatedAtMs)
+        put("activePetId", activePetId.trim().lowercase().ifBlank { "chick" })
+        put("unlockedPets", org.json.JSONArray(safeUnlocked.toList().sorted()))
+        put("processedOpIds", org.json.JSONArray(processedOpIds.distinct().takeLast(PetEconomyHelper.MAX_PROCESSED_OPS)))
     }.toString()
 }
 
@@ -76,6 +83,7 @@ object Pet91Engine {
         val baseHappy = (room?.petHappiness ?: 88L).toInt().coerceIn(5, 100)
         val baseFedAt = room?.petLastFedAtMillis?.takeIf { it > 0L } ?: nowMs
         val baseTick = room?.petLastCaredAtMillis?.takeIf { it > 0L } ?: nowMs
+        val activeKey = room?.petSpecies?.trim()?.lowercase()?.takeIf { it in PetEconomyHelper.catalog } ?: "chick"
         val raw = Pet91State(
             hunger = baseHunger,
             hygiene = 84,
@@ -86,7 +94,10 @@ object Pet91Engine {
             lastFedAt = baseFedAt,
             lastBathedAt = baseTick,
             lastTickAt = baseTick,
-            updatedAtMs = baseTick
+            updatedAtMs = baseTick,
+            unlockedPets = PetEconomyHelper.effectiveUnlockedPets(emptySet(), activeKey),
+            activePetId = activeKey,
+            processedOpIds = emptyList()
         )
         return applyOfflineDecay(raw, nowMs)
     }
@@ -95,6 +106,27 @@ object Pet91Engine {
         if (json.isNullOrBlank()) return initialFromRoom(roomFallback, nowMs)
         return try {
             val obj = JSONObject(json)
+            val fallbackActive = roomFallback?.petSpecies?.trim()?.lowercase()?.takeIf { it in PetEconomyHelper.catalog } ?: "chick"
+            val parsedActive = obj.optString("activePetId", fallbackActive)
+                .trim().lowercase().takeIf { it in PetEconomyHelper.catalog } ?: fallbackActive
+            val unlockedArr = obj.optJSONArray("unlockedPets")
+            val unlockedList = buildList {
+                if (unlockedArr != null) {
+                    for (i in 0 until unlockedArr.length()) {
+                        val k = unlockedArr.optString(i).trim().lowercase()
+                        if (k.isNotBlank()) add(k)
+                    }
+                }
+            }
+            val opArr = obj.optJSONArray("processedOpIds")
+            val opList = buildList {
+                if (opArr != null) {
+                    for (i in 0 until opArr.length()) {
+                        val id = opArr.optString(i).trim()
+                        if (id.isNotBlank()) add(id)
+                    }
+                }
+            }.distinct().takeLast(PetEconomyHelper.MAX_PROCESSED_OPS)
             val parsed = Pet91State(
                 hunger = obj.optInt("hunger", 82).coerceIn(0, 100),
                 hygiene = obj.optInt("hygiene", 84).coerceIn(0, 100),
@@ -109,7 +141,10 @@ object Pet91Engine {
                 lastBathedAt = obj.optLong("lastBathedAt", nowMs),
                 lastTickAt = obj.optLong("lastTickAt", nowMs),
                 actionEndsAt = obj.optLong("actionEndsAt", 0L),
-                updatedAtMs = obj.optLong("updatedAtMs", 0L)
+                updatedAtMs = obj.optLong("updatedAtMs", 0L),
+                unlockedPets = PetEconomyHelper.effectiveUnlockedPets(unlockedList, parsedActive.ifBlank { fallbackActive }),
+                activePetId = parsedActive,
+                processedOpIds = opList
             )
             applyOfflineDecay(parsed, nowMs)
         } catch (_: Exception) {

@@ -78,18 +78,66 @@ enum class NightReminderMode {
     DISABLED
 }
 
+enum class BedtimeSource {
+    SLEEP_HISTORY,
+    ACTIVITY_HISTORY,
+    USER_WINDOW,
+    LOCAL_FALLBACK
+}
+
+data class HabitualBedtimeResult(
+    val bedtimeMinutes: Int,
+    val source: BedtimeSource,
+    val sampleCount: Int
+)
+
+data class WindDownSchedulePlan(
+    val cycleDayKey: String,
+    val notificationTag: String,
+    val bedtimeMinutes: Int,
+    val bedtimeLabel: String,
+    val triggerAtMillis: Long,
+    val windowStartMillis: Long,
+    val windowEndMillis: Long,
+    val delayMillis: Long,
+    val source: BedtimeSource,
+    val shouldTriggerNow: Boolean
+)
+
+enum class WindDownDeliveryDecision {
+    SEND,
+    SKIP_DISABLED,
+    SKIP_LOGGED_TONIGHT,
+    SKIP_ALREADY_SENT,
+    SKIP_OUTSIDE_WINDOW,
+    SKIP_STALE_DELAYED,
+    SKIP_TOO_EARLY
+}
+
 data class NightWindDownState(
     val mode: NightReminderMode,
     val bedtimeLabel: String,
     val minutesUntilBedtime: Int,
     val hasSleepDataPermission: Boolean,
     val hasRecentSleepLog: Boolean,
-    val latestSleepDurationMinutes: Int?
+    val latestSleepDurationMinutes: Int?,
+    val bedtimeSource: BedtimeSource = BedtimeSource.LOCAL_FALLBACK
 )
 
 object WeeklyRhythmLogic {
     const val DEFAULT_WEEKLY_TARGET = 14
     const val CAPSULE_TIMELOCK_PREFIX = "timelock|"
+    const val WIND_DOWN_TAG_PREFIX = "amor_wind_down_"
+    const val WIND_DOWN_LEAD_MINUTES = 60
+    const val WIND_DOWN_EARLY_WINDOW_MINUTES = 90
+    const val WIND_DOWN_LATE_WINDOW_MINUTES = 30
+    const val MAX_WIND_DOWN_STALENESS_MS = 45 * 60_000L
+    const val MAX_WIND_DOWN_EARLY_TOLERANCE_MS = 15 * 60_000L
+    private const val NIGHT_PIVOT_MINUTES = 18 * 60 // 18:00 anchor for circular bedtime math
+    private const val LATE_NIGHT_CUTOFF_MINUTES = 270 // 04:30 AM local
+    private const val ACTIVITY_LOOKBACK_DAYS = 14
+    private const val ACTIVITY_EVENING_BUFFER_MINUTES = 15
+    private const val RECENT_SLEEP_LOGGED_CUTOFF_MS = 8L * 3_600_000L
 
     private val dynamicAndMemoryTypes = setOf(
         "quiz",
@@ -471,6 +519,301 @@ object WeeklyRhythmLogic {
         return nonCapsules + liveCapsules + offlineOnly
     }
 
+    fun windDownNotificationTag(cycleDayKey: String): String {
+        return "$WIND_DOWN_TAG_PREFIX${cycleDayKey.trim()}"
+    }
+
+    /**
+     * Night cycle key in local time: between 00:00 and 04:30, belongs to the previous
+     * calendar evening so late-night checks share the same deduplication key/tag.
+     */
+    fun computeNightCycleDayKey(
+        timestampMillis: Long,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): String {
+        val cal = Calendar.getInstance(timeZone).apply { timeInMillis = timestampMillis }
+        val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        if (minuteOfDay <= LATE_NIGHT_CUTOFF_MINUTES) {
+            cal.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        return String.format(
+            Locale.US,
+            "%04d-%02d-%02d",
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    fun isLoggedTonight(
+        nowMillis: Long,
+        sleepLogs: List<SleepRecordDoc>,
+        currentUserId: String
+    ): Boolean {
+        val myLatest = sleepLogs
+            .filter { currentUserId.isBlank() || it.userId == currentUserId || it.userId == "self" }
+            .maxByOrNull { it.loggedAtMillis }
+            ?: sleepLogs.maxByOrNull { it.loggedAtMillis }
+            ?: return false
+        return myLatest.loggedAtMillis >= nowMillis - RECENT_SLEEP_LOGGED_CUTOFF_MS &&
+            myLatest.loggedAtMillis <= nowMillis + 15 * 60_000L
+    }
+
+    private fun toNightOffset(minuteOfDay: Int): Int {
+        val safe = ((minuteOfDay % 1440) + 1440) % 1440
+        return (safe - NIGHT_PIVOT_MINUTES + 1440) % 1440
+    }
+
+    private fun fromNightOffset(offsetMinutes: Int): Int {
+        val rounded = (((offsetMinutes + 2) / 5) * 5).coerceIn(0, 720)
+        return (NIGHT_PIVOT_MINUTES + rounded) % 1440
+    }
+
+    fun computeHabitualBedtime(
+        nowMillis: Long,
+        sleepLogs: List<SleepRecordDoc>,
+        recentActivityMillis: List<Long> = emptyList(),
+        customWindowStartMinutes: Int? = null,
+        windowCustomized: Boolean = false,
+        currentUserId: String = "",
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): HabitualBedtimeResult {
+        val lookbackCutoffMs = nowMillis - ACTIVITY_LOOKBACK_DAYS.toLong() * 86_400_000L
+
+        // 1) Recent sleep logs / Health Connect sessions (weighted by recency)
+        val relevantSleeps = sleepLogs
+            .filter { log ->
+                (currentUserId.isBlank() || log.userId == currentUserId || log.userId == "self") &&
+                    (log.loggedAtMillis == 0L || log.loggedAtMillis >= lookbackCutoffMs)
+            }
+            .sortedBy { it.loggedAtMillis }
+            .takeLast(14)
+        val sleepOffsets = relevantSleeps.mapNotNull { log ->
+            val offset = toNightOffset(log.bedTimeMinutes)
+            // Keep realistic night bedtimes: 18:00..05:00 local (0..660)
+            if (offset in 0..660) offset else null
+        }
+        if (sleepOffsets.isNotEmpty()) {
+            var weightedSum = 0L
+            var weightTotal = 0L
+            sleepOffsets.forEachIndexed { idx, offset ->
+                val weight = (idx + 1).toLong()
+                weightedSum += offset.toLong() * weight
+                weightTotal += weight
+            }
+            val avgOffset = (weightedSum / weightTotal).toInt().coerceIn(120, 570) // clamp 20:00..03:30
+            return HabitualBedtimeResult(
+                bedtimeMinutes = fromNightOffset(avgOffset),
+                source = BedtimeSource.SLEEP_HISTORY,
+                sampleCount = sleepOffsets.size
+            )
+        }
+
+        // 2) Recent local device activity history (latest evening/night activity per cycle day)
+        val latestActivityByCycle = sortedMapOf<String, Int>()
+        recentActivityMillis
+            .filter { it in lookbackCutoffMs..nowMillis }
+            .sorted()
+            .forEach { ts ->
+                val cal = Calendar.getInstance(timeZone).apply { timeInMillis = ts }
+                val mod = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+                // Only evening/late-night activity (19:00..04:30)
+                val offset = toNightOffset(mod)
+                if (offset in 60..630) {
+                    val cycle = computeNightCycleDayKey(ts, timeZone)
+                    val prev = latestActivityByCycle[cycle]
+                    if (prev == null || offset > prev) {
+                        latestActivityByCycle[cycle] = offset
+                    }
+                }
+            }
+        if (latestActivityByCycle.isNotEmpty()) {
+            val offsets = latestActivityByCycle.values.toList().takeLast(14)
+            var weightedSum = 0L
+            var weightTotal = 0L
+            offsets.forEachIndexed { idx, offset ->
+                val weight = (idx + 1).toLong()
+                weightedSum += offset.toLong() * weight
+                weightTotal += weight
+            }
+            val avgOffset = ((weightedSum / weightTotal).toInt() + ACTIVITY_EVENING_BUFFER_MINUTES)
+                .coerceIn(150, 570) // clamp 20:30..03:30
+            return HabitualBedtimeResult(
+                bedtimeMinutes = fromNightOffset(avgOffset),
+                source = BedtimeSource.ACTIVITY_HISTORY,
+                sampleCount = offsets.size
+            )
+        }
+
+        // 3) Explicitly user-customized window start
+        if (windowCustomized && customWindowStartMinutes != null) {
+            return HabitualBedtimeResult(
+                bedtimeMinutes = ((customWindowStartMinutes % 1440) + 1440) % 1440,
+                source = BedtimeSource.USER_WINDOW,
+                sampleCount = 1
+            )
+        }
+
+        // 4) Dynamic local device calendar fallback (no fixed 21:00)
+        return HabitualBedtimeResult(
+            bedtimeMinutes = SleepDetectionLogic.localFallbackBedtimeMinutes(nowMillis, timeZone),
+            source = BedtimeSource.LOCAL_FALLBACK,
+            sampleCount = 0
+        )
+    }
+
+    private fun cycleBoundsMillis(
+        cycleDayKey: String,
+        bedtimeMinutes: Int,
+        timeZone: TimeZone
+    ): Triple<Long, Long, Long>? {
+        val parts = cycleDayKey.trim().split("-")
+        if (parts.size != 3) return null
+        val year = parts[0].toIntOrNull() ?: return null
+        val month = parts[1].toIntOrNull() ?: return null
+        val day = parts[2].toIntOrNull() ?: return null
+        val safeBed = ((bedtimeMinutes % 1440) + 1440) % 1440
+        val offsetFromPivot = toNightOffset(safeBed)
+        val bedCal = Calendar.getInstance(timeZone).apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, month - 1)
+            set(Calendar.DAY_OF_MONTH, day)
+            set(Calendar.HOUR_OF_DAY, 18)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.MINUTE, offsetFromPivot)
+        }
+        val bedtimeMs = bedCal.timeInMillis
+        val triggerMs = bedtimeMs - WIND_DOWN_LEAD_MINUTES * 60_000L
+        val windowStartMs = bedtimeMs - WIND_DOWN_EARLY_WINDOW_MINUTES * 60_000L
+        val rawWindowEndMs = bedtimeMs + WIND_DOWN_LATE_WINDOW_MINUTES * 60_000L
+        val lateCapCal = Calendar.getInstance(timeZone).apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, month - 1)
+            set(Calendar.DAY_OF_MONTH, day)
+            add(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, 4)
+            set(Calendar.MINUTE, 30)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val windowEndMs = minOf(rawWindowEndMs, lateCapCal.timeInMillis).coerceAtLeast(windowStartMs + 30 * 60_000L)
+        return Triple(triggerMs, windowStartMs, windowEndMs)
+    }
+
+    fun planNextWindDownCheck(
+        nowMillis: Long,
+        bedtimeResult: HabitualBedtimeResult,
+        lastSentCycleKey: String,
+        loggedTonight: Boolean,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): WindDownSchedulePlan {
+        val currentCycle = computeNightCycleDayKey(nowMillis, timeZone)
+        val currentBounds = cycleBoundsMillis(currentCycle, bedtimeResult.bedtimeMinutes, timeZone)
+            ?: Triple(nowMillis + 60_000L, nowMillis, nowMillis + 90 * 60_000L)
+        val (curTrigger, curWinStart, curWinEnd) = currentBounds
+
+        val alreadyHandled = (lastSentCycleKey.isNotBlank() && lastSentCycleKey == currentCycle) || loggedTonight
+        val pastWindow = nowMillis > curWinEnd
+
+        val targetCycle: String
+        val targetTrigger: Long
+        val targetWinStart: Long
+        val targetWinEnd: Long
+        val shouldTriggerNow: Boolean
+
+        if (!alreadyHandled && !pastWindow) {
+            targetCycle = currentCycle
+            targetTrigger = curTrigger
+            targetWinStart = curWinStart
+            targetWinEnd = curWinEnd
+            shouldTriggerNow = nowMillis in curWinStart..curWinEnd && nowMillis >= curTrigger - MAX_WIND_DOWN_EARLY_TOLERANCE_MS
+        } else {
+            val nextCal = Calendar.getInstance(timeZone).apply {
+                timeInMillis = nowMillis
+                add(Calendar.DAY_OF_YEAR, 1)
+                set(Calendar.HOUR_OF_DAY, 12)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            targetCycle = computeNightCycleDayKey(nextCal.timeInMillis, timeZone)
+            val nextBedtime = if (bedtimeResult.source == BedtimeSource.LOCAL_FALLBACK) {
+                SleepDetectionLogic.localFallbackBedtimeMinutes(nextCal.timeInMillis, timeZone)
+            } else {
+                bedtimeResult.bedtimeMinutes
+            }
+            val nextBounds = cycleBoundsMillis(targetCycle, nextBedtime, timeZone)
+                ?: Triple(nowMillis + 12 * 3_600_000L, nowMillis + 11 * 3_600_000L, nowMillis + 14 * 3_600_000L)
+            targetTrigger = nextBounds.first
+            targetWinStart = nextBounds.second
+            targetWinEnd = nextBounds.third
+            shouldTriggerNow = false
+        }
+
+        val effectiveBedtime = if (targetCycle != currentCycle && bedtimeResult.source == BedtimeSource.LOCAL_FALLBACK) {
+            val tomorrowNoon = Calendar.getInstance(timeZone).apply {
+                timeInMillis = nowMillis
+                add(Calendar.DAY_OF_YEAR, 1)
+                set(Calendar.HOUR_OF_DAY, 12)
+            }.timeInMillis
+            SleepDetectionLogic.localFallbackBedtimeMinutes(tomorrowNoon, timeZone)
+        } else {
+            bedtimeResult.bedtimeMinutes
+        }
+
+        val delayMs = if (shouldTriggerNow) 0L else (targetTrigger - nowMillis).coerceAtLeast(60_000L)
+        return WindDownSchedulePlan(
+            cycleDayKey = targetCycle,
+            notificationTag = windDownNotificationTag(targetCycle),
+            bedtimeMinutes = effectiveBedtime,
+            bedtimeLabel = SleepHelper.formatClockMinutes(effectiveBedtime),
+            triggerAtMillis = targetTrigger,
+            windowStartMillis = targetWinStart,
+            windowEndMillis = targetWinEnd,
+            delayMillis = delayMs,
+            source = bedtimeResult.source,
+            shouldTriggerNow = shouldTriggerNow
+        )
+    }
+
+    fun validateWindDownDelivery(
+        nowMillis: Long,
+        scheduledForMillis: Long,
+        windowStartMillis: Long,
+        windowEndMillis: Long,
+        nightReminderEnabled: Boolean,
+        notificationsEnabled: Boolean,
+        quietModeEnabled: Boolean,
+        hasPermission: Boolean,
+        loggedTonight: Boolean,
+        lastSentCycleKey: String,
+        currentCycleKey: String
+    ): WindDownDeliveryDecision {
+        if (!nightReminderEnabled || !notificationsEnabled || quietModeEnabled || !hasPermission) {
+            return WindDownDeliveryDecision.SKIP_DISABLED
+        }
+        if (loggedTonight) {
+            return WindDownDeliveryDecision.SKIP_LOGGED_TONIGHT
+        }
+        if (lastSentCycleKey.isNotBlank() && lastSentCycleKey == currentCycleKey) {
+            return WindDownDeliveryDecision.SKIP_ALREADY_SENT
+        }
+        if (scheduledForMillis > 0L) {
+            if (nowMillis - scheduledForMillis > MAX_WIND_DOWN_STALENESS_MS) {
+                return WindDownDeliveryDecision.SKIP_STALE_DELAYED
+            }
+            if (scheduledForMillis - nowMillis > MAX_WIND_DOWN_EARLY_TOLERANCE_MS) {
+                return WindDownDeliveryDecision.SKIP_TOO_EARLY
+            }
+        }
+        if (nowMillis < windowStartMillis || nowMillis > windowEndMillis) {
+            return WindDownDeliveryDecision.SKIP_OUTSIDE_WINDOW
+        }
+        return WindDownDeliveryDecision.SEND
+    }
+
     fun evaluateNightWindDown(
         nowMillis: Long,
         windowStartMinutes: Int,
@@ -478,15 +821,25 @@ object WeeklyRhythmLogic {
         sleepLogs: List<SleepRecordDoc>,
         currentUserId: String,
         healthConnectGranted: Boolean,
-        timeZone: TimeZone = TimeZone.getDefault()
+        timeZone: TimeZone = TimeZone.getDefault(),
+        recentActivityMillis: List<Long> = emptyList(),
+        windowCustomized: Boolean = true
     ): NightWindDownState {
-        val safeBedtime = ((windowStartMinutes % 1440) + 1440) % 1440
+        val habitual = computeHabitualBedtime(
+            nowMillis = nowMillis,
+            sleepLogs = sleepLogs,
+            recentActivityMillis = recentActivityMillis,
+            customWindowStartMinutes = windowStartMinutes,
+            windowCustomized = windowCustomized,
+            currentUserId = currentUserId,
+            timeZone = timeZone
+        )
+        val safeBedtime = habitual.bedtimeMinutes
         val bedtimeLabel = SleepHelper.formatClockMinutes(safeBedtime)
         val myLatest = sleepLogs.firstOrNull { currentUserId.isNotBlank() && it.userId == currentUserId }
             ?: sleepLogs.firstOrNull()
 
-        val recentSleepCutoff = nowMillis - 8L * 3_600_000L
-        val loggedTonight = myLatest != null && myLatest.loggedAtMillis >= recentSleepCutoff
+        val loggedTonight = isLoggedTonight(nowMillis, sleepLogs, currentUserId)
 
         if (!nightReminderEnabled) {
             return NightWindDownState(
@@ -495,23 +848,22 @@ object WeeklyRhythmLogic {
                 minutesUntilBedtime = 0,
                 hasSleepDataPermission = healthConnectGranted,
                 hasRecentSleepLog = myLatest != null,
-                latestSleepDurationMinutes = myLatest?.durationMinutes
+                latestSleepDurationMinutes = myLatest?.durationMinutes,
+                bedtimeSource = habitual.source
             )
         }
 
-        val cal = Calendar.getInstance(timeZone).apply { timeInMillis = nowMillis }
-        val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        val windDownStart = (safeBedtime - 90 + 1440) % 1440
-        val lateNightCutoff = 270 // 04:30 AM
-
-        val inEveningWindow = if (windDownStart > lateNightCutoff) {
-            minuteOfDay >= windDownStart || minuteOfDay <= lateNightCutoff
+        val currentCycle = computeNightCycleDayKey(nowMillis, timeZone)
+        val bounds = cycleBoundsMillis(currentCycle, safeBedtime, timeZone)
+        val inEveningWindow = if (bounds != null) {
+            nowMillis in bounds.second..bounds.third
         } else {
-            minuteOfDay in windDownStart..lateNightCutoff
+            false
         }
 
-        val minsUntil = if (minuteOfDay <= safeBedtime) {
-            (safeBedtime - minuteOfDay).coerceAtLeast(0)
+        val minsUntil = if (bounds != null) {
+            val bedMs = bounds.first + WIND_DOWN_LEAD_MINUTES * 60_000L
+            ((bedMs - nowMillis) / 60_000L).toInt().coerceAtLeast(0)
         } else {
             0
         }
@@ -528,7 +880,8 @@ object WeeklyRhythmLogic {
             minutesUntilBedtime = minsUntil,
             hasSleepDataPermission = healthConnectGranted,
             hasRecentSleepLog = myLatest != null,
-            latestSleepDurationMinutes = myLatest?.durationMinutes
+            latestSleepDurationMinutes = myLatest?.durationMinutes,
+            bedtimeSource = habitual.source
         )
     }
 

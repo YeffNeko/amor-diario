@@ -185,8 +185,10 @@ import com.example.amordiario.widget.DaysTogetherWidgetProvider
 import com.example.amordiario.widget.DistanceMessageGlanceReceiver
 import com.example.amordiario.widget.NoteItPhotoWidgetProvider
 import com.example.amordiario.widget.PetAndMoodWidgetProvider
+import com.example.amordiario.widget.PhotoLoveCounterWidgetProvider
 import com.example.amordiario.widget.QuickHeartbeatGlanceReceiver
 import com.example.amordiario.widget.WidgetCenterDialog
+import com.example.amordiario.widget.WidgetPreviewData
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -1085,6 +1087,7 @@ private fun AuthenticatedAmorApp(
             selfStatus?.locationUpdatedAtMillis ?: 0L
         )
 
+        viewModel.flushPendingPetOps()
         AmorWidgetProvider.updateWidgetDataAndRefresh(
             context = context,
             coupleTitle = "💖 $myName & $partnerName",
@@ -1114,6 +1117,7 @@ private fun AuthenticatedAmorApp(
             partnerName = partnerName,
             partnerLastSeen = formatWearPresenceLabel(partnerStatus),
             partnerAvatarBase64 = partnerStatus?.avatarBase64,
+            selfAvatarBase64 = selfStatus?.avatarBase64,
             distanceKm = distKm,
             selfCity = selfStatus?.cityLabel.orEmpty(),
             partnerCity = partnerStatus?.cityLabel.orEmpty(),
@@ -1218,7 +1222,9 @@ private fun AuthenticatedAmorApp(
             nightReminderEnabled = nightReminderEnabled,
             sleepLogs = sleepLogs,
             currentUserId = user.uid,
-            healthConnectGranted = healthConnectGranted
+            healthConnectGranted = healthConnectGranted,
+            recentActivityMillis = autoSleepState.recentActivityMillis,
+            windowCustomized = autoSleepState.windowCustomized
         )
 
         return WearSummaryPayload(
@@ -1369,6 +1375,7 @@ private fun AuthenticatedAmorApp(
             syncWidgets(customImageBase64)
         }
         val providerClass = when (option) {
+            AmorWidgetOption.PHOTO_LOVE_COUNTER -> PhotoLoveCounterWidgetProvider::class.java
             AmorWidgetOption.GLANCE_COUPLE_DAYS -> CoupleDaysGlanceReceiver::class.java
             AmorWidgetOption.GLANCE_DISTANCE_MSG -> DistanceMessageGlanceReceiver::class.java
             AmorWidgetOption.GLANCE_HEARTBEAT -> QuickHeartbeatGlanceReceiver::class.java
@@ -2100,6 +2107,15 @@ private fun AuthenticatedAmorApp(
                                     onPurchaseOrEquipOutfit = { outfit ->
                                         viewModel.purchaseOrEquipPetOutfit(outfit)
                                     },
+                                    onUnlockOrSwitchPet = { speciesKey, petName, outfitKey, opId, onDone ->
+                                        viewModel.unlockOrSwitchPet(
+                                            speciesKey = speciesKey,
+                                            petName = petName,
+                                            outfitKey = outfitKey,
+                                            opId = opId,
+                                            onDone = onDone
+                                        )
+                                    },
                                     sleepLogs = sleepLogs,
                                     hasUnreadNoteOrMessage = hasUnreadPartnerMsg,
                                     partnerMoodEmoji = partnerStatus?.moodEmoji,
@@ -2177,12 +2193,10 @@ private fun AuthenticatedAmorApp(
                                     onChangeBondMode = { viewModel.setBondMode(it) },
                                     onChangeRelationshipMode = { viewModel.updateRelationshipMode(it) },
                                     onSavePetSelection = { speciesKey, petName, outfitKey ->
-                                        viewModel.updatePet(
-                                            species = speciesKey,
+                                        viewModel.unlockOrSwitchPet(
+                                            speciesKey = speciesKey,
                                             petName = petName,
-                                            outfit = outfitKey,
-                                            happinessDelta = 5L,
-                                            feedbackMessage = context.getString(R.string.main_pet_saved_fmt, petName)
+                                            outfitKey = outfitKey
                                         )
                                     },
                                     onOpenPetHub = {
@@ -2487,7 +2501,47 @@ private fun AuthenticatedAmorApp(
     }
 
     if (showWidgetCenter) {
+        val prof = profile
+        val myName = prof?.boyfriendName ?: "Tú"
+        val partnerName = prof?.girlfriendNickname?.ifBlank { prof.girlfriendName } ?: "Mi Amor"
+        val hasCouple = (coupleRoom?.memberUids?.size ?: 0) >= 2 || !prof?.partnerUid.isNullOrBlank()
+        val anniversaryMillis = prof?.anniversaryMillis ?: 0L
+        val exactDays = if (anniversaryMillis > 0L) {
+            com.example.amordiario.data.CalendarDateHelper.daysTogether(anniversaryMillis)
+        } else 1L
+        val reunionTarget = coupleRoom?.reunionMillis ?: prof?.reunionMillis ?: 0L
+        val signedReunion = com.example.amordiario.data.CalendarDateHelper.signedDaysUntilReunion(
+            reunionTarget.takeIf { it > 0L }
+        )
+        val previewData = WidgetPreviewData(
+            isLoggedIn = true,
+            hasCouple = hasCouple,
+            coupleTitle = "$myName & $partnerName",
+            exactDays = exactDays,
+            sinceText = if (anniversaryMillis > 0L) {
+                "Desde ${com.example.amordiario.data.CalendarDateHelper.formatStoredDate(anniversaryMillis, "dd MMM yyyy", java.util.Locale("es", "ES"))}"
+            } else {
+                if (bondMode.key == "friends") "Nuestra amistad" else "Nuestra historia"
+            },
+            reunionBadge = when {
+                signedReunion == null -> "✈️ —"
+                signedReunion < 0L -> "✈️ Pasada"
+                signedReunion == 0L -> "💞 ¡Hoy!"
+                else -> "✈️ ${signedReunion}d"
+            },
+            partnerMood = partnerStatus?.let { "${it.moodEmoji} ${it.displayName}: ${it.moodLabel}" }
+                ?: "💞 Conectados con amor",
+            myInitials = myName.trim().split(" ").filter { it.isNotBlank() }.take(2)
+                .joinToString("") { it.first().uppercaseChar().toString() }.ifBlank { "TÚ" },
+            partnerInitials = partnerName.trim().split(" ").filter { it.isNotBlank() }.take(2)
+                .joinToString("") { it.first().uppercaseChar().toString() }.ifBlank { "❤️" },
+            selfAvatarBase64 = selfStatus?.avatarBase64,
+            partnerAvatarBase64 = partnerStatus?.avatarBase64,
+            themeKey = themePreset.key,
+            bondMode = bondMode.key
+        )
         WidgetCenterDialog(
+            previewData = previewData,
             onPinWidget = { option ->
                 pinSpecificWidget(option)
                 showWidgetCenter = false

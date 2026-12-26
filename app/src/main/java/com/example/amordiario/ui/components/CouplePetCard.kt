@@ -1,5 +1,6 @@
 package com.example.amordiario.ui.components
 
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -7,6 +8,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -69,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +83,10 @@ import com.example.amordiario.data.CoupleMemoryDoc
 import com.example.amordiario.data.CoupleRoomDoc
 import com.example.amordiario.data.Pet91Action
 import com.example.amordiario.data.Pet91Engine
+import com.example.amordiario.data.PetEconomyHelper
+import com.example.amordiario.data.PetFamily
+import com.example.amordiario.data.PetSelectionStatus
+import com.example.amordiario.util.LocalSoundManager
 import com.example.amordiario.data.PetCoopWeeklyEngine
 import com.example.amordiario.data.PetGestureType
 import com.example.amordiario.data.PetLifecycleHelper
@@ -131,6 +138,10 @@ fun CouplePetCard(
             "¡${fit.displayName} ${fit.emoji} equipado!"
         )
     },
+    onUnlockOrSwitchPet: (speciesKey: String, petName: String, outfitKey: String, opId: String, onDone: (Boolean, String) -> Unit) -> Unit = { spKey, pName, oKey, _, onDone ->
+        onUpdatePet(spKey, pName, oKey, 5L, 0L, 0L, false, 0L, null, false, "¡Guardaste a $pName! 🐾")
+        onDone(true, "¡Guardaste a $pName! 🐾")
+    },
     memories: List<CoupleMemoryDoc> = emptyList(),
     onSavePet91State: (jsonBody: String) -> Unit = {},
     currentUserId: String = "",
@@ -148,9 +159,14 @@ fun CouplePetCard(
     val petName = computed.petName
     val scope = rememberCoroutineScope()
     val playSound = rememberPlaySound()
+    val globalSoundManager = LocalSoundManager.current
 
     val sfxPlayer = remember { PetSfxPlayer() }
     var sfxMuted by remember { mutableStateOf(false) }
+    val globalSoundEnabled = globalSoundManager?.soundEnabled ?: true
+    LaunchedEffect(globalSoundEnabled) {
+        sfxPlayer.globalMuted = !globalSoundEnabled
+    }
     DisposableEffect(Unit) {
         onDispose { sfxPlayer.release() }
     }
@@ -244,7 +260,7 @@ fun CouplePetCard(
 
         when (action) {
             Pet91Action.EATING -> {
-                sfxPlayer.play(PetSfxType.EAT)
+                sfxPlayer.playSpecies(species.key)
                 speechLine = "¡Qué rico snack, ñam ñam! 🍓"
                 contributeCoop(6, "feed", now)
                 onUpdatePet(species.key, petName, outfit.key, 6L, 4L, 26L, true, 5L, "active", false, "¡Alimentaste a $petName! +5 XP (+6 pts reto)")
@@ -319,6 +335,15 @@ fun CouplePetCard(
         }
     }
 
+    val petContext = LocalContext.current
+    val animationsEnabled = remember(petContext) {
+        Settings.Global.getFloat(
+            petContext.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        ) > 0f
+    }
+
     val effectiveAction = pet91.effectiveAction(activeNowMs)
     val infiniteTransition = rememberInfiniteTransition(label = "pet_idle")
     val animPhase by infiniteTransition.animateFloat(
@@ -330,7 +355,7 @@ fun CouplePetCard(
         ),
         label = "pet_action_phase"
     )
-    val idleBob by infiniteTransition.animateFloat(
+    val rawIdleBob by infiniteTransition.animateFloat(
         initialValue = -3f,
         targetValue = 3f,
         animationSpec = infiniteRepeatable(
@@ -339,14 +364,20 @@ fun CouplePetCard(
         ),
         label = "pet_bob"
     )
+    val idleBob = if (animationsEnabled) rawIdleBob else 0f
     val scaleAnim by animateFloatAsState(
         targetValue = when {
+            !animationsEnabled -> 1f
             doubleTapHop -> 1.24f
             bounceTrigger -> 1.15f
             cuddleSquish -> 0.92f
             else -> 1f
         },
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        animationSpec = if (animationsEnabled) {
+            spring(dampingRatio = Spring.DampingRatioMediumBouncy)
+        } else {
+            snap()
+        },
         finishedListener = {
             bounceTrigger = false
             doubleTapHop = false
@@ -355,29 +386,35 @@ fun CouplePetCard(
     )
     val tiltAnim by animateFloatAsState(
         targetValue = when {
+            !animationsEnabled -> 0f
             doubleTapHop -> 9f
             cuddleSquish -> -7f
             effectiveAction == Pet91Action.SICK -> -4f
             else -> 0f
         },
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        animationSpec = if (animationsEnabled) {
+            spring(dampingRatio = Spring.DampingRatioMediumBouncy)
+        } else {
+            snap()
+        },
         label = "pet_gesture_tilt"
     )
 
     val containerColor = when {
         computed.status == "deceased" -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
-        pet91.isSick -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.48f)
-        computed.status == "runaway" || computed.status == "hungry" -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.42f)
-        else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+        pet91.isSick -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.52f)
+        computed.status == "runaway" || computed.status == "hungry" -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.44f)
+        else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.62f)
     }
 
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp)),
-        shape = RoundedCornerShape(24.dp),
+            .clip(amorCardShape()),
+        shape = amorCardShape(),
         colors = amorCardColors(containerColor),
-        border = amorCardBorder()
+        border = amorCardBorder(),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -393,11 +430,7 @@ fun CouplePetCard(
                             if (computed.status == "active" || computed.status == "hungry") {
                                 detectTapGestures(
                                     onTap = {
-                                        when (species) {
-                                            PetSpecies.SEAL -> sfxPlayer.play(PetSfxType.SEAL)
-                                            PetSpecies.GRAY_BEAR -> sfxPlayer.play(PetSfxType.GRAY_BEAR)
-                                            else -> playSound(AppSoundEffect.TAP)
-                                        }
+                                        sfxPlayer.playSpecies(species.key)
                                         bounceTrigger = true
                                         lastGesture = PetGestureType.TAP
                                         val line = PetReactionHelper.buildContextualBubble(
@@ -414,11 +447,7 @@ fun CouplePetCard(
                                         onPetGesture(PetGestureType.TAP, line)
                                     },
                                     onDoubleTap = {
-                                        when (species) {
-                                            PetSpecies.SEAL -> sfxPlayer.play(PetSfxType.SEAL)
-                                            PetSpecies.GRAY_BEAR -> sfxPlayer.play(PetSfxType.GRAY_BEAR)
-                                            else -> playSound(AppSoundEffect.KISS)
-                                        }
+                                        sfxPlayer.playSpecies(species.key)
                                         doubleTapHop = true
                                         lastGesture = PetGestureType.DOUBLE_TAP
                                         val line = PetReactionHelper.buildContextualBubble(
@@ -435,11 +464,7 @@ fun CouplePetCard(
                                         onPetGesture(PetGestureType.DOUBLE_TAP, line)
                                     },
                                     onLongPress = {
-                                        when (species) {
-                                            PetSpecies.SEAL -> sfxPlayer.play(PetSfxType.SEAL)
-                                            PetSpecies.GRAY_BEAR -> sfxPlayer.play(PetSfxType.GRAY_BEAR)
-                                            else -> playSound(AppSoundEffect.HEARTBEAT)
-                                        }
+                                        sfxPlayer.playSpecies(species.key)
                                         cuddleSquish = true
                                         lastGesture = PetGestureType.LONG_PRESS
                                         val line = PetReactionHelper.buildContextualBubble(
@@ -563,19 +588,24 @@ fun CouplePetCard(
                     else -> "💬 "
                 }
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                    shape = amorControlShape(),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+                    ),
+                    tonalElevation = 1.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = "$reactionPrefix\"$speechLine\"",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Medium
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold
                         )
                         if (computed.status == "active" || computed.status == "hungry") {
                             Text(
@@ -585,11 +615,7 @@ fun CouplePetCard(
                             )
                             TextButton(
                                 onClick = {
-                                    when (species) {
-                                        PetSpecies.SEAL -> sfxPlayer.play(PetSfxType.SEAL)
-                                        PetSpecies.GRAY_BEAR -> sfxPlayer.play(PetSfxType.GRAY_BEAR)
-                                        else -> sfxPlayer.play(PetSfxType.PLAY)
-                                    }
+                                    sfxPlayer.playSpecies(species.key)
                                     bounceTrigger = true
                                     onSendPetReactionToRoom(
                                         species.emoji,
@@ -597,6 +623,7 @@ fun CouplePetCard(
                                         speechLine.ifBlank { species.soundLine }
                                     )
                                 },
+                                shape = amorControlShape(),
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("pet_send_reaction_room_button")
@@ -951,11 +978,30 @@ fun CouplePetCard(
         var editedSpecies by remember(showCustomize, species) { mutableStateOf(species) }
         var previewOutfit by remember(showCustomize, outfit) { mutableStateOf(outfit) }
         var selectedCategory by remember { mutableStateOf("Todos") }
+        var selectedFamilyKey by remember { mutableStateOf("all") }
+        var petTxBusy by remember { mutableStateOf(false) }
+        var petTxError by remember { mutableStateOf<String?>(null) }
+        val effectiveUnlockedPets = remember(pet91.unlockedPets, species.key) {
+            PetEconomyHelper.effectiveUnlockedPets(pet91.unlockedPets, species.key)
+        }
+        val previewStatus = remember(editedSpecies, computed.coins, effectiveUnlockedPets, species.key) {
+            PetEconomyHelper.evaluateSelection(
+                speciesKey = editedSpecies.key,
+                coins = computed.coins,
+                unlockedPets = effectiveUnlockedPets,
+                activePetId = species.key
+            )
+        }
+        val previewPrice = PetEconomyHelper.priceOf(editedSpecies.key)
 
         val categories = remember { listOf("Todos", "Gorros", "Trajes", "Lentes", "Bufandas", "Collares", "Coronas", "Accesorios") }
         val filteredOutfits = remember(selectedCategory) {
             if (selectedCategory == "Todos") PetOutfit.entries
             else PetOutfit.entries.filter { it.category == selectedCategory }
+        }
+        val visibleSpecies = remember(selectedFamilyKey) {
+            if (selectedFamilyKey == "all") PetSpecies.entries
+            else PetSpecies.entries.filter { PetEconomyHelper.familyOf(it.key).key == selectedFamilyKey }
         }
 
         AlertDialog(
@@ -1162,24 +1208,171 @@ fun CouplePetCard(
                         )
 
                         Text(
-                            text = stringResource(R.string.pet_choose_species_fmt, PetSpecies.entries.size),
+                            text = "${stringResource(R.string.pet_choose_species_fmt, PetSpecies.entries.size)} · Desbloqueadas ${effectiveUnlockedPets.size}/${PetSpecies.entries.size}",
                             style = MaterialTheme.typography.labelMedium,
                             fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.Bold
                         )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        Text(
+                            text = "Vista previa sin costo · se cobra solo al confirmar",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            PetSpecies.entries.forEach { sp ->
+                            val famTabs = listOf(
+                                "all" to "Todas",
+                                PetFamily.CLASSIC.key to "${PetFamily.CLASSIC.emoji} ${PetFamily.CLASSIC.label}",
+                                PetFamily.FOREST.key to "${PetFamily.FOREST.emoji} ${PetFamily.FOREST.label}",
+                                PetFamily.AQUATIC.key to "${PetFamily.AQUATIC.emoji} ${PetFamily.AQUATIC.label}",
+                                PetFamily.WILD.key to "${PetFamily.WILD.emoji} ${PetFamily.WILD.label}"
+                            )
+                            famTabs.forEach { (fKey, fLabel) ->
                                 FilterChip(
-                                    selected = editedSpecies == sp,
+                                    selected = selectedFamilyKey == fKey,
                                     onClick = {
                                         playSound(AppSoundEffect.CHIP_SELECT)
-                                        editedSpecies = sp
+                                        selectedFamilyKey = fKey
                                     },
-                                    label = { Text("${sp.emoji} ${sp.displayName}", fontFamily = AmorMetaSnasmFont) }
+                                    label = {
+                                        Text(
+                                            text = fLabel,
+                                            fontFamily = AmorMetaSnasmFont,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 )
+                            }
+                        }
+
+                        if (!petTxError.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = petTxError.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            visibleSpecies.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    pair.forEach { sp ->
+                                        val fam = PetEconomyHelper.familyOf(sp.key)
+                                        val price = PetEconomyHelper.priceOf(sp.key)
+                                        val st = PetEconomyHelper.evaluateSelection(
+                                            speciesKey = sp.key,
+                                            coins = computed.coins,
+                                            unlockedPets = effectiveUnlockedPets,
+                                            activePetId = species.key
+                                        )
+                                        val isPreview = editedSpecies == sp
+                                        val famTint = when (fam) {
+                                            PetFamily.CLASSIC -> MaterialTheme.colorScheme.primaryContainer
+                                            PetFamily.FOREST -> MaterialTheme.colorScheme.secondaryContainer
+                                            PetFamily.AQUATIC -> MaterialTheme.colorScheme.tertiaryContainer
+                                            PetFamily.WILD -> MaterialTheme.colorScheme.surfaceVariant
+                                        }
+                                        val stateLabel = when (st) {
+                                            PetSelectionStatus.ACTIVE -> "● Activa"
+                                            PetSelectionStatus.UNLOCKED -> "✓ Desbloqueada"
+                                            PetSelectionStatus.CAN_UNLOCK -> "🔒 $price 🪙"
+                                            PetSelectionStatus.INSUFFICIENT_COINS -> "🔒 $price 🪙"
+                                        }
+                                        val stateColor = when (st) {
+                                            PetSelectionStatus.ACTIVE -> MaterialTheme.colorScheme.primary
+                                            PetSelectionStatus.UNLOCKED -> MaterialTheme.colorScheme.secondary
+                                            PetSelectionStatus.CAN_UNLOCK -> MaterialTheme.colorScheme.tertiary
+                                            PetSelectionStatus.INSUFFICIENT_COINS -> MaterialTheme.colorScheme.error
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = if (st == PetSelectionStatus.ACTIVE) {
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surface
+                                            },
+                                            border = BorderStroke(
+                                                width = if (isPreview) 2.dp else 1.dp,
+                                                color = if (isPreview) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 68.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable {
+                                                    sfxPlayer.playSpecies(sp.key)
+                                                    editedSpecies = sp
+                                                    petTxError = null
+                                                }
+                                                .testTag("pet_species_card_${sp.key}")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(sp.emoji, fontSize = 22.sp)
+                                                    Surface(
+                                                        shape = RoundedCornerShape(50),
+                                                        color = famTint
+                                                    ) {
+                                                        Text(
+                                                            text = "${fam.emoji} ${fam.label}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    text = sp.displayName,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = stateLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontFamily = AmorMetaSnasmFont,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = stateColor,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (pair.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
                             }
                         }
                     }
@@ -1187,32 +1380,51 @@ fun CouplePetCard(
             },
             confirmButton = {
                 if (dialogTab == 1) {
-                    Button(onClick = {
-                        playSound(AppSoundEffect.SUCCESS)
-                        val finalName = editedName.trim().ifBlank { editedSpecies.displayName }
-                        speechLine = editedSpecies.soundLine
-                        onUpdatePet(
-                            editedSpecies.key,
-                            finalName,
-                            outfit.key,
-                            5L,
-                            0L,
-                            0L,
-                            false,
-                            0L,
-                            null,
-                            false,
-                            "¡Guardaste a $finalName (${editedSpecies.displayName})! 🐾"
+                    val confirmText = when (previewStatus) {
+                        PetSelectionStatus.ACTIVE -> "Guardar nombre"
+                        PetSelectionStatus.UNLOCKED -> "Activar ${editedSpecies.emoji}"
+                        PetSelectionStatus.CAN_UNLOCK -> "Desbloquear · $previewPrice 🪙"
+                        PetSelectionStatus.INSUFFICIENT_COINS -> "Faltan ${previewPrice - computed.coins} 🪙"
+                    }
+                    Button(
+                        enabled = !petTxBusy && previewStatus != PetSelectionStatus.INSUFFICIENT_COINS,
+                        onClick = {
+                            val finalName = editedName.trim().ifBlank { editedSpecies.displayName }
+                            petTxBusy = true
+                            petTxError = null
+                            val opId = PetEconomyHelper.newOpId("pet")
+                            onUnlockOrSwitchPet(editedSpecies.key, finalName, outfit.key, opId) { ok, msg ->
+                                petTxBusy = false
+                                if (ok) {
+                                    sfxPlayer.playSpecies(editedSpecies.key)
+                                    bounceTrigger = true
+                                    speechLine = editedSpecies.soundLine
+                                    showCustomize = false
+                                } else {
+                                    playSound(AppSoundEffect.ERROR)
+                                    petTxError = msg
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("pet_confirm_species_button")
+                    ) {
+                        Text(
+                            text = if (petTxBusy) "Guardando..." else confirmText,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        showCustomize = false
-                    }) {
-                        Text(stringResource(R.string.pet_save_btn))
                     }
                 } else {
-                    TextButton(onClick = {
-                        playSound(AppSoundEffect.TAP)
-                        showCustomize = false
-                    }) {
+                    TextButton(
+                        onClick = {
+                            playSound(AppSoundEffect.TAP)
+                            showCustomize = false
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text(stringResource(R.string.pet_done_btn), fontFamily = AmorMetaSnasmFont)
                     }
                 }

@@ -1318,7 +1318,7 @@ function renderRecipesTab(ctx) {
 
   return el("div", { class: "couple-section" }, [
     el("div", { class: "couple-toolbar" }, [
-      el("div", { class: "couple-chip-row" }, [
+      el("div", { class: "couple-chip-row couple-filter-row" }, [
         ["all", ct(lang, "all")],
         ["pending", ct(lang, "pending")],
         ["completed", ct(lang, "completed")]
@@ -1331,7 +1331,7 @@ function renderRecipesTab(ctx) {
       )),
       el("button", {
         type: "button",
-        class: "btn btn-primary",
+        class: "btn btn-primary couple-nowrap-btn",
         onclick: () => { cs.recipeFormOpen = !cs.recipeFormOpen; rerender(); }
       }, [el("span", { text: cs.recipeFormOpen ? ct(lang, "cancel") : `➕ ${ct(lang, "add")}` })])
     ]),
@@ -1425,7 +1425,7 @@ function renderWishlistTab(ctx) {
 
   return el("div", { class: "couple-section" }, [
     el("div", { class: "couple-toolbar" }, [
-      el("div", { class: "couple-chip-row" }, [
+      el("div", { class: "couple-chip-row couple-filter-row" }, [
         ["all", ct(lang, "all")],
         ["pending", ct(lang, "pending")],
         ["completed", ct(lang, "completed")]
@@ -1438,7 +1438,7 @@ function renderWishlistTab(ctx) {
       )),
       el("button", {
         type: "button",
-        class: "btn btn-primary",
+        class: "btn btn-primary couple-nowrap-btn",
         onclick: () => { cs.wishFormOpen = !cs.wishFormOpen; rerender(); }
       }, [el("span", { text: cs.wishFormOpen ? ct(lang, "cancel") : `➕ ${ct(lang, "add")}` })])
     ]),

@@ -2111,13 +2111,13 @@ private fun ChatMessageBubble(
             val bubbleShape = if (isPipBoy) {
                 RoundedCornerShape(4.dp)
             } else if (isVarka) {
-                RoundedCornerShape(18.dp)
+                RoundedCornerShape(22.dp)
             } else {
                 RoundedCornerShape(
-                    topStart = if (isMine) 20.dp else 6.dp,
-                    topEnd = if (isMine) 6.dp else 20.dp,
-                    bottomStart = if (isMine) 20.dp else 6.dp,
-                    bottomEnd = if (isMine) 6.dp else 20.dp
+                    topStart = 18.dp,
+                    topEnd = 18.dp,
+                    bottomStart = if (isMine) 18.dp else 6.dp,
+                    bottomEnd = if (isMine) 6.dp else 18.dp
                 )
             }
             val bubbleContainer = when {
@@ -2165,14 +2165,15 @@ private fun ChatMessageBubble(
                 shape = bubbleShape,
                 colors = CardDefaults.cardColors(containerColor = bubbleContainer),
                 border = when {
-                    isGlass -> liquidGlassSpecularBorder(0.9f)
+                    isGlass -> liquidGlassSpecularBorder(0.85f)
                     isPipBoy -> amorCardBorder()
-                    isHug -> androidx.compose.foundation.BorderStroke(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f))
-                    isSpecialLetter || isQuizDuel || isVideoCall || isVoiceCall -> androidx.compose.foundation.BorderStroke(1.2.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.48f))
-                    isMine -> androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.34f))
-                    else -> androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.26f))
+                    isFailedOutbox -> androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.62f))
+                    isHug -> androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.34f))
+                    isSpecialLetter || isQuizDuel || isVideoCall || isVoiceCall -> androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.38f))
+                    isMine -> androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.24f))
+                    else -> androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
                 },
-                elevation = CardDefaults.cardElevation(defaultElevation = if (isHug || isSpecialLetter) 3.dp else 1.5.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = if (isHug || isSpecialLetter) 2.dp else 1.dp),
                 modifier = Modifier
                     .widthIn(max = if (isWideLayout) 460.dp else 305.dp)
                     .combinedClickable(
@@ -2183,7 +2184,7 @@ private fun ChatMessageBubble(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.5.dp)
+                        .height(2.dp)
                         .background(bubbleAccentBrush)
                 )
                 Column(
@@ -2672,13 +2673,14 @@ private fun ChatTypingIndicatorBubble(
     ) {
         Surface(
             shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 18.dp, bottomStart = 6.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 1.dp,
             border = amorCardBorder()
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     dotOffsets.forEach { offsetY ->
@@ -2695,8 +2697,8 @@ private fun ChatTypingIndicatorBubble(
                     text = "$partnerName · ${stringResource(R.string.chat_presence_typing)}",
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = AmorMetaSnasmFont,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         }

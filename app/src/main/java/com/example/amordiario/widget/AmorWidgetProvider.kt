@@ -54,6 +54,7 @@ class AmorWidgetProvider : AppWidgetProvider() {
         const val KEY_PARTNER_INITIALS = "partner_initials"
         const val KEY_PARTNER_NAME = "partner_name"
         const val KEY_PARTNER_LAST_SEEN = "partner_last_seen"
+        const val KEY_SELF_AVATAR_B64 = "self_avatar_b64"
         const val KEY_PARTNER_AVATAR_B64 = "partner_avatar_b64"
         const val KEY_DISTANCE_KM = "distance_km"
         const val KEY_SELF_CITY = "self_city"
@@ -153,6 +154,7 @@ class AmorWidgetProvider : AppWidgetProvider() {
             partnerName: String = "Mi Amor",
             partnerLastSeen: String = "Conectados",
             partnerAvatarBase64: String? = null,
+            selfAvatarBase64: String? = null,
             distanceKm: Double = -1.0,
             selfCity: String = "",
             partnerCity: String = "",
@@ -185,6 +187,7 @@ class AmorWidgetProvider : AppWidgetProvider() {
                 .putString(KEY_PARTNER_INITIALS, partnerInitials)
                 .putString(KEY_PARTNER_NAME, partnerName)
                 .putString(KEY_PARTNER_LAST_SEEN, partnerLastSeen)
+                .putString(KEY_SELF_AVATAR_B64, selfAvatarBase64.orEmpty())
                 .putString(KEY_PARTNER_AVATAR_B64, partnerAvatarBase64.orEmpty())
                 .putString(KEY_DISTANCE_KM, distanceKm.toString())
                 .putString(KEY_SELF_CITY, selfCity)
@@ -225,6 +228,7 @@ class AmorWidgetProvider : AppWidgetProvider() {
                 .putLong(KEY_DAYS_EXACT_COUNT, 0L)
                 .putString(KEY_PARTNER_NAME, "Tu pareja")
                 .putString(KEY_PARTNER_LAST_SEEN, "Sin sesión activa")
+                .putString(KEY_SELF_AVATAR_B64, "")
                 .putString(KEY_PARTNER_AVATAR_B64, "")
                 .putString(KEY_DISTANCE_KM, "-1.0")
                 .putString(KEY_SELF_CITY, "")
@@ -249,6 +253,7 @@ class AmorWidgetProvider : AppWidgetProvider() {
             NoteItPhotoWidgetProvider.refreshAll(appCtx, manager)
             PetAndMoodWidgetProvider.refreshAll(appCtx, manager)
             DaysTogetherWidgetProvider.refreshAll(appCtx, manager)
+            PhotoLoveCounterWidgetProvider.refreshAll(appCtx, manager)
             glanceScope.launch {
                 try {
                     CoupleDaysGlanceWidget().updateAll(appCtx)

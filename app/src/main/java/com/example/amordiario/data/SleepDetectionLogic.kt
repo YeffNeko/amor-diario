@@ -8,8 +8,10 @@ import java.util.TimeZone
 
 data class AutoSleepTrackerState(
     val enabled: Boolean = true,
-    val windowStartMinutes: Int = SleepDetectionLogic.DEFAULT_WINDOW_START_MIN,
+    val windowStartMinutes: Int = SleepDetectionLogic.localFallbackBedtimeMinutes(),
     val windowEndMinutes: Int = SleepDetectionLogic.DEFAULT_WINDOW_END_MIN,
+    val windowCustomized: Boolean = false,
+    val recentActivityMillis: List<Long> = emptyList(),
     val candidateBedMillis: Long = 0L,
     val pendingWakeMillis: Long = 0L,
     val lastActivityMillis: Long = 0L,
@@ -43,12 +45,27 @@ data class AutoSleepTransition(
 )
 
 object SleepDetectionLogic {
-    const val DEFAULT_WINDOW_START_MIN = 21 * 60 // 21:00
+    const val DEFAULT_WINDOW_START_MIN = 22 * 60 + 30 // 22:30 adaptive base (replaces fixed 21:00)
     const val DEFAULT_WINDOW_END_MIN = 12 * 60   // 12:00
 
     const val MIN_PAUSE_IGNORE_MS = 30 * 60_000L // Ignore short locks/pauses < 30 min
     const val MIN_SLEEP_DURATION_MS = 90 * 60_000L // Minimum continuous rest to log automatically
     const val MAX_SLEEP_DURATION_MS = 15 * 60 * 60_000L // Cap outliers
+
+    /**
+     * Derives a gentle local-timezone bedtime fallback based on day of week
+     * (22:30 Sun-Thu, 23:00 Fri-Sat) so no rigid 21:00 default is ever imposed.
+     */
+    fun localFallbackBedtimeMinutes(
+        nowMillis: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Int {
+        val cal = Calendar.getInstance(timeZone).apply { timeInMillis = nowMillis }
+        return when (cal.get(Calendar.DAY_OF_WEEK)) {
+            Calendar.FRIDAY, Calendar.SATURDAY -> 23 * 60
+            else -> 22 * 60 + 30
+        }
+    }
 
     fun minuteOfDayFromMillis(
         timestampMillis: Long,

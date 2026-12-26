@@ -13,6 +13,8 @@
     <string name="widget_glance_distance_msg_description">लाइव दूरी, अपडेट समय और नवीनतम चैट संदेश का पूर्वावलोकन दिखाता है।</string>
     <string name="widget_glance_heartbeat_title">Amor Diario · त्वरित धड़कन</string>
     <string name="widget_glance_heartbeat_description">होम स्क्रीन से तुरंत हग या हार्टबीट भेजने का सीधा बटन।</string>
+    <string name="widget_photo_love_title">Amor Diario · फ़ोटो और प्रेम काउंटर</string>
+    <string name="widget_photo_love_description">युगल फ़ोटो, प्रेम दिनों का काउंटर और पसंद की शैली वाला कस्टमाइज़ेबल विजेट।</string>
 
     <!-- Onboarding Tutorial -->
     <string name="onboarding_skip">छोड़ें</string>

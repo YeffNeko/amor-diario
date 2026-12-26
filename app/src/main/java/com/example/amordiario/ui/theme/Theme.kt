@@ -637,8 +637,8 @@ fun applyAccentAndQuietMode(
 
 val AmorDiarioShapes = Shapes(
     small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(24.dp)
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(22.dp)
 )
 
 private val PipBoyShapes = Shapes(

@@ -235,14 +235,14 @@ fun amorCardBorder(defaultBorder: BorderStroke? = null): BorderStroke? {
         )
         preset == AmorThemePreset.ROSE_CLASSIC -> defaultBorder ?: BorderStroke(
             width = 1.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.34f)
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
         )
         else -> defaultBorder ?: BorderStroke(
             width = 1.dp,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.34f else 0.24f),
-                    MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.18f else 0.14f)
+                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.26f else 0.18f),
+                    MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.14f else 0.12f)
                 )
             )
         )
@@ -254,8 +254,8 @@ fun amorCardShape(): Shape {
     return when (LocalAmorThemePreset.current) {
         AmorThemePreset.FALLOUT_VAULT3 -> RoundedCornerShape(4.dp)
         AmorThemePreset.MINECRAFT_CRAFT -> RoundedCornerShape(10.dp)
-        AmorThemePreset.POKEDEX_TRAINER -> RoundedCornerShape(topStart = 18.dp, topEnd = 4.dp, bottomEnd = 18.dp, bottomStart = 4.dp)
-        else -> RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp, bottomEnd = 20.dp, bottomStart = 6.dp)
+        AmorThemePreset.POKEDEX_TRAINER -> RoundedCornerShape(16.dp)
+        else -> RoundedCornerShape(22.dp)
     }
 }
 
@@ -264,7 +264,7 @@ fun amorSubcardShape(): Shape {
     return when (LocalAmorThemePreset.current) {
         AmorThemePreset.FALLOUT_VAULT3 -> RoundedCornerShape(3.dp)
         AmorThemePreset.MINECRAFT_CRAFT -> RoundedCornerShape(8.dp)
-        else -> RoundedCornerShape(topStart = 16.dp, topEnd = 6.dp, bottomEnd = 16.dp, bottomStart = 6.dp)
+        else -> RoundedCornerShape(18.dp)
     }
 }
 
@@ -273,7 +273,7 @@ fun amorControlShape(): Shape {
     return when (LocalAmorThemePreset.current) {
         AmorThemePreset.FALLOUT_VAULT3 -> RoundedCornerShape(2.dp)
         AmorThemePreset.MINECRAFT_CRAFT -> RoundedCornerShape(6.dp)
-        else -> RoundedCornerShape(topStart = 14.dp, topEnd = 4.dp, bottomEnd = 14.dp, bottomStart = 4.dp)
+        else -> RoundedCornerShape(14.dp)
     }
 }
 

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -289,8 +290,9 @@ fun Couple3DGameSection(
 
     Card(
         shape = amorCardShape(),
-        colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),
+        colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)),
         border = amorCardBorder(),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = modifier
             .fillMaxWidth()
             .testTag("couple_3d_game_card")
@@ -318,16 +320,17 @@ fun Couple3DGameSection(
                     )
                 }
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                    shape = amorControlShape(),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
                 ) {
                     Text(
                         text = stringResource(R.string.weekly_label_this_week),
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = AmorMetaSnasmFont,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
             }
@@ -372,12 +375,20 @@ fun Couple3DGameSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = amorControlShape(),
                     color = if (isMyTurn) {
-                        MaterialTheme.colorScheme.primaryContainer
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f)
                     } else {
-                        MaterialTheme.colorScheme.surfaceVariant
-                    }
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (isMyTurn) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.34f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        }
+                    )
                 ) {
                     Text(
                         text = when {
@@ -388,7 +399,7 @@ fun Couple3DGameSection(
                         style = MaterialTheme.typography.labelMedium,
                         fontFamily = AmorMetaSnasmFont,
                         fontWeight = FontWeight.Bold,
-                        color = if (isMyTurn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (isMyTurn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -441,15 +452,15 @@ fun Couple3DGameSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(276.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(amorSubcardShape())
                     .background(arenaBg)
                     .border(
                         BorderStroke(
-                            1.5.dp,
-                            if (isPokedex) Color(0xFF00E5FF).copy(alpha = 0.6f)
-                            else primaryColor.copy(alpha = 0.45f)
+                            1.dp,
+                            if (isPokedex) Color(0xFF00E5FF).copy(alpha = 0.55f)
+                            else primaryColor.copy(alpha = 0.36f)
                         ),
-                        RoundedCornerShape(20.dp)
+                        amorSubcardShape()
                     )
                     .pointerInput(Unit) {
                         detectDragGestures { change, dragAmount ->
@@ -814,19 +825,24 @@ private fun WeeklyScorePill(
     Surface(
         onClick = onClick,
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
+        shape = amorControlShape(),
         color = if (highlighted) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
         } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f)
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
         },
         border = BorderStroke(
-            width = if (highlighted) 1.5.dp else 1.dp,
-            color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-        )
+            width = 1.dp,
+            color = if (highlighted) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            }
+        ),
+        tonalElevation = if (highlighted) 1.dp else 0.dp
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
@@ -835,6 +851,7 @@ private fun WeeklyScorePill(
                 style = MaterialTheme.typography.labelMedium,
                 fontFamily = AmorMetaSnasmFont,
                 fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

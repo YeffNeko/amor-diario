@@ -303,6 +303,8 @@ fun HomeScreen(
     val windDownState = remember(
         nowMillis,
         autoSleepState.windowStartMinutes,
+        autoSleepState.windowCustomized,
+        autoSleepState.recentActivityMillis,
         nightReminderEnabled,
         sleepLogs,
         currentUserId,
@@ -314,7 +316,9 @@ fun HomeScreen(
             nightReminderEnabled = nightReminderEnabled,
             sleepLogs = sleepLogs,
             currentUserId = currentUserId,
-            healthConnectGranted = healthConnectGranted
+            healthConnectGranted = healthConnectGranted,
+            recentActivityMillis = autoSleepState.recentActivityMillis,
+            windowCustomized = autoSleepState.windowCustomized
         )
     }
 
