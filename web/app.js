@@ -2626,14 +2626,14 @@ function subscribeToCoupleRoom(coupleId, user) {
     const newPartnerMsgs = newAllMsgs.filter((m) => m.senderUid && m.senderUid !== user.uid);
     const hasNewPartnerMsg = newPartnerMsgs.length > 0;
     const newestMsg = list[list.length - 1];
-    if (newAllMsgs.length > 0) {
+    if (newAllMsgs.length > 0 && isAnimationsEnabled()) {
       if (!state.chat.enteringMsgMap) state.chat.enteringMsgMap = new Map();
       const nowPerf = performance.now();
       const nowWall = Date.now();
       state.chat.recentLocalSentKeys = (state.chat.recentLocalSentKeys || []).filter((k) => nowWall - k.ts < 8000);
       newAllMsgs.forEach((m) => {
         if (!m.id) return;
-        const fp = `${m.senderUid || ""}|${m.msgType || ""}|${String(m.messageText || "").slice(0, 40)}`;
+        const fp = `${m.senderUid || ""}|${m.msgType || ""}|${String(m.messageText || m.stickerEmoji || "").trim().slice(0, 40)}`;
         const matchIdx = m.senderUid === user.uid
           ? state.chat.recentLocalSentKeys.findIndex((k) => k.fp === fp)
           : -1;
@@ -3654,16 +3654,18 @@ async function sendChatMessage(rawTextOrOpts, legacyStickerEmoji = null) {
   if (!state.chat.enteringMsgMap) state.chat.enteringMsgMap = new Map();
   if (!state.chat.enteringMsgIds) state.chat.enteringMsgIds = new Set();
   if (!state.chat.recentLocalSentKeys) state.chat.recentLocalSentKeys = [];
-  state.chat.enteringMsgIds.add(msgId);
-  state.chat.enteringMsgMap.set(msgId, performance.now());
   state.chat.recentLocalSentKeys.push({
-    fp: `${uid}|${msgType}|${finalText.slice(0, 40)}`,
+    fp: `${uid}|${msgType}|${String(finalText || stickerEmoji || "").trim().slice(0, 40)}`,
     ts: now
   });
-  setTimeout(() => {
-    state.chat.enteringMsgIds?.delete(msgId);
-    state.chat.enteringMsgMap?.delete(msgId);
-  }, 700);
+  if (isAnimationsEnabled()) {
+    state.chat.enteringMsgIds.add(msgId);
+    state.chat.enteringMsgMap.set(msgId, performance.now());
+    setTimeout(() => {
+      state.chat.enteringMsgIds?.delete(msgId);
+      state.chat.enteringMsgMap?.delete(msgId);
+    }, 700);
+  }
   state.messages = [...state.messages, localMsg].slice(-200);
   persistCache();
   render();
@@ -7849,7 +7851,7 @@ function renderChatView() {
       const resolvedSelfUrl = selfStatus?.photoUrl || cachedSelfAvatar?.photoUrl || null;
       const enterStartPerf = state.chat.enteringMsgMap?.get(m.id);
       const enterElapsedMs = typeof enterStartPerf === "number" ? Math.max(0, performance.now() - enterStartPerf) : Infinity;
-      const isEntering = enterElapsedMs < 620 || Boolean(state.chat.enteringMsgIds && state.chat.enteringMsgIds.has(m.id) && enterElapsedMs === Infinity);
+      const isEntering = isAnimationsEnabled() && (enterElapsedMs < 620 || Boolean(state.chat.enteringMsgIds && state.chat.enteringMsgIds.has(m.id) && enterElapsedMs === Infinity));
       const enterDelayStyle = isEntering && Number.isFinite(enterElapsedMs) && enterElapsedMs > 16
         ? { animationDelay: `-${Math.round(enterElapsedMs)}ms` }
         : undefined;

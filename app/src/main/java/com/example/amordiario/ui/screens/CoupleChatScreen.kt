@@ -19,7 +19,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.mutableStateListOf
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
@@ -268,6 +270,7 @@ fun CoupleChatScreen(
     var lastActionSentBySelf by remember { mutableStateOf(false) }
     val knownMsgIds = remember { mutableStateListOf<String>() }
     val enteringMsgIds = remember { mutableStateListOf<String>() }
+    val recentLocalSentKeys = remember { mutableStateListOf<Pair<String, Long>>() }
     var historySeeded by remember { mutableStateOf(false) }
     val animationsEnabled = remember(context) {
         runCatching {
@@ -322,21 +325,34 @@ fun CoupleChatScreen(
     }
 
     LaunchedEffect(displayedMessages) {
-        val currentIds = displayedMessages.mapIndexed { idx, it ->
-            it.id.ifBlank { "${idx}_${it.senderUid}_${it.createdAt}" }
+        val currentPairs = displayedMessages.mapIndexed { idx, msg ->
+            val key = msg.id.ifBlank { "${idx}_${msg.senderUid}_${msg.createdAt}" }
+            key to msg
         }
         if (!historySeeded) {
-            if (currentIds.isNotEmpty()) {
-                knownMsgIds.addAll(currentIds)
+            if (currentPairs.isNotEmpty()) {
+                knownMsgIds.addAll(currentPairs.map { it.first })
                 historySeeded = true
             }
             return@LaunchedEffect
         }
-        val added = currentIds.filter { it !in knownMsgIds }
-        if (added.isNotEmpty()) {
-            knownMsgIds.addAll(added)
+        val addedPairs = currentPairs.filter { it.first !in knownMsgIds }
+        if (addedPairs.isNotEmpty()) {
+            knownMsgIds.addAll(addedPairs.map { it.first })
             if (animationsEnabled) {
-                enteringMsgIds.addAll(added)
+                val nowWall = System.currentTimeMillis()
+                recentLocalSentKeys.removeAll { nowWall - it.second > 8_000L }
+                addedPairs.forEach { (key, msg) ->
+                    if (!key.startsWith("local_") && msg.senderUid == currentUserId) {
+                        val fp = "${msg.senderUid}|${msg.msgType}|${msg.messageText.ifBlank { msg.stickerEmoji.orEmpty() }.trim().take(40)}"
+                        val matchIdx = recentLocalSentKeys.indexOfFirst { it.first == fp }
+                        if (matchIdx >= 0) {
+                            recentLocalSentKeys.removeAt(matchIdx)
+                            return@forEach
+                        }
+                    }
+                    enteringMsgIds.add(key)
+                }
             }
         }
     }
@@ -535,6 +551,8 @@ fun CoupleChatScreen(
             createdAt = Timestamp.now()
         )
         optimisticMessages.add(optimisticMsg)
+        val localFp = "${currentUserId}|${msgType}|${text.ifBlank { stickerEmoji.orEmpty() }.trim().take(40)}"
+        recentLocalSentKeys.add(localFp to System.currentTimeMillis())
         if (animationsEnabled) {
             enteringMsgIds.add(optimisticId)
             coroutineScope.launch {
@@ -1209,7 +1227,7 @@ fun CoupleChatScreen(
                     }
 
                     val isMine = msg.senderUid == currentUserId
-                    val msgKey = msg.id.ifBlank { "${index}_${msg.senderUid}" }
+                    val msgKey = msg.id.ifBlank { "${index}_${msg.senderUid}_${msg.createdAt}" }
                     val msgMillis = msg.createdAt?.toDate()?.time ?: 0L
                     val canShowReadReceipt = readReceiptsEnabled &&
                         (selfStatus?.readReceiptsEnabled != false) &&
@@ -1964,19 +1982,32 @@ private fun ChatMessageBubble(
     val isGlass = isLiquidGlassTheme()
     val isPipBoy = isPipBoyTerminalTheme()
     val isStickerOnly = msg.msgType == "sticker" && !msg.stickerEmoji.isNullOrBlank()
+    val density = LocalDensity.current
+    val slideXPx = remember(density) { with(density) { 14.dp.toPx() } }
+    val slideYPx = remember(density) { with(density) { 20.dp.toPx() } }
+    val alphaProgress = remember(msg.id) { Animatable(if (animateEntrance) 0f else 1f) }
     val enterProgress = remember(msg.id) { Animatable(if (animateEntrance) 0f else 1f) }
-    val stickerScale = remember(msg.id) { Animatable(if (animateEntrance && isStickerOnly) 0.42f else 1f) }
+    val stickerScale = remember(msg.id) { Animatable(if (animateEntrance && isStickerOnly) 0.42f else if (animateEntrance && isHug) 0.8f else 1f) }
     val stickerRotation = remember(msg.id) { Animatable(if (animateEntrance && isStickerOnly) (if (isMine) 8f else -8f) else 0f) }
 
     LaunchedEffect(animateEntrance, msg.id) {
         if (animateEntrance) {
             launch {
-                enterProgress.animateTo(
+                alphaProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
                 )
             }
-            if (isStickerOnly) {
+            launch {
+                enterProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.84f,
+                        stiffness = 360f
+                    )
+                )
+            }
+            if (isStickerOnly || isHug) {
                 launch {
                     stickerScale.animateTo(
                         targetValue = 1f,
@@ -1986,15 +2017,17 @@ private fun ChatMessageBubble(
                         )
                     )
                 }
-                stickerRotation.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow
+                if (isStickerOnly) {
+                    stickerRotation.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
                     )
-                )
+                }
             }
-            delay(500L)
+            delay(480L)
             onEntranceFinished()
         }
     }
@@ -2003,12 +2036,18 @@ private fun ChatMessageBubble(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                val p = enterProgress.value.coerceIn(0f, 1f)
-                alpha = p
+                val p = enterProgress.value
+                val a = alphaProgress.value.coerceIn(0f, 1f)
+                alpha = a
+                transformOrigin = when {
+                    isVarka -> TransformOrigin(0.5f, 1f)
+                    isMine -> TransformOrigin(1f, 1f)
+                    else -> TransformOrigin(0f, 1f)
+                }
                 val slideSign = if (isVarka) 0f else if (isMine) 1f else -1f
-                translationX = (1f - p) * 18f * slideSign
-                translationY = (1f - p) * 28f
-                val s = 0.94f + 0.06f * p
+                translationX = (1f - p) * slideXPx * slideSign
+                translationY = (1f - p) * slideYPx
+                val s = (0.94f + 0.06f * p).coerceIn(0.92f, 1.03f)
                 scaleX = s
                 scaleY = s
             },
@@ -2260,7 +2299,14 @@ private fun ChatMessageBubble(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("🫂", fontSize = 30.sp)
+                                Text(
+                                    text = "🫂",
+                                    fontSize = 30.sp,
+                                    modifier = Modifier.graphicsLayer {
+                                        scaleX = stickerScale.value
+                                        scaleY = stickerScale.value
+                                    }
+                                )
                                 Column {
                                     Text(
                                         text = stringResource(R.string.home_action_virtual_hug),
