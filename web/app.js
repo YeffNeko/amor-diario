@@ -997,6 +997,7 @@ const state = {
     activeReactionPickerId: null,
     showBubbleAvatars: true,
     showHeaderMenu: false,
+    showEmojiPicker: false,
     isRecording: false,
     recordingSec: 0,
     playingMessageId: null,
@@ -5110,11 +5111,16 @@ function stopVarkaSpeech() {
   }
 }
 
+function refreshVarkaView() {
+  if (state.tab === "home") render();
+  if (state.modal?.type === "varka_widget") renderModal();
+}
+
 function toggleVarkaSpeech(textToRead) {
   const isEn = state.lang === "en";
   if (_varkaSpeaking) {
     stopVarkaSpeech();
-    render();
+    refreshVarkaView();
     return;
   }
   if (!isSoundEnabled()) {
@@ -5137,22 +5143,22 @@ function toggleVarkaSpeech(textToRead) {
     utter.volume = Math.max(0.15, Math.min(1, Number(getSoundVolume()) || 0.85));
     utter.onend = () => {
       _varkaSpeaking = false;
-      if (state.tab === "home") render();
+      refreshVarkaView();
     };
     utter.onerror = () => {
       _varkaSpeaking = false;
-      if (state.tab === "home") render();
+      refreshVarkaView();
     };
     _varkaSpeaking = true;
     window.speechSynthesis.speak(utter);
-    render();
+    refreshVarkaView();
   } catch {
     _varkaSpeaking = false;
     showToast(isEn ? "Could not start voice playback." : "No se pudo iniciar la lectura en voz alta.");
   }
 }
 
-function renderVarkaWidgetCard() {
+function renderVarkaWidgetCard({ inModal = false } = {}) {
   const isEn = state.lang === "en";
   const now = Date.now();
   const widgetState = loadVarkaWidgetState();
@@ -5176,7 +5182,7 @@ function renderVarkaWidgetCard() {
   if (inCooldown && !_varkaCooldownTimerId) {
     _varkaCooldownTimerId = setTimeout(() => {
       _varkaCooldownTimerId = null;
-      if (state.tab === "home") render();
+      refreshVarkaView();
     }, Math.min(1000, cooldownRemMs + 40));
   }
 
@@ -5199,7 +5205,7 @@ function renderVarkaWidgetCard() {
         offset: (cur.offset + 1) % LOVE_LETTERS_CATALOG.length,
         lastManualSwitchMs: clickNow
       });
-      render();
+      refreshVarkaView();
     }
   });
 
@@ -5225,20 +5231,21 @@ function renderVarkaWidgetCard() {
     onclick: async () => {
       stopVarkaSpeech();
       const formattedMsg = `✨ Varka · ${titleClean}\n\n${bodyClean}\n\n${signClean}`;
+      if (inModal) closeModal();
       await sendChatMessage({
         text: formattedMsg,
         msgType: "letter",
         skipReply: true
       });
-      setTab("chat");
+      if (state.tab !== "chat") setTab("chat");
     }
   });
 
   return el("section", {
-    class: "card stack-sm varka-widget-card",
+    class: `card stack-sm varka-widget-card${inModal ? " varka-widget-card--modal" : ""}`,
     role: "region",
     "aria-label": isEn ? "Varka's Letter" : "Carta de Varka",
-    "data-testid": "varka_widget_card"
+    "data-testid": inModal ? "varka_modal_widget_card" : "varka_widget_card"
   }, [
     el("div", { class: "varka-widget-head" }, [
       el("div", { class: "varka-widget-title-wrap" }, [
@@ -8078,16 +8085,34 @@ function renderChatView() {
             onclick: () => {
               playSound("CARD_OPEN");
               state.chat.showHeaderMenu = false;
+              state.chat.showEmojiPicker = false;
               state.chat.showBgPicker = !state.chat.showBgPicker;
               render();
             }
           }, [el("span", { text: "🖼️" })]),
           el("button", {
             type: "button",
+            class: `chat-icon-btn tonal chat-varka-header-btn${state.modal?.type === "varka_widget" ? " active" : ""}`,
+            "aria-label": isEn ? "Open Varka" : "Abrir Varka",
+            title: "Varka",
+            "data-testid": "chat_varka_button",
+            onclick: () => {
+              playSound("CARD_OPEN");
+              state.chat.showHeaderMenu = false;
+              state.chat.showBgPicker = false;
+              state.chat.showEmojiPicker = false;
+              openModal("varka_widget");
+            }
+          }, [el("span", { "aria-hidden": "true", text: "✨" })]),
+          el("button", {
+            type: "button",
             class: "chat-icon-btn tonal",
             "aria-label": t(state.lang, "chatRetry"),
             title: t(state.lang, "chatRetry"),
-            onclick: retrySync
+            onclick: () => {
+              state.chat.showEmojiPicker = false;
+              retrySync();
+            }
           }, [el("span", { text: "↻" })]),
           el("button", {
             type: "button",
@@ -8096,6 +8121,7 @@ function renderChatView() {
             "data-testid": "chat_more_menu_button",
             onclick: () => {
               playSound("CARD_OPEN");
+              state.chat.showEmojiPicker = false;
               state.chat.showHeaderMenu = !state.chat.showHeaderMenu;
               render();
             }
@@ -8241,67 +8267,100 @@ function renderChatView() {
         })
       ]) : null,
 
-      el("div", { class: "chat-quick-bar" }, stickers.map((stk) =>
-        el("button", {
-          type: "button",
-          class: "chat-sticker-btn",
-          text: stk,
-          onclick: () => sendChatMessage({ text: "", stickerEmoji: stk, msgType: "sticker" })
-        })
-      )),
-
-      el("div", { class: "chat-composer-v2" }, [
-        state.chat.isRecording
-          ? el("button", {
+      el("div", { class: "chat-composer-anchor" }, [
+        state.chat.showEmojiPicker ? el("div", {
+          class: "chat-emoji-popover",
+          role: "dialog",
+          "aria-label": isEn ? "Emojis and stickers" : "Emojis y stickers",
+          "data-testid": "chat_emoji_popover"
+        }, [
+          el("div", { class: "chat-emoji-popover-grid" }, stickers.map((stk) =>
+            el("button", {
               type: "button",
-              class: "chat-icon-btn",
-              "aria-label": isEn ? "Cancel recording" : "Cancelar grabación",
-              onclick: handleVoiceCancelClick
-            }, [el("span", { text: "✕" })])
-          : el("button", {
-              type: "button",
-              class: "chat-icon-btn",
-              "aria-label": "NoteIt",
-              title: isEn ? "Draw NoteIt" : "Dibujar NoteIt",
-              "data-testid": "chat_noteit_button",
+              class: "chat-sticker-btn",
+              "aria-label": stk,
+              text: stk,
               onclick: () => {
-                if (!window.AmorDibujo?.open?.()) {
-                  playSound("ERROR");
-                  showToast(isEn ? "Sign in and link your partner first to draw NoteIt." : "Inicia sesión y vincula tu pareja primero para dibujar NoteIt.");
-                }
+                state.chat.showEmojiPicker = false;
+                sendChatMessage({ text: "", stickerEmoji: stk, msgType: "sticker" });
               }
-            }, [el("span", { text: "🎨" })]),
+            })
+          ))
+        ]) : null,
 
-        state.chat.isRecording
-          ? el("div", { class: "chat-recording-bar" }, [
-              el("span", { class: "chat-rec-dot" }),
-              el("span", { id: "chat-rec-timer", text: `${isEn ? "Recording…" : "Grabando…"} ${state.chat.recordingSec}s / 15s` })
-            ])
-          : msgInput,
+        el("div", { class: "chat-composer-v2" }, [
+          state.chat.isRecording
+            ? el("button", {
+                type: "button",
+                class: "chat-icon-btn",
+                "aria-label": isEn ? "Cancel recording" : "Cancelar grabación",
+                onclick: handleVoiceCancelClick
+              }, [el("span", { text: "✕" })])
+            : el("button", {
+                type: "button",
+                class: "chat-icon-btn",
+                "aria-label": "NoteIt",
+                title: isEn ? "Draw NoteIt" : "Dibujar NoteIt",
+                "data-testid": "chat_noteit_button",
+                onclick: () => {
+                  state.chat.showEmojiPicker = false;
+                  if (!window.AmorDibujo?.open?.()) {
+                    playSound("ERROR");
+                    showToast(isEn ? "Sign in and link your partner first to draw NoteIt." : "Inicia sesión y vincula tu pareja primero para dibujar NoteIt.");
+                  }
+                }
+              }, [el("span", { text: "🎨" })]),
 
-        el("button", {
-          id: "chat-send-mic-btn",
-          type: "button",
-          class: `chat-fab-btn${state.chat.isRecording ? " is-rec" : (hasDraft ? " is-send" : "")}`,
-          "aria-label": state.chat.isRecording
-            ? (isEn ? "Stop and send voice note" : "Detener y enviar nota de voz")
-            : hasDraft
-              ? t(state.lang, "chatSend")
-              : (isEn ? "Record voice note" : "Grabar nota de voz"),
-          "data-testid": "chat_send_button",
-          text: state.chat.isRecording ? "■" : (hasDraft ? "➤" : "🎙️"),
-          onclick: async () => {
-            if (state.chat.isRecording) {
-              await handleVoiceToggleClick();
-            } else if (state.chat.draft.trim().length > 0) {
-              const val = state.chat.draft;
-              state.chat.draft = "";
-              await sendChatMessage({ text: val });
-            } else {
-              await handleVoiceToggleClick();
+          !state.chat.isRecording
+            ? el("button", {
+                type: "button",
+                class: `chat-icon-btn chat-emoji-btn${state.chat.showEmojiPicker ? " active" : ""}`,
+                "aria-label": isEn ? "Emojis and stickers" : "Emojis y stickers",
+                "aria-expanded": state.chat.showEmojiPicker ? "true" : "false",
+                title: isEn ? "Emojis" : "Emojis",
+                "data-testid": "chat_emoji_toggle_button",
+                onclick: () => {
+                  playSound("CARD_OPEN");
+                  state.chat.showHeaderMenu = false;
+                  state.chat.showBgPicker = false;
+                  state.chat.showEmojiPicker = !state.chat.showEmojiPicker;
+                  render();
+                }
+              }, [el("span", { "aria-hidden": "true", text: "😊" })])
+            : null,
+
+          state.chat.isRecording
+            ? el("div", { class: "chat-recording-bar" }, [
+                el("span", { class: "chat-rec-dot" }),
+                el("span", { id: "chat-rec-timer", text: `${isEn ? "Recording…" : "Grabando…"} ${state.chat.recordingSec}s / 15s` })
+              ])
+            : msgInput,
+
+          el("button", {
+            id: "chat-send-mic-btn",
+            type: "button",
+            class: `chat-fab-btn${state.chat.isRecording ? " is-rec" : (hasDraft ? " is-send" : "")}`,
+            "aria-label": state.chat.isRecording
+              ? (isEn ? "Stop and send voice note" : "Detener y enviar nota de voz")
+              : hasDraft
+                ? t(state.lang, "chatSend")
+                : (isEn ? "Record voice note" : "Grabar nota de voz"),
+            "data-testid": "chat_send_button",
+            text: state.chat.isRecording ? "■" : (hasDraft ? "➤" : "🎙️"),
+            onclick: async () => {
+              state.chat.showEmojiPicker = false;
+              if (state.chat.isRecording) {
+                await handleVoiceToggleClick();
+              } else if (state.chat.draft.trim().length > 0) {
+                const val = state.chat.draft;
+                state.chat.draft = "";
+                await sendChatMessage({ text: val });
+              } else {
+                await handleVoiceToggleClick();
+              }
             }
-          }
-        })
+          })
+        ])
       ])
     ])
   ]);
@@ -9472,9 +9531,36 @@ function openModal(type, payload = null) {
 }
 
 function closeModal() {
+  if (state.modal?.type === "varka_widget") {
+    stopVarkaSpeech();
+  }
   state.modal = null;
   document.body.classList.remove("modal-open");
   document.getElementById("modal-root").replaceChildren();
+}
+
+function buildVarkaWidgetModal() {
+  const isEn = state.lang === "en";
+  return el("div", {
+    class: "modal-panel varka-modal-panel",
+    role: "dialog",
+    "aria-modal": "true",
+    "aria-label": isEn ? "Varka" : "Varka",
+    "data-testid": "varka_modal_panel"
+  }, [
+    el("div", { class: "modal-header" }, [
+      el("h2", { class: "modal-title", text: isEn ? "✨ Varka" : "✨ Varka" }),
+      el("button", {
+        type: "button",
+        class: "icon-close",
+        "aria-label": isEn ? "Close Varka" : "Cerrar Varka",
+        "data-testid": "varka_modal_close_btn",
+        text: "✕",
+        onclick: closeModal
+      })
+    ]),
+    renderVarkaWidgetCard({ inModal: true })
+  ]);
 }
 
 function buildEditChatMsgModal(payload) {
@@ -9549,6 +9635,7 @@ function renderModal() {
   else if (state.modal.type === "new_capsule") panel = buildNewCapsuleModal();
   else if (state.modal.type === "view_capsule") panel = buildViewCapsuleModal(state.modal.payload);
   else if (state.modal.type === "letter_picker") panel = buildLetterPickerModal();
+  else if (state.modal.type === "varka_widget") panel = buildVarkaWidgetModal();
   else if (state.modal.type === "weekly_recap") {
     panel = buildWeeklyRecapModal({
       el,

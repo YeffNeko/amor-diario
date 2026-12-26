@@ -260,29 +260,29 @@ fun CouplePetCard(
 
         when (action) {
             Pet91Action.EATING -> {
-                sfxPlayer.playSpecies(species.key)
+                sfxPlayer.playActionThenSpecies(PetSfxType.EAT, species.key)
                 speechLine = "¡Qué rico snack, ñam ñam! 🍓"
                 contributeCoop(6, "feed", now)
                 onUpdatePet(species.key, petName, outfit.key, 6L, 4L, 26L, true, 5L, "active", false, "¡Alimentaste a $petName! +5 XP (+6 pts reto)")
             }
             Pet91Action.BATHING -> {
-                sfxPlayer.play(PetSfxType.BATH)
+                sfxPlayer.playActionThenSpecies(PetSfxType.BATH, species.key)
                 speechLine = "¡Burbujas frescas! Qué bien huelo 🫧"
                 contributeCoop(6, "bath", now)
                 onUpdatePet(species.key, petName, outfit.key, 7L, 0L, 0L, false, 4L, null, false, "¡Bañaste a $petName! +Higiene 🫧 (+6 pts reto)")
             }
             Pet91Action.PLAYING -> {
-                sfxPlayer.play(PetSfxType.PLAY)
+                sfxPlayer.playActionThenSpecies(PetSfxType.PLAY, species.key)
                 speechLine = "¡Jugar juntos es lo mejor! 🎾"
                 onUpdatePet(species.key, petName, outfit.key, 12L, -5L, -4L, false, 6L, null, false, "¡Jugaron con $petName! +6 XP")
             }
             Pet91Action.SLEEPING -> {
-                sfxPlayer.play(PetSfxType.SLEEP)
+                sfxPlayer.playActionThenSpecies(PetSfxType.SLEEP, species.key)
                 speechLine = if (next.isSleeping) "Zzz... recargando energía con amor 😴" else "¡Buenos días! Ya desperté ☀️"
                 onUpdatePet(species.key, petName, outfit.key, 4L, if (next.isSleeping) 18L else 0L, 0L, false, 3L, null, false, if (next.isSleeping) "$petName está durmiendo 😴" else "$petName despertó feliz")
             }
             Pet91Action.CURING -> {
-                sfxPlayer.play(PetSfxType.CURE)
+                sfxPlayer.playActionThenSpecies(PetSfxType.CURE, species.key)
                 speechLine = "¡Ya me siento muchísimo mejor! Gracias 💊💖"
                 contributeCoop(10, "cure", now)
                 onUpdatePet(species.key, petName, outfit.key, 10L, 10L, 10L, true, 8L, "active", false, "¡Curaste a $petName! Salud restaurada 💊 (+10 pts reto)")
@@ -632,7 +632,10 @@ fun CouplePetCard(
                                     text = stringResource(R.string.pet_send_reaction_btn),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontFamily = AmorMetaSnasmFont,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1043,7 +1046,8 @@ fun CouplePetCard(
                 Column(
                     modifier = Modifier
                         .heightIn(max = 460.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     TabRow(selectedTabIndex = dialogTab) {
@@ -1053,7 +1057,16 @@ fun CouplePetCard(
                                 playSound(AppSoundEffect.NAV_TAB)
                                 dialogTab = 0
                             },
-                            text = { Text(stringResource(R.string.pet_tab_clothes), fontFamily = AmorMetaSnasmFont) }
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            text = {
+                                Text(
+                                    stringResource(R.string.pet_tab_clothes),
+                                    fontFamily = AmorMetaSnasmFont,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         )
                         Tab(
                             selected = dialogTab == 1,
@@ -1061,7 +1074,16 @@ fun CouplePetCard(
                                 playSound(AppSoundEffect.NAV_TAB)
                                 dialogTab = 1
                             },
-                            text = { Text(stringResource(R.string.pet_tab_animals), fontFamily = AmorMetaSnasmFont) }
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            text = {
+                                Text(
+                                    stringResource(R.string.pet_tab_animals),
+                                    fontFamily = AmorMetaSnasmFont,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         )
                     }
 
@@ -1117,7 +1139,16 @@ fun CouplePetCard(
                                         playSound(AppSoundEffect.CHIP_SELECT)
                                         selectedCategory = cat
                                     },
-                                    label = { Text(cat, fontFamily = AmorMetaSnasmFont) }
+                                    label = {
+                                        Text(
+                                            cat,
+                                            fontFamily = AmorMetaSnasmFont,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 )
                             }
                         }
@@ -1181,7 +1212,9 @@ fun CouplePetCard(
                                         },
                                         enabled = isUnlocked || canAfford,
                                         shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.testTag("store_outfit_${fit.key}")
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("store_outfit_${fit.key}")
                                     ) {
                                         Text(
                                             text = when {
@@ -1191,7 +1224,10 @@ fun CouplePetCard(
                                                 else -> stringResource(R.string.pet_outfit_need_coins)
                                             },
                                             style = MaterialTheme.typography.labelMedium,
-                                            fontFamily = AmorMetaSnasmFont
+                                            fontFamily = AmorMetaSnasmFont,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -1425,16 +1461,31 @@ fun CouplePetCard(
                         },
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text(stringResource(R.string.pet_done_btn), fontFamily = AmorMetaSnasmFont)
+                        Text(
+                            stringResource(R.string.pet_done_btn),
+                            fontFamily = AmorMetaSnasmFont,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    playSound(AppSoundEffect.TAP)
-                    showCustomize = false
-                }) {
-                    Text(stringResource(R.string.pet_close_btn), fontFamily = AmorMetaSnasmFont)
+                TextButton(
+                    onClick = {
+                        playSound(AppSoundEffect.TAP)
+                        showCustomize = false
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.pet_close_btn),
+                        fontFamily = AmorMetaSnasmFont,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         )

@@ -3341,7 +3341,7 @@ html[data-animations="off"] .games-wheel-disc {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding-bottom: 18px;
+  padding-bottom: calc(var(--bottom-nav-h, 68px) + 34px + env(safe-area-inset-bottom));
 }
 
 .couple-hero {
@@ -3437,7 +3437,7 @@ html[data-animations="off"] .games-wheel-disc {
 
 .couple-tab-chip {
   flex: 0 0 auto;
-  min-height: 44px;
+  min-height: 48px;
   padding: 8px 14px;
   border-radius: 999px;
   border: 1px solid var(--border);
@@ -3484,6 +3484,9 @@ html[data-animations="off"] .games-wheel-disc {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.couple-pet-modal {
+  padding-bottom: 22px;
 }
 
 .couple-card.done {
@@ -3612,8 +3615,15 @@ html[data-animations="off"] .games-wheel-disc {
   flex: 0 0 auto;
   min-height: 48px;
 }
-.couple-btn-row .btn {
+.couple-btn-row .btn,
+.couple-toolbar .btn,
+.couple-card-head .btn,
+.couple-outfit-card .btn,
+.couple-inline-form .btn {
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
   min-height: 48px;
 }
 

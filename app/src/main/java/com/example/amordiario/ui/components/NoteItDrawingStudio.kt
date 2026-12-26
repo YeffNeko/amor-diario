@@ -318,7 +318,12 @@ fun NoteItDrawingStudio(
             ) {
                 Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.noteit_upload_photo))
+                Text(
+                    stringResource(R.string.noteit_upload_photo),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             if (loadedPhoto != null) {
@@ -327,20 +332,34 @@ fun NoteItDrawingStudio(
                         playSound(AppSoundEffect.TAP)
                         rotationDegrees = (rotationDegrees + 90) % 360
                     },
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Default.RotateRight, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.noteit_rotate), fontFamily = AmorMetaSnasmFont)
+                    Text(
+                        stringResource(R.string.noteit_rotate),
+                        fontFamily = AmorMetaSnasmFont,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 OutlinedButton(
                     onClick = {
                         playSound(AppSoundEffect.TAP)
                         loadedPhoto = null
                     },
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text(stringResource(R.string.noteit_remove_photo), fontFamily = AmorMetaSnasmFont)
+                    Text(
+                        stringResource(R.string.noteit_remove_photo),
+                        fontFamily = AmorMetaSnasmFont,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             } else {
                 CanvasPaperStyle.entries.forEach { style ->
@@ -350,7 +369,16 @@ fun NoteItDrawingStudio(
                             playSound(AppSoundEffect.CHIP_SELECT)
                             paperStyle = style
                         },
-                        label = { Text(style.label, fontFamily = AmorMetaSnasmFont) }
+                        label = {
+                            Text(
+                                style.label,
+                                fontFamily = AmorMetaSnasmFont,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                 }
             }
@@ -712,7 +740,8 @@ fun NoteItDrawingStudio(
                                 playSound(AppSoundEffect.CHIP_SELECT)
                                 selectedSticker = em
                             },
-                            label = { Text(em, fontSize = 18.sp) }
+                            label = { Text(em, fontSize = 18.sp, maxLines = 1, softWrap = false) },
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
                 }
@@ -948,7 +977,7 @@ fun NoteItStudioDialog(
         ) {
             Column(
                 modifier = Modifier
-                    .padding(16.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp)
                     .verticalScroll(rememberScrollState())
             ) {
                 NoteItDrawingStudio(

@@ -317,7 +317,8 @@ fun CoupleRecipesSection(
                                     playSound(AppSoundEffect.CHIP_SELECT)
                                     emoji = e
                                 },
-                                label = { Text(e) }
+                                label = { Text(e, maxLines = 1, softWrap = false) },
+                                modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
@@ -358,14 +359,30 @@ fun CoupleRecipesSection(
                     enabled = title.trim().isNotEmpty(),
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text(stringResource(R.string.recipes_save_btn))
+                    Text(
+                        stringResource(R.string.recipes_save_btn),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    playSound(AppSoundEffect.TAP)
-                    showAddDialog = false
-                }) { Text(stringResource(R.string.common_cancel), fontFamily = AmorMetaSnasmFont) }
+                TextButton(
+                    onClick = {
+                        playSound(AppSoundEffect.TAP)
+                        showAddDialog = false
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.common_cancel),
+                        fontFamily = AmorMetaSnasmFont,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         )
     }
@@ -654,7 +671,8 @@ fun CoupleWishlistSection(
                                     playSound(AppSoundEffect.CHIP_SELECT)
                                     emoji = e
                                 },
-                                label = { Text(e) }
+                                label = { Text(e, maxLines = 1, softWrap = false) },
+                                modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
@@ -669,7 +687,16 @@ fun CoupleWishlistSection(
                                     playSound(AppSoundEffect.CHIP_SELECT)
                                     category = catKey
                                 },
-                                label = { Text(catLabel, fontFamily = AmorMetaSnasmFont) }
+                                label = {
+                                    Text(
+                                        catLabel,
+                                        fontFamily = AmorMetaSnasmFont,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
@@ -702,14 +729,30 @@ fun CoupleWishlistSection(
                     enabled = title.trim().isNotEmpty(),
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text(stringResource(R.string.wishlist_save_btn))
+                    Text(
+                        stringResource(R.string.wishlist_save_btn),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    playSound(AppSoundEffect.TAP)
-                    showAddDialog = false
-                }) { Text(stringResource(R.string.common_cancel), fontFamily = AmorMetaSnasmFont) }
+                TextButton(
+                    onClick = {
+                        playSound(AppSoundEffect.TAP)
+                        showAddDialog = false
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.common_cancel),
+                        fontFamily = AmorMetaSnasmFont,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         )
     }

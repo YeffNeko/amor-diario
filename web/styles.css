@@ -2048,3 +2048,139 @@ body.modal-open {
     bottom: auto;
   }
 }
+
+/* ===== v9.1: Chat Header Varka Button + Clean Emoji Popover ===== */
+.chat-header-android .chat-header-actions {
+  gap: 0;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.chat-header-android .chat-icon-btn.tonal {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  min-height: 48px;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.chat-header-android .chat-icon-btn.tonal::before {
+  inset: 6px;
+}
+
+.chat-header-android .chat-icon-btn.chat-varka-header-btn::before {
+  background: color-mix(in srgb, var(--primary, #e06d95) 14%, var(--surface-variant, rgba(255, 255, 255, 0.08)));
+  border-color: color-mix(in srgb, var(--primary, #e06d95) 38%, var(--border));
+}
+
+.chat-header-android .chat-icon-btn.chat-varka-header-btn.active::before,
+.chat-header-android .chat-icon-btn.chat-varka-header-btn:hover::before {
+  background: color-mix(in srgb, var(--primary, #e06d95) 24%, var(--surface-variant, rgba(255, 255, 255, 0.14)));
+  border-color: color-mix(in srgb, var(--primary, #e06d95) 58%, transparent);
+}
+
+@media (max-width: 420px) {
+  .chat-card-full .chat-header-android {
+    padding: 8px 4px 8px 10px;
+    gap: 6px;
+  }
+
+  .chat-card-full .chat-header-left {
+    gap: 8px;
+  }
+
+  .chat-card-full .chat-avatar {
+    width: 38px;
+    height: 38px;
+    font-size: 0.9rem;
+  }
+
+  .chat-card-full .chat-header-name {
+    font-size: 0.94rem;
+  }
+}
+
+.chat-composer-anchor {
+  position: relative;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.chat-composer-anchor .chat-composer-v2 {
+  gap: 4px;
+  padding: 10px 8px 8px;
+}
+
+.chat-composer-anchor .chat-composer-v2 .chat-icon-btn {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  min-height: 48px;
+  flex-shrink: 0;
+  font-size: 1.08rem;
+}
+
+.chat-composer-anchor .chat-composer-v2 .input {
+  min-width: 0;
+}
+
+.chat-composer-anchor .chat-emoji-btn.active {
+  background: color-mix(in srgb, var(--primary, #e06d95) 18%, var(--surface-soft, transparent));
+  border-color: color-mix(in srgb, var(--primary, #e06d95) 38%, transparent);
+}
+
+.chat-emoji-popover {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: calc(100% + 6px);
+  z-index: 25;
+  padding: 8px;
+  border-radius: 18px;
+  background: var(--surface-strong, #0f1e3a);
+  border: 1px solid var(--border-strong, var(--border));
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+  animation: fadeIn 0.14s ease-out;
+}
+
+.chat-emoji-popover-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.chat-emoji-popover .chat-sticker-btn {
+  width: 100%;
+  min-width: 48px;
+  min-height: 48px;
+  border-radius: 14px;
+  font-size: 1.32rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.varka-modal-panel {
+  max-width: 500px;
+}
+
+.varka-modal-panel .varka-widget-card.varka-widget-card--modal {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+.varka-modal-panel .varka-widget-card.varka-widget-card--modal .varka-widget-head {
+  align-items: center;
+}
+
+.varka-modal-panel .varka-widget-card.varka-widget-card--modal .varka-widget-actions .btn {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+

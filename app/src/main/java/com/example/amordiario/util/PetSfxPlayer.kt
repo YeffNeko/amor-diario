@@ -93,6 +93,60 @@ class PetSfxPlayer {
         }
     }
 
+    fun playActionThenSpecies(action: PetSfxType, speciesKey: String?, gapAfterActionMs: Long = 140L) {
+        if (released || isMuted || globalMuted) return
+        val now = SystemClock.elapsedRealtime()
+        val actionCooldown = when (action) {
+            PetSfxType.EAT, PetSfxType.BATH -> 260L
+            else -> 180L
+        }
+        val playAction = synchronized(lastPlayedMs) {
+            val prev = lastPlayedMs[action] ?: 0L
+            if (now - prev < actionCooldown) {
+                false
+            } else {
+                lastPlayedMs[action] = now
+                true
+            }
+        }
+        val spType = speciesSfxType(speciesKey)
+        val hasRealSpecies = spType in ALL_SPECIES_SFX
+        val spCooldown = when (spType) {
+            PetSfxType.SPECIES_SEAL,
+            PetSfxType.SPECIES_GRAY_BEAR,
+            PetSfxType.SPECIES_LION,
+            PetSfxType.SPECIES_DINO -> 680L
+            else -> 560L
+        }
+        val playSpeciesAfter = hasRealSpecies && synchronized(lastPlayedMs) {
+            val prev = lastPlayedMs[spType] ?: 0L
+            if (now - prev < spCooldown) {
+                false
+            } else {
+                lastPlayedMs[spType] = now + gapAfterActionMs
+                true
+            }
+        }
+        if (!playAction && !playSpeciesAfter) return
+        scope.launch {
+            if (playAction && !released && !isMuted && !globalMuted) {
+                playPattern(action)
+            }
+            if (playSpeciesAfter && !released && !isMuted && !globalMuted) {
+                if (gapAfterActionMs > 0L) {
+                    try {
+                        Thread.sleep(gapAfterActionMs)
+                    } catch (_: InterruptedException) {
+                        return@launch
+                    }
+                }
+                if (!released && !isMuted && !globalMuted) {
+                    playPattern(spType)
+                }
+            }
+        }
+    }
+
     private fun playPattern(type: PetSfxType) {
         if (released || isMuted || globalMuted) return
         val sampleRate = 22_050

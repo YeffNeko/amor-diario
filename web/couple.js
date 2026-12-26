@@ -26,21 +26,79 @@ export const MAX_WHISPER_BASE64 = 350000;
 export const MAX_NOTEIT_BASE64 = Math.min(280000, MAX_IMAGE_BASE64 || 280000);
 
 export const PET_SPECIES = [
-  { id: "chick", name: "Pollito", emoji: "🐥", hue: "#ffe082" },
-  { id: "kitty", name: "Gatito", emoji: "🐱", hue: "#ffd1dc" },
-  { id: "puppy", name: "Perrito", emoji: "🐶", hue: "#f2c6a0" },
-  { id: "bunny", name: "Conejito", emoji: "🐰", hue: "#f7dce8" },
-  { id: "bear", name: "Osito", emoji: "🐻", hue: "#d7b49e" },
-  { id: "fox", name: "Zorrito", emoji: "🦊", hue: "#ffb380" },
-  { id: "panda", name: "Panda", emoji: "🐼", hue: "#e5e7eb" },
-  { id: "koala", name: "Koala", emoji: "🐨", hue: "#cfd8dc" },
-  { id: "penguin", name: "Pingüino", emoji: "🐧", hue: "#b3e5fc" },
-  { id: "otter", name: "Nutria", emoji: "🦦", hue: "#cbb29c" },
-  { id: "lion", name: "Leoncito", emoji: "🦁", hue: "#ffcf70" },
-  { id: "hamster", name: "Hámster", emoji: "🐹", hue: "#ffe3b3" },
-  { id: "owl", name: "Búho", emoji: "🦉", hue: "#d6c5b3" },
-  { id: "dino", name: "Dinosaurio", emoji: "🦖", hue: "#a7e8bd" }
+  // Clásicos
+  { id: "chick", name: "Pollito", emoji: "🐥", hue: "#ffe082", family: "Clásicos", familyKey: "classic", familyEmoji: "💖", price: 0, line: "¡Pío pío! Te mando un piquito de amor" },
+  { id: "kitty", name: "Gatito", emoji: "🐱", hue: "#ffd1dc", family: "Clásicos", familyKey: "classic", familyEmoji: "💖", price: 0, line: "Miau~ Ronroneando por ustedes" },
+  { id: "puppy", name: "Perrito", emoji: "🐶", hue: "#f2c6a0", family: "Clásicos", familyKey: "classic", familyEmoji: "💖", price: 0, line: "¡Guau! Muevo la colita feliz por su amor" },
+  { id: "bunny", name: "Conejito", emoji: "🐰", hue: "#f7dce8", family: "Clásicos", familyKey: "classic", familyEmoji: "💖", price: 40, line: "Saltando de emoción por su próximo abrazo" },
+  // Bosque
+  { id: "bear", name: "Osito", emoji: "🐻", hue: "#d7b49e", family: "Bosque", familyKey: "forest", familyEmoji: "🌲", price: 45, line: "Abrazote de oso cálido en camino" },
+  { id: "fox", name: "Zorrito", emoji: "🦊", hue: "#ffb380", family: "Bosque", familyKey: "forest", familyEmoji: "🌲", price: 55, line: "¡Astuto y enamorado como ustedes!" },
+  { id: "gray_bear", name: "Oso gris", emoji: "🐻", hue: "#cbd5e1", family: "Bosque", familyKey: "forest", familyEmoji: "🌲", price: 65, line: "Abrazote de oso gris suave y calentito", filter: "grayscale(0.95) brightness(0.96) contrast(1.06)" },
+  { id: "owl", name: "Búho", emoji: "🦉", hue: "#d6c5b3", family: "Bosque", familyKey: "forest", familyEmoji: "🌲", price: 70, line: "Cuidando sus noches bajo las estrellas" },
+  // Acuáticos
+  { id: "penguin", name: "Pingüino", emoji: "🐧", hue: "#b3e5fc", family: "Acuáticos", familyKey: "aquatic", familyEmoji: "🌊", price: 60, line: "El pingüino solo elige una pareja para siempre" },
+  { id: "otter", name: "Nutria", emoji: "🦦", hue: "#cbb29c", family: "Acuáticos", familyKey: "aquatic", familyEmoji: "🌊", price: 70, line: "Tomados de la mano para no separarse" },
+  { id: "seal", name: "Foca", emoji: "🦭", hue: "#bae6fd", family: "Acuáticos", familyKey: "aquatic", familyEmoji: "🌊", price: 85, line: "¡Arf arf! Te mando un aplauso de foca lleno de amor" },
+  // Salvajes
+  { id: "hamster", name: "Hámster", emoji: "🐹", hue: "#ffe3b3", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 50, line: "Cachetes llenos de besitos guardados" },
+  { id: "koala", name: "Koala", emoji: "🐨", hue: "#cfd8dc", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 60, line: "Abrazadito como koala contigo" },
+  { id: "panda", name: "Panda", emoji: "🐼", hue: "#e5e7eb", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 75, line: "Relajado esperando su cita especial" },
+  { id: "lion", name: "Leoncito", emoji: "🦁", hue: "#ffcf70", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 90, line: "¡Rugiendo amor por toda la distancia!" },
+  { id: "dino", name: "Dinosaurio", emoji: "🦖", hue: "#a7e8bd", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 110, line: "¡Te amo tamaño dinosaurio!" }
 ];
+
+export const PET_FAMILIES = [
+  { key: "all", label: "Todas" },
+  { key: "classic", label: "💖 Clásicos" },
+  { key: "forest", label: "🌲 Bosque" },
+  { key: "aquatic", label: "🌊 Acuáticos" },
+  { key: "wild", label: "✨ Salvajes" }
+];
+
+const STARTER_SPECIES_IDS = ["chick", "kitty", "puppy"];
+
+function readUnlockedSpeciesSet(activeId) {
+  const set = new Set(STARTER_SPECIES_IDS);
+  try {
+    const bridgeState = window.__amorPetBridge?.getState?.();
+    if (Array.isArray(bridgeState?.unlockedPets)) {
+      bridgeState.unlockedPets.forEach((k) => {
+        if (PET_SPECIES.some((s) => s.id === k)) set.add(k);
+      });
+    } else {
+      const raw = localStorage.getItem("amor_diario_pet91_state");
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed?.unlockedPets)) {
+        parsed.unlockedPets.forEach((k) => {
+          if (PET_SPECIES.some((s) => s.id === k)) set.add(k);
+        });
+      }
+    }
+  } catch { /* ignore */ }
+  if (activeId && PET_SPECIES.some((s) => s.id === activeId)) set.add(activeId);
+  return set;
+}
+
+function playPetSpeciesAudio(speciesId) {
+  try {
+    if (window.__amorPetBridge?.sfx?.playSpecies) {
+      window.__amorPetBridge.sfx.playSpecies(speciesId);
+      return;
+    }
+  } catch { /* ignore */ }
+  try { playSound("TAP"); } catch { /* ignore */ }
+}
+
+function playPetActionAudio(actionKind, speciesId) {
+  try {
+    if (window.__amorPetBridge?.sfx?.playActionThenSpecies) {
+      window.__amorPetBridge.sfx.playActionThenSpecies(actionKind, speciesId);
+      return;
+    }
+  } catch { /* ignore */ }
+  try { playSound(actionKind === "play" ? "SPIN" : actionKind === "sleep" ? "WHISPER" : "SUCCESS"); } catch { /* ignore */ }
+}
 
 export const PET_CATEGORIES = [
   "Todos",
@@ -596,9 +654,10 @@ export function computePetState(couple, daysTogether = 1, nowMs = Date.now()) {
   }
   const coins = Math.max(0, Math.min(1000000, Math.round(Number(c.petCoins ?? 60))));
   const name = String(c.petName || species.name).trim().slice(0, 40) || species.name;
+  const unlockedPets = readUnlockedSpeciesSet(speciesId);
 
   return {
-    species, outfit, unlocked, name, status,
+    species, outfit, unlocked, unlockedPets, name, status,
     happiness, energy, hunger,
     bonusXp, growthScore, level, stage, coins,
     hoursIdle
@@ -1035,7 +1094,7 @@ function renderLettersTab(ctx) {
 }
 
 // ---------------------------------------------------------------------------
-// Tab 1 — Mascota Completa (14 species, 17 outfits, shop, gestures, lifecycle)
+// Tab 1 — Mascota Completa (16 species, 17 outfits, shop, gestures, lifecycle)
 // ---------------------------------------------------------------------------
 function triggerPetBubble(cs, text, gesture, rerender) {
   cs.petBubble = text;
@@ -1086,19 +1145,18 @@ function renderPetTab(ctx) {
     "aria-label": pet.name,
     onclick: () => {
       const t = Date.now();
+      playPetSpeciesAudio(pet.species.id);
       if (t - _lastTapAt < 300) {
-        playSound("KISS");
         triggerPetBubble(cs, `${pet.name} te manda besitos! 💖`, "love", rerender);
       } else {
-        playSound("TAP");
-        triggerPetBubble(cs, `¡Hola! Me siento ${statusLabel.toLowerCase()} ✨`, "bounce", rerender);
+        triggerPetBubble(cs, pet.species.line || `¡Hola! Me siento ${statusLabel.toLowerCase()} ✨`, "bounce", rerender);
       }
       _lastTapAt = t;
     },
     onpointerdown: () => {
       if (_longPressTimer) clearTimeout(_longPressTimer);
       _longPressTimer = setTimeout(() => {
-        playSound("HEARTBEAT");
+        playPetSpeciesAudio(pet.species.id);
         triggerPetBubble(cs, "Mmm... ¡qué rico abrazo! 🫂", "cuddle", rerender);
       }, 650);
     },
@@ -1106,7 +1164,11 @@ function renderPetTab(ctx) {
     onpointerleave: () => { if (_longPressTimer) { clearTimeout(_longPressTimer); _longPressTimer = null; } }
   }, [
     el("span", { class: "couple-pet-outfit", text: pet.outfit.emoji }),
-    el("span", { class: "couple-pet-emoji", text: pet.status === "deceased" ? "🌟" : pet.species.emoji })
+    el("span", {
+      class: "couple-pet-emoji",
+      style: pet.species.filter ? { filter: pet.species.filter } : {},
+      text: pet.status === "deceased" ? "🌟" : pet.species.emoji
+    })
   ]);
 
   const mainCard = el("div", { class: "card couple-pet-stage" }, [
@@ -1157,7 +1219,7 @@ function renderPetTab(ctx) {
             class: "btn btn-primary",
             "data-testid": "pet_feed_btn",
             onclick: async () => {
-              playSound("SUCCESS");
+              playPetActionAudio("eat", pet.species.id);
               const nextCoins = Math.min(1000000, pet.coins + 8);
               await onUpdatePet({
                 petHunger: Math.min(100, pet.hunger + 22),
@@ -1177,7 +1239,7 @@ function renderPetTab(ctx) {
             class: "btn btn-soft",
             "data-testid": "pet_play_btn",
             onclick: async () => {
-              playSound("SPIN");
+              playPetActionAudio("play", pet.species.id);
               const nextCoins = Math.min(1000000, pet.coins + 8);
               await onUpdatePet({
                 petHappiness: Math.min(100, pet.happiness + 18),
@@ -1195,7 +1257,7 @@ function renderPetTab(ctx) {
             class: "btn btn-soft",
             "data-testid": "pet_nap_btn",
             onclick: async () => {
-              playSound("WHISPER");
+              playPetActionAudio("sleep", pet.species.id);
               const nextCoins = Math.min(1000000, pet.coins + 5);
               await onUpdatePet({
                 petEnergy: Math.min(100, pet.energy + 25),
@@ -1257,20 +1319,142 @@ function renderPetTab(ctx) {
           }
         }, [el("span", { text: ct(lang, "save") })])
       ]),
-      el("div", { class: "couple-field-label", text: "Especies (14)" }),
-      el("div", { class: "couple-species-grid" },
-        PET_SPECIES.map((sp) =>
-          el("button", {
-            type: "button",
-            class: `chip-btn ${pet.species.id === sp.id ? "active" : ""}`,
-            onclick: async () => {
-              playSound("CHIP_SELECT");
-              await onUpdatePet({ petSpecies: sp.id, petName: cs.petNameDirty ? cs.petNameDraft.trim().slice(0, 40) || sp.name : sp.name });
-              toast(`${sp.emoji} ${sp.name}`);
-            }
-          }, [el("span", { text: `${sp.emoji} ${sp.name}` })])
-        )
-      ),
+      (() => {
+        if (!cs.petPreviewSpeciesId || !PET_SPECIES.some((s) => s.id === cs.petPreviewSpeciesId)) {
+          cs.petPreviewSpeciesId = pet.species.id;
+        }
+        const selectedFam = cs.petFamilyFilter || "all";
+        const visibleSpecies = selectedFam === "all"
+          ? PET_SPECIES
+          : PET_SPECIES.filter((s) => s.familyKey === selectedFam);
+        const previewSp = PET_SPECIES.find((s) => s.id === cs.petPreviewSpeciesId) || pet.species;
+        const previewUnlocked = pet.unlockedPets.has(previewSp.id) || previewSp.price <= 0;
+        const previewActive = previewSp.id === pet.species.id;
+        const canAffordPreview = pet.coins >= previewSp.price;
+        const confirmLabel = previewActive
+          ? "Guardar nombre"
+          : previewUnlocked
+            ? `Activar ${previewSp.emoji}`
+            : canAffordPreview
+              ? `Desbloquear · ${previewSp.price} 🪙`
+              : `Faltan ${previewSp.price - pet.coins} 🪙`;
+
+        return el("div", { class: "couple-group" }, [
+          el("div", {
+            class: "couple-field-label",
+            text: `Especies (${PET_SPECIES.length}) · Desbloqueadas ${pet.unlockedPets.size}/${PET_SPECIES.length}`
+          }),
+          el("div", {
+            class: "muted small",
+            text: "Vista previa sin costo · se cobra solo al confirmar"
+          }),
+          el("div", { class: "couple-chip-row couple-filter-row" },
+            PET_FAMILIES.map((fam) =>
+              el("button", {
+                type: "button",
+                class: `chip-btn ${selectedFam === fam.key ? "active" : ""}`,
+                onclick: () => {
+                  cs.petFamilyFilter = fam.key;
+                  playSound("CHIP_SELECT");
+                  rerender();
+                }
+              }, [el("span", { text: fam.label })])
+            )
+          ),
+          el("div", { class: "pet16-grid" },
+            visibleSpecies.map((sp) => {
+              const spActive = sp.id === pet.species.id;
+              const spUnlocked = pet.unlockedPets.has(sp.id) || sp.price <= 0;
+              const spPreview = previewSp.id === sp.id;
+              const stCls = spActive ? "is-active" : spUnlocked ? "is-unlocked" : "is-locked";
+              const stLabel = spActive ? "● Activa" : spUnlocked ? "✓ Desbloqueada" : `🔒 ${sp.price} 🪙`;
+              return el("button", {
+                type: "button",
+                class: `pet16-card pet16-fam-${sp.familyKey} ${stCls}${spPreview ? " is-preview" : ""}`,
+                "aria-pressed": String(spPreview),
+                "data-testid": `pet_species_card_${sp.id}`,
+                onclick: () => {
+                  cs.petPreviewSpeciesId = sp.id;
+                  playPetSpeciesAudio(sp.id);
+                  rerender();
+                }
+              }, [
+                el("div", { class: "pet16-card-top" }, [
+                  el("span", {
+                    text: sp.emoji,
+                    style: sp.filter ? { fontSize: "1.55rem", lineHeight: "1", filter: sp.filter } : { fontSize: "1.55rem", lineHeight: "1" }
+                  }),
+                  el("span", { class: "pet16-family-tag", text: `${sp.familyEmoji} ${sp.family}` })
+                ]),
+                el("div", { class: "pet16-name", text: sp.name }),
+                el("div", { class: "pet16-state", text: stLabel })
+              ]);
+            })
+          ),
+          el("div", { class: "couple-btn-row" }, [
+            el("button", {
+              type: "button",
+              class: "btn btn-primary couple-nowrap-btn",
+              "data-testid": "pet_confirm_species_btn",
+              disabled: !previewActive && !previewUnlocked && !canAffordPreview,
+              onclick: async () => {
+                const desiredName = (cs.petNameDirty ? cs.petNameDraft.trim() : previewSp.name).slice(0, 40) || previewSp.name;
+                if (previewActive) {
+                  await onUpdatePet({ petName: desiredName });
+                  cs.petNameDirty = false;
+                  playPetSpeciesAudio(previewSp.id);
+                  toast(ct(lang, "savedToast"));
+                  rerender();
+                  return;
+                }
+                const bridge = window.__amorPetBridge;
+                if (bridge?.unlockOrSwitchPet && bridge.getState?.().ready) {
+                  const res = await bridge.unlockOrSwitchPet(previewSp.id, desiredName, pet.outfit.id, {});
+                  if (res?.ok) {
+                    playPetSpeciesAudio(previewSp.id);
+                    cs.petNameDirty = false;
+                    toast(res.msg || `${previewSp.emoji} ${previewSp.name}`);
+                  } else {
+                    toast(res?.msg || "No se pudo guardar; se revirtió el cambio.");
+                  }
+                  rerender();
+                  return;
+                }
+                // Safe offline/local fallback with balance validation & rollback
+                const charge = previewUnlocked ? 0 : previewSp.price;
+                if (!previewUnlocked && pet.coins < charge) {
+                  toast(`Necesitas ${charge} monedas 🪙`);
+                  return;
+                }
+                const nextUnlocked = new Set([...pet.unlockedPets, previewSp.id]);
+                const ok = await onUpdatePet({
+                  petSpecies: previewSp.id,
+                  petName: desiredName,
+                  ...(charge > 0 ? { petCoins: Math.max(0, pet.coins - charge) } : {})
+                });
+                if (ok !== false) {
+                  try {
+                    const prevRaw = localStorage.getItem("amor_diario_pet91_state");
+                    const prevObj = prevRaw ? JSON.parse(prevRaw) : {};
+                    localStorage.setItem("amor_diario_pet91_state", JSON.stringify({
+                      ...prevObj,
+                      activePetId: previewSp.id,
+                      unlockedPets: [...nextUnlocked],
+                      updatedAtMs: Date.now()
+                    }));
+                  } catch { /* ignore */ }
+                  playPetSpeciesAudio(previewSp.id);
+                  cs.petNameDirty = false;
+                  toast(charge > 0 ? `Desbloqueaste a ${previewSp.name} ${previewSp.emoji} (-${charge} 🪙)` : `${previewSp.emoji} ${previewSp.name}`);
+                } else {
+                  toast("No se pudo guardar; se revirtió el cambio.");
+                }
+                rerender();
+              }
+            }, [el("span", { text: confirmLabel })])
+          ])
+        ]);
+      })(),
       el("div", { class: "couple-field-label", text: "Atuendos (17)" }),
       el("div", { class: "couple-chip-row" },
         PET_CATEGORIES.map((cat) =>

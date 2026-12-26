@@ -304,6 +304,60 @@ const petSfx = (() => {
       else if (kind === "cure") { toneGlide(523, 523, 0.09, "sine", 0, 0.14); toneGlide(659, 659, 0.09, "sine", 0.1, 0.14); toneGlide(784, 784, 0.1, "sine", 0.2, 0.15); toneGlide(1046, 1080, 0.22, "sine", 0.3, 0.16); }
       else if (kind === "win") { toneGlide(523, 523, 0.09, "triangle", 0, 0.15); toneGlide(659, 659, 0.09, "triangle", 0.09, 0.16); toneGlide(784, 784, 0.1, "triangle", 0.18, 0.16); toneGlide(1046, 1060, 0.25, "sine", 0.28, 0.18); }
       else { toneGlide(580, 600, 0.06, "sine", 0, 0.1); }
+    },
+    playActionThenSpecies: (actionKind, speciesKey, gapSec = 0.14) => {
+      if (muted || isGloballyMuted()) return;
+      const now = Date.now();
+      const k = String(speciesKey || "").trim().toLowerCase();
+      const spNotes = SPECIES_SFX_PROFILES[k];
+      const actionMap = {
+        eat: [
+          { f0: 420, f1: 400, dur: 0.075, delay: 0, type: "triangle", vol: 0.15 },
+          { f0: 320, f1: 300, dur: 0.07, delay: 0.085, type: "triangle", vol: 0.13 },
+          { f0: 510, f1: 560, dur: 0.095, delay: 0.165, type: "sine", vol: 0.15 }
+        ],
+        bath: [
+          { f0: 680, f1: 740, dur: 0.07, delay: 0, type: "sine", vol: 0.12 },
+          { f0: 920, f1: 990, dur: 0.075, delay: 0.08, type: "sine", vol: 0.12 },
+          { f0: 1200, f1: 1280, dur: 0.09, delay: 0.16, type: "sine", vol: 0.11 }
+        ],
+        sleep: [
+          { f0: 392, f1: 370, dur: 0.14, delay: 0, type: "sine", vol: 0.1 },
+          { f0: 330, f1: 310, dur: 0.17, delay: 0.15, type: "sine", vol: 0.085 },
+          { f0: 262, f1: 246, dur: 0.21, delay: 0.32, type: "sine", vol: 0.065 }
+        ],
+        play: [
+          { f0: 523, f1: 545, dur: 0.07, delay: 0, type: "triangle", vol: 0.13 },
+          { f0: 659, f1: 685, dur: 0.07, delay: 0.08, type: "triangle", vol: 0.14 },
+          { f0: 784, f1: 850, dur: 0.105, delay: 0.16, type: "sine", vol: 0.15 }
+        ],
+        cure: [
+          { f0: 523, f1: 523, dur: 0.08, delay: 0, type: "sine", vol: 0.13 },
+          { f0: 659, f1: 659, dur: 0.08, delay: 0.09, type: "sine", vol: 0.13 },
+          { f0: 784, f1: 820, dur: 0.11, delay: 0.18, type: "sine", vol: 0.14 }
+        ]
+      };
+      const actNotes = actionMap[actionKind];
+      let endOffset = 0;
+      const actCd = 200;
+      if (actNotes && (!lastMs[actionKind] || now - lastMs[actionKind] >= actCd)) {
+        lastMs[actionKind] = now;
+        for (const n of actNotes) {
+          toneGlide(n.f0, n.f1, n.dur, n.type, n.delay, n.vol);
+          endOffset = Math.max(endOffset, n.delay + n.dur);
+        }
+      }
+      if (spNotes) {
+        const isHeavy = ["seal", "gray_bear", "lion", "dino"].includes(k);
+        const spCd = isHeavy ? 680 : 560;
+        if (!lastMs[k] || now - lastMs[k] >= spCd) {
+          lastMs[k] = now + Math.round(endOffset * 1000);
+          const baseDelay = endOffset > 0 ? endOffset + gapSec : 0;
+          for (const n of spNotes) {
+            toneGlide(n.f0, n.f1, n.dur, n.type, baseDelay + n.delay, n.vol);
+          }
+        }
+      }
     }
   };
 })();
@@ -446,7 +500,12 @@ const make = (tag, css = "", text = "", cls = "") => {
 };
 
 const mkBtn = (text, fn, variant = "primary") => {
-  const b = make("button", "padding:12px 14px;min-height:48px;font-weight:700;font-size:0.92rem", text, `amor-pet-btn ${variant}`);
+  const b = make(
+    "button",
+    "padding:10px 14px;min-height:48px;font-weight:700;font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%",
+    text,
+    `amor-pet-btn ${variant}`
+  );
   b.type = "button";
   b.onclick = fn;
   return b;
@@ -484,7 +543,7 @@ open.style.display = "none";
 
 const panel = make(
   "div",
-  "position:fixed;inset:0;z-index:998;display:none;flex-direction:column;align-items:center;justify-content:flex-start;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(20px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom));box-sizing:border-box",
+  "position:fixed;inset:0;z-index:998;display:none;flex-direction:column;align-items:center;justify-content:flex-start;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(20px + env(safe-area-inset-top)) 16px calc(88px + env(safe-area-inset-bottom));box-sizing:border-box",
   "",
   "amor-pet-panel"
 );
@@ -731,14 +790,13 @@ async function unlockOrSwitchPet(speciesKey, rawName, outfitKey, options = {}) {
     draftInitialized = false;
     petSfx.playSpecies(sp.key);
     pulse();
-    showNotice(
-      "ok",
-      serverCharge > 0
-        ? `¡Desbloqueaste a ${sp.name} ${sp.emoji} por ${serverCharge} 🪙 y ahora es ${cleanName}!`
-        : isAdoptReset
-          ? `¡Adoptaron de nuevo a ${cleanName}! 🥚💖`
-          : `¡Activaste a ${cleanName} (${sp.name}) ${sp.emoji}!`
-    );
+    const okMsg = serverCharge > 0
+      ? `¡Desbloqueaste a ${sp.name} ${sp.emoji} por ${serverCharge} 🪙 y ahora es ${cleanName}!`
+      : isAdoptReset
+        ? `¡Adoptaron de nuevo a ${cleanName}! 🥚💖`
+        : `¡Activaste a ${cleanName} (${sp.name}) ${sp.emoji}!`;
+    showNotice("ok", okMsg);
+    return { ok: true, msg: okMsg, charged: serverCharge, opId, activePetId: sp.key, unlockedPets: [...serverUnlocked], coins: finalCoins };
   } catch (e) {
     // Revert local state cleanly
     pet = prevPet;
@@ -754,12 +812,11 @@ async function unlockOrSwitchPet(speciesKey, rawName, outfitKey, options = {}) {
       }
     }
     petSfx.play("sick");
-    showNotice(
-      "err",
-      looksOffline
-        ? "Sin conexión: se revirtió el cambio y quedó en cola."
-        : `No se pudo guardar (${msg || "error"}); se revirtió el cambio.`
-    );
+    const errMsg = looksOffline
+      ? "Sin conexión: se revirtió el cambio y quedó en cola."
+      : `No se pudo guardar (${msg || "error"}); se revirtió el cambio.`;
+    showNotice("err", errMsg);
+    return { ok: false, msg: errMsg, queued: looksOffline, reverted: true, opId };
   } finally {
     busy = false;
     renderPanel();
@@ -819,7 +876,22 @@ async function executeAction(actionKey, fromQueue = false) {
     sfxKey = "cure";
   }
 
-  petSfx.play(sfxKey);
+  const actionSfxKey = actionKey === "eating"
+    ? "eat"
+    : actionKey === "bathing"
+      ? "bath"
+      : actionKey === "playing"
+        ? "play"
+        : actionKey === "sleeping"
+          ? "sleep"
+          : actionKey === "curing"
+            ? "cure"
+            : sfxKey;
+  if (actionSfxKey === "eat" || actionSfxKey === "bath" || actionSfxKey === "play" || actionSfxKey === "sleep" || actionSfxKey === "cure") {
+    petSfx.playActionThenSpecies(actionSfxKey, pet.petSpecies || "chick");
+  } else {
+    petSfx.play(sfxKey);
+  }
   pulse();
   if (fromQueue) queueNotice = `Ejecutando: ${ACTION_LABELS[actionKey]}`;
   notice = { kind: "ok", text: msg };
@@ -1410,6 +1482,25 @@ function watch(user) {
     () => { stopPet(); stopPet91(); stopPetCoop(); }
   );
 }
+
+window.__amorPetBridge = {
+  sfx: petSfx,
+  species: SPECIES,
+  getState: () => {
+    const activePetId = pet?.petSpecies || pet91?.activePetId || "chick";
+    const unlockedPets = effectiveUnlockedPets(pet91?.unlockedPets, activePetId);
+    return {
+      activePetId,
+      unlockedPets,
+      coins: Math.max(0, Number(pet?.petCoins ?? DEFAULT_COINS)),
+      pendingCount: loadPendingOps().length,
+      ready: Boolean(ref && pet91Ref && pet)
+    };
+  },
+  unlockOrSwitchPet: (speciesKey, rawName, outfitKey, options) =>
+    unlockOrSwitchPet(speciesKey, rawName, outfitKey, options),
+  flushPendingOps: () => flushPendingOps()
+};
 
 const wait = setInterval(() => {
   const app = getApps()[0];
