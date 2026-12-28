@@ -1,5 +1,6 @@
 package com.example.amordiario.ui.components
 
+import com.example.amordiario.BuildConfig
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -191,7 +192,7 @@ fun AmorEntrySplashOverlay(
                     border = if (isGlass) liquidGlassSpecularBorder(0.85f) else null
                 ) {
                     Text(
-                        text = "${themePreset.emoji} ${themePreset.displayName} · v7.4",
+                        text = "${themePreset.emoji} ${themePreset.displayName} · v${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,

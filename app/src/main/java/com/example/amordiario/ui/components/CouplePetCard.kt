@@ -12,6 +12,8 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -23,21 +25,26 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +77,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -161,7 +171,8 @@ fun CouplePetCard(
     val playSound = rememberPlaySound()
     val globalSoundManager = LocalSoundManager.current
 
-    val sfxPlayer = remember { PetSfxPlayer() }
+    val petSfxContext = LocalContext.current
+    val sfxPlayer = remember(petSfxContext) { PetSfxPlayer(petSfxContext) }
     var sfxMuted by remember { mutableStateOf(false) }
     val globalSoundEnabled = globalSoundManager?.soundEnabled ?: true
     LaunchedEffect(globalSoundEnabled) {
@@ -424,6 +435,7 @@ fun CouplePetCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
                         .weight(1f)
                         .pointerInput(computed.status, species.key, petName, hasUnreadNoteOrMessage, partnerMoodEmoji) {
@@ -492,28 +504,65 @@ fun CouplePetCard(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .offset(y = if (computed.status == "deceased") 0.dp else idleBob.dp)
-                            .scale(scaleAnim)
-                            .rotate(tiltAnim)
-                            .padding(end = 10.dp)
+                            .size(96.dp)
+                            .shadow(
+                                elevation = 8.dp,
+                                shape = CircleShape,
+                                ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                                spotColor = Color.Black.copy(alpha = 0.28f)
+                            )
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.56f)
+                                    )
+                                )
+                            )
+                            .border(
+                                width = 1.6.dp,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.55f),
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.36f)
+                                    )
+                                ),
+                                shape = CircleShape
+                            )
                     ) {
-                        CustomPetCanvas(
-                            species = species,
-                            outfit = outfit,
-                            stage = computed.stage,
-                            status = computed.status,
-                            activeAction = effectiveAction.key,
-                            isSick = pet91.isSick,
-                            animPhase = animPhase,
-                            sizeDp = 88.dp
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .offset(y = if (computed.status == "deceased") 0.dp else idleBob.dp)
+                                .scale(scaleAnim)
+                                .rotate(tiltAnim)
+                        ) {
+                            CustomPetCanvas(
+                                species = species,
+                                outfit = outfit,
+                                stage = computed.stage,
+                                status = computed.status,
+                                activeAction = effectiveAction.key,
+                                isSick = pet91.isSick,
+                                animPhase = animPhase,
+                                sizeDp = 82.dp
+                            )
+                        }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Text(
                             text = "$petName · ${species.displayName}",
                             style = MaterialTheme.typography.titleMedium,
                             fontFamily = AmorDisplayLetterFont,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = stringResource(
@@ -526,57 +575,97 @@ fun CouplePetCard(
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = stringResource(R.string.pet_outfit_fmt, outfit.displayName, outfit.emoji),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.tertiaryContainer
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+                                )
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.pet_outfit_fmt, outfit.displayName, outfit.emoji),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.30f)
+                                )
                             ) {
                                 Text(
                                     text = "🪙 ${computed.coins}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
                                     fontFamily = AmorMetaSnasmFont,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                 )
                             }
                         }
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = {
-                            sfxMuted = !sfxMuted
-                            sfxPlayer.isMuted = sfxMuted
-                            if (!sfxMuted) sfxPlayer.play(PetSfxType.TAP)
-                        },
-                        modifier = Modifier.testTag("pet_sfx_mute_button")
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.56f),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.20f)
+                    )
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
-                        Icon(
-                            imageVector = if (sfxMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = if (sfxMuted) "Activar sonidos de mascota" else "Silenciar sonidos de mascota"
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            playSound(AppSoundEffect.CARD_OPEN)
-                            dialogTab = 1
-                            showCustomize = true
-                        },
-                        modifier = Modifier.testTag("customize_pet_button")
-                    ) {
-                        Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.pet_customize_desc))
+                        IconButton(
+                            onClick = {
+                                sfxMuted = !sfxMuted
+                                sfxPlayer.isMuted = sfxMuted
+                                if (!sfxMuted) sfxPlayer.play(PetSfxType.TAP)
+                            },
+                            modifier = Modifier.testTag("pet_sfx_mute_button")
+                        ) {
+                            Icon(
+                                imageVector = if (sfxMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = if (sfxMuted) "Activar sonidos de mascota" else "Silenciar sonidos de mascota",
+                                tint = if (sfxMuted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                playSound(AppSoundEffect.CARD_OPEN)
+                                dialogTab = 1
+                                showCustomize = true
+                            },
+                            modifier = Modifier.testTag("customize_pet_button")
+                        ) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = stringResource(R.string.pet_customize_desc),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }
@@ -588,32 +677,52 @@ fun CouplePetCard(
                     else -> "💬 "
                 }
                 Surface(
-                    shape = amorControlShape(),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    shape = amorSubcardShape(),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
                     border = BorderStroke(
                         1.dp,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
                     ),
-                    tonalElevation = 1.dp,
+                    tonalElevation = 2.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
                             text = "$reactionPrefix\"$speechLine\"",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.SemiBold
                         )
                         if (computed.status == "active" || computed.status == "hungry") {
-                            Text(
-                                text = stringResource(R.string.pet_gesture_hint),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            TextButton(
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("Tap", "Doble tap", "Mantener").forEach { gestureLabel ->
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                        border = BorderStroke(
+                                            0.8.dp,
+                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)
+                                        )
+                                    ) {
+                                        Text(
+                                            text = gestureLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = AmorMetaSnasmFont,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            FilledTonalButton(
                                 onClick = {
                                     sfxPlayer.playSpecies(species.key)
                                     bounceTrigger = true
@@ -623,13 +732,22 @@ fun CouplePetCard(
                                         speechLine.ifBlank { species.soundLine }
                                     )
                                 },
-                                shape = amorControlShape(),
+                                shape = RoundedCornerShape(999.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("pet_send_reaction_room_button")
                             ) {
+                                Icon(
+                                    imageVector = Icons.Default.ChatBubbleOutline,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = stringResource(R.string.pet_send_reaction_btn),
+                                    text = stringResource(R.string.pet_send_reaction_btn)
+                                        .replace("💬", "")
+                                        .trim(),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontFamily = AmorMetaSnasmFont,
                                     fontWeight = FontWeight.Bold,
@@ -779,11 +897,29 @@ fun CouplePetCard(
                         }
                     }
 
-                    PetStatBar(label = stringResource(R.string.pet_stat_love), value = pet91.happiness.toLong())
-                    PetStatBar(label = stringResource(R.string.pet_stat_energy), value = pet91.energy.toLong())
-                    PetStatBar(label = stringResource(R.string.pet_stat_belly), value = pet91.hunger.toLong())
-                    PetStatBar(label = "🫧 Higiene", value = pet91.hygiene.toLong())
-                    PetStatBar(label = if (pet91.isSick) "🤒 Salud (¡Enfermo!)" else "💚 Salud", value = pet91.health.toLong())
+                    Surface(
+                        shape = amorSubcardShape(),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.56f),
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            PetStatBar(label = stringResource(R.string.pet_stat_love), value = pet91.happiness.toLong())
+                            PetStatBar(label = stringResource(R.string.pet_stat_energy), value = pet91.energy.toLong())
+                            PetStatBar(label = stringResource(R.string.pet_stat_belly), value = pet91.hunger.toLong())
+                            PetStatBar(label = "🫧 Higiene", value = pet91.hygiene.toLong())
+                            PetStatBar(
+                                label = if (pet91.isSick) "🤒 Salud (¡Enfermo!)" else "💚 Salud",
+                                value = pet91.health.toLong()
+                            )
+                        }
+                    }
 
                     if (coopState.equippedEffect && coopState.isCompleted) {
                         Text(
@@ -1494,30 +1630,84 @@ fun CouplePetCard(
 
 @Composable
 private fun PetStatBar(label: String, value: Long) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val clamped = value.coerceIn(0L, 100L)
+    val fraction = clamped / 100f
+    val fillStart = when {
+        clamped < 30L -> MaterialTheme.colorScheme.error
+        clamped < 60L -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val fillEnd = when {
+        clamped < 30L -> MaterialTheme.colorScheme.error.copy(alpha = 0.80f)
+        clamped < 60L -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.secondary
+    }
+    val valueColor = when {
+        clamped < 30L -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "$value%",
-                style = MaterialTheme.typography.labelSmall,
+                text = "$clamped%",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFeatureSettings = "tnum"
+                ),
                 fontFamily = AmorMetaSnasmFont,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                fontWeight = FontWeight.ExtraBold,
+                color = valueColor,
+                maxLines = 1
             )
         }
-        LinearProgressIndicator(
-            progress = { value / 100f },
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(7.dp)
-                .clip(RoundedCornerShape(6.dp))
-        )
+                .height(9.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f))
+                .border(
+                    width = 0.8.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f),
+                    shape = RoundedCornerShape(999.dp)
+                )
+        ) {
+            if (fraction > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(fillStart, fillEnd)
+                            )
+                        )
+                ) {
+                    // Subtle upper specular sheen for tactile 3D depth
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.5.dp)
+                            .align(Alignment.TopStart)
+                            .background(Color.White.copy(alpha = 0.28f))
+                    )
+                }
+            }
+        }
     }
 }

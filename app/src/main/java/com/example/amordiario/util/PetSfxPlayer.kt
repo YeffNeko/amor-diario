@@ -1,9 +1,12 @@
 package com.example.amordiario.util
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaPlayer
 import android.os.SystemClock
+import com.example.amordiario.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,7 +40,21 @@ enum class PetSfxType {
     SPECIES_OWL,
     SPECIES_DINO,
     SPECIES_SEAL,
-    SPECIES_GRAY_BEAR
+    SPECIES_GRAY_BEAR,
+    SPECIES_WOLF,
+    SPECIES_ELEPHANT,
+    SPECIES_MONKEY,
+    SPECIES_BIRD,
+    SPECIES_COW,
+    SPECIES_HORSE,
+    SPECIES_SHEEP,
+    SPECIES_PIG,
+    SPECIES_DUCK,
+    SPECIES_FROG,
+    SPECIES_DOLPHIN,
+    SPECIES_CRICKET,
+    SPECIES_TIGER,
+    SPECIES_EAGLE
 }
 
 data class PetNote(
@@ -50,7 +67,8 @@ data class PetNote(
     val gapMs: Int = 18
 )
 
-class PetSfxPlayer {
+class PetSfxPlayer(context: Context? = null) {
+    private val appContext: Context? = context?.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lastPlayedMs = mutableMapOf<PetSfxType, Long>()
 
@@ -65,6 +83,9 @@ class PetSfxPlayer {
 
     @Volatile
     private var activeTrack: AudioTrack? = null
+
+    @Volatile
+    private var activeMediaPlayer: MediaPlayer? = null
 
     fun playSpecies(speciesKey: String?) {
         play(speciesSfxType(speciesKey))
@@ -147,8 +168,79 @@ class PetSfxPlayer {
         }
     }
 
+    private fun rawResIdFor(type: PetSfxType): Int = when (type) {
+        PetSfxType.EAT -> R.raw.accion_alimentar
+        PetSfxType.BATH -> R.raw.accion_banar
+        PetSfxType.SLEEP -> R.raw.accion_dormir
+        PetSfxType.PLAY -> R.raw.accion_jugar
+        PetSfxType.SPECIES_PUPPY -> R.raw.animal_perro
+        PetSfxType.SPECIES_KITTY -> R.raw.animal_gato
+        PetSfxType.SPECIES_LION -> R.raw.animal_leon
+        PetSfxType.SPECIES_WOLF -> R.raw.animal_lobo
+        PetSfxType.SPECIES_ELEPHANT -> R.raw.animal_elefante
+        PetSfxType.SPECIES_MONKEY -> R.raw.animal_mono
+        PetSfxType.SPECIES_BIRD -> R.raw.animal_pajaro
+        PetSfxType.SPECIES_OWL -> R.raw.animal_buho
+        PetSfxType.SPECIES_COW -> R.raw.animal_vaca
+        PetSfxType.SPECIES_HORSE -> R.raw.animal_caballo
+        PetSfxType.SPECIES_SHEEP -> R.raw.animal_oveja
+        PetSfxType.SPECIES_PIG -> R.raw.animal_cerdo
+        PetSfxType.SPECIES_DUCK -> R.raw.animal_pato
+        PetSfxType.SPECIES_FROG -> R.raw.animal_rana
+        PetSfxType.SPECIES_DOLPHIN -> R.raw.animal_delfin
+        PetSfxType.SPECIES_CRICKET -> R.raw.animal_grillo
+        PetSfxType.SPECIES_FOX -> R.raw.animal_zorro
+        PetSfxType.SPECIES_TIGER -> R.raw.animal_tigre
+        PetSfxType.SPECIES_BEAR, PetSfxType.SPECIES_GRAY_BEAR -> R.raw.animal_oso
+        PetSfxType.SPECIES_EAGLE -> R.raw.animal_aguila
+        else -> 0
+    }
+
+    private fun playRawClip(ctx: Context, resId: Int): Boolean {
+        return try {
+            stopCurrent()
+            val player = MediaPlayer()
+            val doneLatch = java.util.concurrent.CountDownLatch(1)
+            activeMediaPlayer = player
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            ctx.resources.openRawResourceFd(resId).use { afd ->
+                player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            }
+            player.setOnCompletionListener { doneLatch.countDown() }
+            player.setOnErrorListener { _, _, _ ->
+                doneLatch.countDown()
+                true
+            }
+            player.prepare()
+            val durationMs = runCatching { player.duration.toLong() }.getOrDefault(1500L)
+                .coerceIn(250L, 6000L)
+            player.start()
+            try {
+                doneLatch.await(durationMs + 250L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+            }
+            if (activeMediaPlayer === player) {
+                activeMediaPlayer = null
+            }
+            runCatching { player.release() }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun playPattern(type: PetSfxType) {
         if (released || isMuted || globalMuted) return
+        val ctx = appContext
+        val rawResId = if (ctx != null) rawResIdFor(type) else 0
+        if (ctx != null && rawResId != 0 && playRawClip(ctx, rawResId)) {
+            return
+        }
         val sampleRate = 22_050
         val notes = notesFor(type)
         val totalSamples = notes.sumOf { (sampleRate * (it.durationMs + it.gapMs)) / 1000 }
@@ -217,6 +309,16 @@ class PetSfxPlayer {
             t?.release()
         } catch (_: Exception) {
         }
+        val mp = activeMediaPlayer
+        activeMediaPlayer = null
+        try {
+            mp?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            mp?.release()
+        } catch (_: Exception) {
+        }
     }
 
     fun release() {
@@ -242,26 +344,54 @@ class PetSfxPlayer {
             PetSfxType.SPECIES_OWL,
             PetSfxType.SPECIES_DINO,
             PetSfxType.SPECIES_SEAL,
-            PetSfxType.SPECIES_GRAY_BEAR
+            PetSfxType.SPECIES_GRAY_BEAR,
+            PetSfxType.SPECIES_WOLF,
+            PetSfxType.SPECIES_ELEPHANT,
+            PetSfxType.SPECIES_MONKEY,
+            PetSfxType.SPECIES_BIRD,
+            PetSfxType.SPECIES_COW,
+            PetSfxType.SPECIES_HORSE,
+            PetSfxType.SPECIES_SHEEP,
+            PetSfxType.SPECIES_PIG,
+            PetSfxType.SPECIES_DUCK,
+            PetSfxType.SPECIES_FROG,
+            PetSfxType.SPECIES_DOLPHIN,
+            PetSfxType.SPECIES_CRICKET,
+            PetSfxType.SPECIES_TIGER,
+            PetSfxType.SPECIES_EAGLE
         )
 
         fun speciesSfxType(speciesKey: String?): PetSfxType = when (speciesKey?.trim()?.lowercase()) {
-            "chick" -> PetSfxType.SPECIES_CHICK
-            "kitty" -> PetSfxType.SPECIES_KITTY
-            "puppy" -> PetSfxType.SPECIES_PUPPY
-            "bunny" -> PetSfxType.SPECIES_BUNNY
-            "bear" -> PetSfxType.SPECIES_BEAR
-            "fox" -> PetSfxType.SPECIES_FOX
+            "chick", "pollito" -> PetSfxType.SPECIES_CHICK
+            "kitty", "gato", "gatito" -> PetSfxType.SPECIES_KITTY
+            "puppy", "perro", "perrito" -> PetSfxType.SPECIES_PUPPY
+            "bunny", "conejo", "conejito" -> PetSfxType.SPECIES_BUNNY
+            "bear", "oso", "osito" -> PetSfxType.SPECIES_BEAR
+            "fox", "zorro", "zorrito" -> PetSfxType.SPECIES_FOX
             "panda" -> PetSfxType.SPECIES_PANDA
             "koala" -> PetSfxType.SPECIES_KOALA
-            "penguin" -> PetSfxType.SPECIES_PENGUIN
-            "otter" -> PetSfxType.SPECIES_OTTER
-            "lion" -> PetSfxType.SPECIES_LION
+            "penguin", "pinguino" -> PetSfxType.SPECIES_PENGUIN
+            "otter", "nutria" -> PetSfxType.SPECIES_OTTER
+            "lion", "leon", "leoncito" -> PetSfxType.SPECIES_LION
             "hamster" -> PetSfxType.SPECIES_HAMSTER
-            "owl" -> PetSfxType.SPECIES_OWL
-            "dino" -> PetSfxType.SPECIES_DINO
-            "seal" -> PetSfxType.SPECIES_SEAL
-            "gray_bear" -> PetSfxType.SPECIES_GRAY_BEAR
+            "owl", "buho" -> PetSfxType.SPECIES_OWL
+            "dino", "dinosaurio" -> PetSfxType.SPECIES_DINO
+            "seal", "foca" -> PetSfxType.SPECIES_SEAL
+            "gray_bear", "oso_gris" -> PetSfxType.SPECIES_GRAY_BEAR
+            "wolf", "lobo" -> PetSfxType.SPECIES_WOLF
+            "elephant", "elefante" -> PetSfxType.SPECIES_ELEPHANT
+            "monkey", "mono" -> PetSfxType.SPECIES_MONKEY
+            "bird", "pajaro" -> PetSfxType.SPECIES_BIRD
+            "cow", "vaca" -> PetSfxType.SPECIES_COW
+            "horse", "caballo" -> PetSfxType.SPECIES_HORSE
+            "sheep", "oveja" -> PetSfxType.SPECIES_SHEEP
+            "pig", "cerdo" -> PetSfxType.SPECIES_PIG
+            "duck", "pato" -> PetSfxType.SPECIES_DUCK
+            "frog", "rana" -> PetSfxType.SPECIES_FROG
+            "dolphin", "delfin" -> PetSfxType.SPECIES_DOLPHIN
+            "cricket", "grillo" -> PetSfxType.SPECIES_CRICKET
+            "tiger", "tigre" -> PetSfxType.SPECIES_TIGER
+            "eagle", "aguila" -> PetSfxType.SPECIES_EAGLE
             else -> PetSfxType.TAP
         }
 
@@ -392,6 +522,84 @@ class PetSfxPlayer {
                 PetNote(142.0, 126.0, 125, 0.38, secondHarmonic = 0.30, thirdHarmonic = 0.12, gapMs = 22),
                 PetNote(118.0, 108.0, 165, 0.34, secondHarmonic = 0.26, thirdHarmonic = 0.10, gapMs = 20),
                 PetNote(156.0, 138.0, 110, 0.28, secondHarmonic = 0.22, gapMs = 18)
+            )
+            // 17. Lobo: haunting rising-falling moonlit howl
+            PetSfxType.SPECIES_WOLF -> listOf(
+                PetNote(290.0, 520.0, 180, 0.30, secondHarmonic = 0.22, thirdHarmonic = 0.08, gapMs = 6),
+                PetNote(520.0, 480.0, 220, 0.32, secondHarmonic = 0.20, gapMs = 6),
+                PetNote(480.0, 280.0, 240, 0.26, secondHarmonic = 0.18, gapMs = 18)
+            )
+            // 18. Elefante: bold resonant brassy trumpet
+            PetSfxType.SPECIES_ELEPHANT -> listOf(
+                PetNote(260.0, 620.0, 170, 0.38, secondHarmonic = 0.48, thirdHarmonic = 0.32, gapMs = 10),
+                PetNote(620.0, 420.0, 210, 0.36, secondHarmonic = 0.44, thirdHarmonic = 0.28, gapMs = 18)
+            )
+            // 19. Mono: bouncy chatter trio
+            PetSfxType.SPECIES_MONKEY -> listOf(
+                PetNote(540.0, 820.0, 55, 0.28, secondHarmonic = 0.30, gapMs = 24),
+                PetNote(640.0, 960.0, 55, 0.30, secondHarmonic = 0.32, gapMs = 24),
+                PetNote(740.0, 1120.0, 75, 0.30, secondHarmonic = 0.34, gapMs = 18)
+            )
+            // 20. Pájaro: cheerful melodic double chirp
+            PetSfxType.SPECIES_BIRD -> listOf(
+                PetNote(1320.0, 1880.0, 55, 0.24, secondHarmonic = 0.10, gapMs = 22),
+                PetNote(1560.0, 2140.0, 68, 0.25, secondHarmonic = 0.10, gapMs = 20),
+                PetNote(1480.0, 1980.0, 85, 0.22, secondHarmonic = 0.08, gapMs = 18)
+            )
+            // 21. Vaca: warm steady low moo
+            PetSfxType.SPECIES_COW -> listOf(
+                PetNote(148.0, 178.0, 200, 0.36, secondHarmonic = 0.34, thirdHarmonic = 0.18, gapMs = 8),
+                PetNote(178.0, 138.0, 280, 0.32, secondHarmonic = 0.32, thirdHarmonic = 0.16, gapMs = 18)
+            )
+            // 22. Caballo: rising galloping whinny vibrato
+            PetSfxType.SPECIES_HORSE -> listOf(
+                PetNote(480.0, 780.0, 70, 0.30, secondHarmonic = 0.34, thirdHarmonic = 0.18, gapMs = 14),
+                PetNote(720.0, 980.0, 65, 0.29, secondHarmonic = 0.32, gapMs = 14),
+                PetNote(880.0, 540.0, 140, 0.26, secondHarmonic = 0.28, gapMs = 18)
+            )
+            // 23. Oveja: gentle tremolo bleat
+            PetSfxType.SPECIES_SHEEP -> listOf(
+                PetNote(360.0, 390.0, 72, 0.26, secondHarmonic = 0.36, thirdHarmonic = 0.18, gapMs = 18),
+                PetNote(345.0, 375.0, 72, 0.25, secondHarmonic = 0.36, thirdHarmonic = 0.18, gapMs = 18),
+                PetNote(330.0, 310.0, 110, 0.24, secondHarmonic = 0.34, gapMs = 18)
+            )
+            // 24. Cerdo: playful short nasal oink pair
+            PetSfxType.SPECIES_PIG -> listOf(
+                PetNote(240.0, 310.0, 75, 0.32, secondHarmonic = 0.44, thirdHarmonic = 0.26, gapMs = 36),
+                PetNote(260.0, 220.0, 95, 0.30, secondHarmonic = 0.42, thirdHarmonic = 0.24, gapMs = 18)
+            )
+            // 25. Pato: nasal flat double quack
+            PetSfxType.SPECIES_DUCK -> listOf(
+                PetNote(430.0, 390.0, 78, 0.30, secondHarmonic = 0.46, thirdHarmonic = 0.30, gapMs = 38),
+                PetNote(450.0, 360.0, 98, 0.28, secondHarmonic = 0.45, thirdHarmonic = 0.28, gapMs = 18)
+            )
+            // 26. Rana: resonant pond ribbit pair
+            PetSfxType.SPECIES_FROG -> listOf(
+                PetNote(220.0, 420.0, 75, 0.32, secondHarmonic = 0.38, thirdHarmonic = 0.20, gapMs = 26),
+                PetNote(250.0, 480.0, 92, 0.34, secondHarmonic = 0.40, thirdHarmonic = 0.22, gapMs = 18)
+            )
+            // 27. Delfín: sparkling ultrasonic sonar clicks + whistle
+            PetSfxType.SPECIES_DOLPHIN -> listOf(
+                PetNote(1520.0, 2180.0, 58, 0.22, secondHarmonic = 0.14, gapMs = 16),
+                PetNote(1880.0, 2540.0, 74, 0.23, secondHarmonic = 0.12, gapMs = 16),
+                PetNote(2380.0, 1760.0, 120, 0.21, secondHarmonic = 0.10, gapMs = 18)
+            )
+            // 28. Grillo: crisp rhythmic night chirp
+            PetSfxType.SPECIES_CRICKET -> listOf(
+                PetNote(2480.0, 2560.0, 28, 0.18, secondHarmonic = 0.08, gapMs = 20),
+                PetNote(2520.0, 2600.0, 28, 0.18, secondHarmonic = 0.08, gapMs = 20),
+                PetNote(2490.0, 2580.0, 28, 0.18, secondHarmonic = 0.08, gapMs = 52),
+                PetNote(2500.0, 2590.0, 32, 0.18, secondHarmonic = 0.08, gapMs = 18)
+            )
+            // 29. Tigre: fierce deep resonant growl-roar
+            PetSfxType.SPECIES_TIGER -> listOf(
+                PetNote(168.0, 215.0, 110, 0.38, secondHarmonic = 0.46, thirdHarmonic = 0.30, gapMs = 10),
+                PetNote(205.0, 96.0, 250, 0.40, secondHarmonic = 0.48, thirdHarmonic = 0.32, gapMs = 18)
+            )
+            // 30. Águila: soaring sharp high cry
+            PetSfxType.SPECIES_EAGLE -> listOf(
+                PetNote(1680.0, 2340.0, 95, 0.26, secondHarmonic = 0.24, thirdHarmonic = 0.12, gapMs = 8),
+                PetNote(2280.0, 1480.0, 195, 0.24, secondHarmonic = 0.20, gapMs = 18)
             )
         }
     }

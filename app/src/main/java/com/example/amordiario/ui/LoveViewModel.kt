@@ -57,6 +57,7 @@ import com.example.amordiario.data.HandleHelper
 import com.example.amordiario.data.LoveMessage
 import com.example.amordiario.data.LovePreferences
 import com.example.amordiario.data.LoveRepository
+import com.example.amordiario.data.NavCapsuleConfig
 import com.example.amordiario.data.PendingChatMessage
 import com.example.amordiario.data.PetGestureType
 import com.example.amordiario.data.PetLifecycleHelper
@@ -427,6 +428,9 @@ class LoveViewModel(
 
     val treeTabVisibility: StateFlow<TreeTabVisibility> = preferences.treeTabVisibilityFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), TreeTabVisibility.AUTO_DECEMBER)
+
+    val navCapsuleConfig: StateFlow<NavCapsuleConfig> = preferences.navCapsuleConfigFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), NavCapsuleConfig())
 
     val cachedChristmasTreeConfig: StateFlow<ChristmasTreeConfig> = preferences.cachedChristmasTreeConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ChristmasTreeConfig())
@@ -3797,6 +3801,13 @@ class LoveViewModel(
     fun setTreeTabVisibility(visibility: TreeTabVisibility) {
         viewModelScope.launch {
             preferences.setTreeTabVisibility(visibility)
+            emitSound(GameSoundEffect.CHIP_SELECT)
+        }
+    }
+
+    fun setNavCapsuleConfig(config: NavCapsuleConfig) {
+        viewModelScope.launch {
+            preferences.setNavCapsuleConfig(config)
             emitSound(GameSoundEffect.CHIP_SELECT)
         }
     }

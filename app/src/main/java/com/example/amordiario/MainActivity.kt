@@ -120,6 +120,7 @@ import com.example.amordiario.auth.authSessionFlow
 import com.example.amordiario.auth.signOut
 import com.example.amordiario.call.CallType
 import com.example.amordiario.data.AmorThemePreset
+import com.example.amordiario.data.AnimalSoundChatPayload
 import com.example.amordiario.data.AppFontPreset
 import com.example.amordiario.data.AppLanguage
 import com.example.amordiario.data.BondMode
@@ -158,8 +159,12 @@ import com.example.amordiario.ui.components.isLiquidGlassTheme
 import com.example.amordiario.ui.components.isPipBoyTerminalTheme
 import com.example.amordiario.ui.components.liquidGlassChrome
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
+import com.example.amordiario.ui.components.AmorNavCapsule3D
+import com.example.amordiario.ui.components.AmorNavPolicy
+import com.example.amordiario.ui.components.AmorNavRail3D
+import com.example.amordiario.ui.components.NavDestination
+import com.example.amordiario.ui.screens.AmorChatScreen92
 import com.example.amordiario.ui.screens.ChristmasTreeScreen
-import com.example.amordiario.ui.screens.CoupleChatScreen
 import com.example.amordiario.ui.screens.CoupleGamesScreen
 import com.example.amordiario.ui.screens.FriendsSpaceScreen
 import com.example.amordiario.ui.screens.HomeScreen
@@ -169,6 +174,7 @@ import com.example.amordiario.ui.screens.SettingsScreen
 import com.example.amordiario.ui.theme.AmorDiarioTheme
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import com.example.amordiario.util.AmorHaptics
+import com.example.amordiario.util.AnimalSoundPlayer
 import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.BatteryMonitor
 import com.example.amordiario.util.ChristmasMusicPlayer
@@ -183,6 +189,7 @@ import com.example.amordiario.widget.AmorWidgetProvider
 import com.example.amordiario.widget.CoupleDaysGlanceReceiver
 import com.example.amordiario.widget.DaysTogetherWidgetProvider
 import com.example.amordiario.widget.DistanceMessageGlanceReceiver
+import com.example.amordiario.widget.FavoriteAnimalSoundsGlanceReceiver
 import com.example.amordiario.widget.NoteItPhotoWidgetProvider
 import com.example.amordiario.widget.PetAndMoodWidgetProvider
 import com.example.amordiario.widget.PhotoLoveCounterWidgetProvider
@@ -192,6 +199,7 @@ import com.example.amordiario.widget.WidgetPreviewData
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -204,29 +212,6 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
-
-private enum class NavDestination(val icon: ImageVector) {
-    HOME(Icons.Default.Home),
-    DISTANCE(Icons.Default.Explore),
-    CHAT(Icons.Default.ChatBubble),
-    TREE(Icons.Default.Park),
-    GAMES(Icons.Default.SportsEsports),
-    OUR_LOVE(Icons.Default.Favorite),
-    SETTINGS(Icons.Default.Settings);
-
-    @Composable
-    fun displayLabel(bondMode: BondMode): String = when (this) {
-        HOME -> stringResource(R.string.nav_home)
-        DISTANCE -> stringResource(R.string.nav_map)
-        CHAT -> stringResource(R.string.nav_chat)
-        TREE -> stringResource(R.string.nav_christmas_tree)
-        GAMES -> stringResource(R.string.nav_games)
-        OUR_LOVE -> stringResource(
-            if (bondMode == BondMode.FRIENDS) R.string.nav_friends else R.string.nav_couple
-        )
-        SETTINGS -> stringResource(R.string.nav_settings)
-    }
-}
 
 private fun Context.withAppLocale(language: AppLanguage): Context {
     val locale = Locale.forLanguageTag(language.code)
@@ -335,6 +320,10 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(soundEnabled, soundVolume, christmasMusicEnabled) {
                 soundManager.setSoundEnabled(soundEnabled)
                 soundManager.setVolume(soundVolume)
+                AnimalSoundPlayer.getInstance(applicationContext).setAudioPrefs(
+                    enabled = soundEnabled,
+                    volumeLevel = soundVolume
+                )
                 christmasMusicPlayer.setVolume(soundVolume)
                 christmasMusicPlayer.setEnabled(christmasMusicEnabled && soundEnabled)
             }
@@ -490,6 +479,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        val appContext = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
+            val prefs = LovePreferences(appContext)
+            val enabled = runCatching { prefs.soundEnabledFlow.first() }.getOrDefault(true)
+            val volume = runCatching { prefs.soundVolumeFlow.first() }.getOrDefault(0.75f)
+            AnimalSoundPlayer.getInstance(appContext).setAudioPrefs(
+                enabled = enabled,
+                volumeLevel = volume
+            )
+        }
+    }
+
+    override fun onDestroy() {
+        AnimalSoundPlayer.getInstance(applicationContext).stop()
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -513,6 +521,7 @@ class MainActivity : ComponentActivity() {
                 openTabTrigger.value = NavDestination.OUR_LOVE
             }
             "our_love", "pareja" -> openTabTrigger.value = NavDestination.OUR_LOVE
+            "games", "sounds", "sonidos" -> openTabTrigger.value = NavDestination.GAMES
         }
         intent.removeExtra(AmorWidgetProvider.EXTRA_OPEN_TAB)
 
@@ -647,9 +656,10 @@ private fun AuthenticatedAmorApp(
     val snowEnabled by viewModel.snowEnabled.collectAsStateWithLifecycle()
     val seasonalEffectsEnabled by viewModel.seasonalEffectsEnabled.collectAsStateWithLifecycle()
     val treeTabVisibility by viewModel.treeTabVisibility.collectAsStateWithLifecycle()
-    val visibleNavDestinations = remember(treeTabVisibility) {
+    val navCapsuleConfig by viewModel.navCapsuleConfig.collectAsStateWithLifecycle()
+    val visibleNavDestinations = remember(treeTabVisibility, navCapsuleConfig) {
         val showTree = ChristmasLogic.shouldShowTreeInNav(treeTabVisibility)
-        NavDestination.entries.filter { it != NavDestination.TREE || showTree }
+        AmorNavPolicy.visibleDestinations(showTree, navCapsuleConfig)
     }
     val cachedChristmasTreeConfig by viewModel.cachedChristmasTreeConfig.collectAsStateWithLifecycle()
     val cachedChristmasGifts by viewModel.cachedChristmasGifts.collectAsStateWithLifecycle()
@@ -685,6 +695,11 @@ private fun AuthenticatedAmorApp(
     }
 
     var currentTab by remember { mutableStateOf(NavDestination.HOME) }
+    LaunchedEffect(visibleNavDestinations) {
+        if (currentTab !in visibleNavDestinations) {
+            currentTab = visibleNavDestinations.firstOrNull() ?: NavDestination.HOME
+        }
+    }
     var hubInitialTab by remember { mutableIntStateOf(0) }
     var showFriendRequests by remember { mutableStateOf(false) }
     var showFriendsSpace by remember { mutableStateOf(false) }
@@ -1251,7 +1266,7 @@ private fun AuthenticatedAmorApp(
             myQuestionAnswered = myAnswered,
             partnerQuestionAnswered = partnerAnswered,
             recentMessagesCompact = compactWearMessages(chatMessages, user.uid),
-            appVersion = "7.4",
+            appVersion = BuildConfig.VERSION_NAME,
             bondMode = bondMode.key,
             mySleepSummary = mySleepSummary,
             partnerSleepSummary = partnerSleepSummary,
@@ -1379,6 +1394,7 @@ private fun AuthenticatedAmorApp(
             AmorWidgetOption.GLANCE_COUPLE_DAYS -> CoupleDaysGlanceReceiver::class.java
             AmorWidgetOption.GLANCE_DISTANCE_MSG -> DistanceMessageGlanceReceiver::class.java
             AmorWidgetOption.GLANCE_HEARTBEAT -> QuickHeartbeatGlanceReceiver::class.java
+            AmorWidgetOption.GLANCE_ANIMAL_SOUNDS -> FavoriteAnimalSoundsGlanceReceiver::class.java
             AmorWidgetOption.DAYS_TOGETHER -> DaysTogetherWidgetProvider::class.java
             AmorWidgetOption.CLASSIC -> AmorWidgetProvider::class.java
             AmorWidgetOption.NOTEIT_FRAME -> NoteItPhotoWidgetProvider::class.java
@@ -1430,14 +1446,15 @@ private fun AuthenticatedAmorApp(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
                     if (!useRail && !hideNavForLandscapeChat) {
-                        CoreLinkBottomDock(
+                        AmorNavCapsule3D(
                             destinations = visibleNavDestinations,
-                            currentTab = currentTab,
+                            currentTab = if (showFriendsSpace) null else currentTab,
                             bondMode = bondMode,
                             isDarkTheme = isDarkTheme,
                             isGlassTheme = isGlassTheme,
                             isPipBoyTheme = isPipBoyTheme,
                             isPokedexTheme = isPokedexTheme,
+                            config = navCapsuleConfig,
                             onSelectTab = { dest ->
                                 if (showFriendsSpace || currentTab != dest) {
                                     soundManager.playTab(dest.name)
@@ -1455,44 +1472,23 @@ private fun AuthenticatedAmorApp(
                         .padding(innerPadding)
                 ) {
                     if (useRail && !hideNavForLandscapeChat) {
-                        NavigationRail(
-                            containerColor = navChromeColor,
-                            modifier = when {
-                                isGlassTheme -> Modifier.border(
-                                    border = liquidGlassSpecularBorder(0.95f),
-                                    shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
-                                )
-                                isPipBoyTheme -> Modifier.border(
-                                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)),
-                                    shape = RoundedCornerShape(0.dp)
-                                )
-                                isPokedexTheme -> Modifier.border(
-                                    border = BorderStroke(
-                                        1.4.dp,
-                                        Brush.verticalGradient(listOf(Color(0xFFFF3B4E), Color(0xFF00E5FF)))
-                                    ),
-                                    shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
-                                )
-                                else -> Modifier
+                        AmorNavRail3D(
+                            destinations = visibleNavDestinations,
+                            currentTab = if (showFriendsSpace) null else currentTab,
+                            bondMode = bondMode,
+                            isDarkTheme = isDarkTheme,
+                            isGlassTheme = isGlassTheme,
+                            isPipBoyTheme = isPipBoyTheme,
+                            isPokedexTheme = isPokedexTheme,
+                            config = navCapsuleConfig,
+                            onSelectTab = { dest ->
+                                if (showFriendsSpace || currentTab != dest) {
+                                    soundManager.playTab(dest.name)
+                                }
+                                showFriendsSpace = false
+                                currentTab = dest
                             }
-                        ) {
-                            visibleNavDestinations.forEach { dest ->
-                                val itemLabel = dest.displayLabel(bondMode)
-                                NavigationRailItem(
-                                    selected = !showFriendsSpace && currentTab == dest,
-                                    onClick = {
-                                        if (showFriendsSpace || currentTab != dest) {
-                                            soundManager.playTab(dest.name)
-                                        }
-                                        showFriendsSpace = false
-                                        currentTab = dest
-                                    },
-                                    icon = { Icon(dest.icon, contentDescription = itemLabel) },
-                                    label = { Text(itemLabel, maxLines = 1, fontFamily = AmorMetaSnasmFont) },
-                                    modifier = Modifier.testTag("rail_${dest.name.lowercase()}")
-                                )
-                            }
-                        }
+                        )
                     }
 
                     Column(modifier = Modifier.weight(1f).fillMaxSize()) {
@@ -1643,6 +1639,7 @@ private fun AuthenticatedAmorApp(
                                     isWideLayout = isWideLayout,
                                     isAccountLoading = isInitializingAccount,
                                     accountErrorMessage = roomErrorMessage,
+                                    onRequestCoupleResync = { viewModel.retryAccountAndRoomSetup() },
                                     onOpenFriendRequests = {
                                         soundManager.play(AppSoundEffect.CARD_OPEN)
                                         showFriendRequests = true
@@ -1674,6 +1671,7 @@ private fun AuthenticatedAmorApp(
                                     varkaLastSwitchMs = varkaLastSwitchMs,
                                     soundMuted = soundMuted,
                                     onSendLetterToChat = { letter ->
+                                        viewModel.triggerHearts()
                                         val body = CoupleContentRepository.formatLoveText(letter.text, partnerNick, myName)
                                         viewModel.sendChatMessage(
                                             text = "[CARTA_ROMANTICA]: ${letter.emoji} ${letter.title}\n\n$body",
@@ -1683,6 +1681,7 @@ private fun AuthenticatedAmorApp(
                                         currentTab = NavDestination.CHAT
                                     },
                                     onSaveLetterToJar = { letter ->
+                                        viewModel.triggerHearts()
                                         val body = CoupleContentRepository.formatLoveText(letter.text, partnerNick, myName)
                                         viewModel.saveMemory(
                                             memoryType = "note",
@@ -1800,7 +1799,7 @@ private fun AuthenticatedAmorApp(
                                     isWideLayout = isWideLayout
                                 )
 
-                                NavDestination.CHAT -> CoupleChatScreen(
+                                NavDestination.CHAT -> AmorChatScreen92(
                                     currentUserId = user.uid,
                                     profile = profile,
                                     messages = visibleChatMessages,
@@ -1813,47 +1812,15 @@ private fun AuthenticatedAmorApp(
                                     chatBackgroundPath = chatBackgroundPath,
                                     chatBackgroundPreset = chatBackgroundPreset,
                                     chatBackgroundAuthorName = chatBackgroundAuthorName,
-                                    onSelectChatBackgroundPreset = { preset -> viewModel.setChatBackgroundPreset(preset) },
-                                    onPickChatBackground = { uri -> viewModel.setChatBackgroundFromUri(uri) },
-                                    onClearChatBackground = { viewModel.clearChatBackground() },
                                     chatEdits = chatEdits,
                                     readReceiptsEnabled = readReceiptsEnabled,
                                     pendingMessages = pendingChatMessages,
-                                    onRetryPendingMessage = { id -> viewModel.retryPendingChatMessage(id) },
-                                    onDiscardPendingMessage = { id -> viewModel.discardPendingChatMessage(id) },
-                                    onFlushPendingMessages = { viewModel.flushPendingChatMessages() },
-                                    onSendMessage = { text, sticker, type, audioB64, audioSec, imageB64, mediaUrl, replyToId, replyToSender, replyToPreview ->
-                                        viewModel.sendChatMessage(
-                                            text = text,
-                                            stickerEmoji = sticker,
-                                            msgType = type,
-                                            audioBase64 = audioB64,
-                                            audioDurationSec = audioSec,
-                                            imageBase64 = imageB64,
-                                            mediaUrl = mediaUrl,
-                                            replyToId = replyToId,
-                                            replyToSenderName = replyToSender,
-                                            replyToPreview = replyToPreview
-                                        )
-                                    },
-                                    onTypingChanged = { isTyping -> viewModel.setTypingActive(isTyping) },
-                                    onMarkChatRead = { latestTs -> viewModel.markChatAsRead(latestTs) },
-                                    onToggleHeart = { msg -> viewModel.toggleMessageHeart(msg) },
-                                    onReactMessage = { msg, emoji -> viewModel.reactToChatMessage(msg, emoji) },
-                                    onEditMessage = { msg, nextText -> viewModel.editChatMessage(msg, nextText) },
-                                    onDeleteMessage = { msg -> viewModel.deleteChatMessage(msg) },
-                                    onSaveLetterToJar = { title, body ->
-                                        viewModel.saveMemory("note", title, body, emoji = "💌")
-                                    },
-                                    onSaveNoteItToGallery = { title, imageB64 ->
-                                        viewModel.saveMemory(
-                                            memoryType = "noteit",
-                                            title = title,
-                                            body = "NoteIt guardado desde el chat",
-                                            emoji = "🎨",
-                                            imageBase64 = imageB64
-                                        )
-                                    },
+                                    viewModel = viewModel,
+                                    soundEnabled = !soundMuted,
+                                    soundVolume = soundVolume,
+                                    bondMode = bondMode,
+                                    isWideLayout = isWideLayout,
+                                    isLandscape = isLandscape,
                                     onPinNoteItWidget = { b64 ->
                                         pinSpecificWidget(AmorWidgetOption.NOTEIT_FRAME, customImageBase64 = b64)
                                     },
@@ -1862,10 +1829,7 @@ private fun AuthenticatedAmorApp(
                                     onOpenVideoCall = { showVideoCallDialog = true },
                                     onStartCall = { audioOnly ->
                                         launchCallWithPermissions(if (audioOnly) CallType.VOICE else CallType.VIDEO)
-                                    },
-                                    bondMode = bondMode,
-                                    isWideLayout = isWideLayout,
-                                    isLandscape = isLandscape
+                                    }
                                 )
 
                                 NavDestination.TREE -> ChristmasTreeScreen(
@@ -1971,6 +1935,19 @@ private fun AuthenticatedAmorApp(
                                         hubInitialTab = 7
                                         currentTab = NavDestination.OUR_LOVE
                                     },
+                                    onSendAnimalSoundToChat = { sound ->
+                                        val encoded = AnimalSoundChatPayload(
+                                            soundId = sound.id,
+                                            displayName = sound.name,
+                                            emoji = sound.emoji
+                                        ).encode()
+                                        viewModel.sendChatMessage(
+                                            text = encoded,
+                                            stickerEmoji = sound.emoji,
+                                            msgType = "text"
+                                        )
+                                        currentTab = NavDestination.CHAT
+                                    },
                                     isWideLayout = isWideLayout
                                 )
 
@@ -1991,6 +1968,7 @@ private fun AuthenticatedAmorApp(
                                     initialTab = hubInitialTab,
                                     isWideLayout = isWideLayout,
                                     onSendLetterToChat = { letter ->
+                                        viewModel.triggerHearts()
                                         val body = CoupleContentRepository.formatLoveText(letter.text, partnerNick, myName)
                                         viewModel.sendChatMessage(
                                             text = "[CARTA_ROMANTICA]: ${letter.emoji} ${letter.title}\n\n$body",
@@ -2169,6 +2147,7 @@ private fun AuthenticatedAmorApp(
                                     snowEnabled = snowEnabled,
                                     seasonalEffectsEnabled = seasonalEffectsEnabled,
                                     treeTabVisibility = treeTabVisibility,
+                                    navCapsuleConfig = navCapsuleConfig,
                                     readReceiptsEnabled = readReceiptsEnabled,
                                     notificationsEnabled = notificationsEnabled,
                                     notifHour = notifHour,
@@ -2214,6 +2193,7 @@ private fun AuthenticatedAmorApp(
                                     onToggleSnow = { viewModel.setSnowEnabled(it) },
                                     onToggleSeasonalEffects = { viewModel.setSeasonalEffectsEnabled(it) },
                                     onSelectTreeTabVisibility = { viewModel.setTreeTabVisibility(it) },
+                                    onUpdateNavCapsuleConfig = { viewModel.setNavCapsuleConfig(it) },
                                     onToggleReadReceipts = { viewModel.setReadReceiptsEnabled(it) },
                                     onUpdateAvatar = { b64, url -> viewModel.updateMyAvatar(b64, url) },
                                     onRetryAccountSetup = {
@@ -2689,135 +2669,4 @@ private fun checkNetworkOnline(context: android.content.Context): Boolean {
     return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
 
-@Composable
-private fun CoreLinkBottomDock(
-    destinations: List<NavDestination>,
-    currentTab: NavDestination,
-    bondMode: BondMode,
-    isDarkTheme: Boolean,
-    isGlassTheme: Boolean,
-    isPipBoyTheme: Boolean,
-    isPokedexTheme: Boolean = false,
-    onSelectTab: (NavDestination) -> Unit
-) {
-    // Transparent edge-to-edge dock with a subtle vertical scrim so items stay crisp without a heavy box.
-    val scrimColor = MaterialTheme.colorScheme.background.copy(
-        alpha = if (isDarkTheme) 0.62f else 0.52f
-    )
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, scrimColor)
-                )
-            )
-            .navigationBarsPadding()
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val isCompactBar = destinations.size <= 6
-            destinations.forEach { dest ->
-                val selected = currentTab == dest
-                val itemLabel = if (isPipBoyTheme) {
-                    when (dest) {
-                        NavDestination.HOME -> "INI"
-                        NavDestination.DISTANCE -> "MAP"
-                        NavDestination.CHAT -> "MSG"
-                        NavDestination.TREE -> "Árb"
-                        NavDestination.GAMES -> "JUE"
-                        NavDestination.OUR_LOVE -> if (bondMode == BondMode.FRIENDS) "AMI" else "VNC"
-                        NavDestination.SETTINGS -> "CFG"
-                    }
-                } else {
-                    dest.displayLabel(bondMode)
-                }
 
-                val itemShape = when {
-                    isPipBoyTheme -> RoundedCornerShape(4.dp)
-                    isPokedexTheme -> RoundedCornerShape(12.dp)
-                    else -> RoundedCornerShape(18.dp)
-                }
-                val pillBg = when {
-                    selected && isPipBoyTheme -> MaterialTheme.colorScheme.primary
-                    selected && isPokedexTheme -> Color(0xFFFF3B4E).copy(alpha = 0.28f)
-                    selected && isGlassTheme -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.86f)
-                    selected -> MaterialTheme.colorScheme.primaryContainer.copy(
-                        alpha = if (isDarkTheme) 0.88f else 0.90f
-                    )
-                    else -> Color.Transparent
-                }
-                val tintColor = when {
-                    selected && isPipBoyTheme -> MaterialTheme.colorScheme.onPrimary
-                    selected && isPokedexTheme -> Color(0xFF00E5FF)
-                    selected && isDarkTheme -> MaterialTheme.colorScheme.onPrimaryContainer
-                    selected -> MaterialTheme.colorScheme.primary
-                    isPipBoyTheme -> MaterialTheme.colorScheme.primary.copy(alpha = 0.88f)
-                    isPokedexTheme -> Color(0xFFD0E0F5)
-                    isDarkTheme -> MaterialTheme.colorScheme.onBackground.copy(alpha = 0.88f)
-                    else -> MaterialTheme.colorScheme.onBackground.copy(alpha = 0.76f)
-                }
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 50.dp)
-                        .minimumInteractiveComponentSize()
-                        .clip(itemShape)
-                        .background(pillBg)
-                        .then(
-                            if (selected && isPipBoyTheme) {
-                                Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.primary), itemShape)
-                            } else if (selected && isPokedexTheme) {
-                                Modifier.border(BorderStroke(1.1.dp, Color(0xFF00E5FF).copy(alpha = 0.90f)), itemShape)
-                            } else if (selected) {
-                                Modifier.border(
-                                    BorderStroke(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkTheme) 0.45f else 0.30f)
-                                    ),
-                                    itemShape
-                                )
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .clickable { onSelectTab(dest) }
-                        .padding(vertical = 5.dp, horizontal = 2.dp)
-                        .testTag("nav_${dest.name.lowercase()}")
-                ) {
-                    Icon(
-                        imageVector = dest.icon,
-                        contentDescription = dest.displayLabel(bondMode),
-                        tint = tintColor,
-                        modifier = Modifier.size(if (isPipBoyTheme) 19.dp else 21.dp)
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = itemLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = AmorMetaSnasmFont,
-                            fontSize = when {
-                                isCompactBar -> 10.sp
-                                else -> 9.sp
-                            }
-                        ),
-                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        color = tintColor,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
-}

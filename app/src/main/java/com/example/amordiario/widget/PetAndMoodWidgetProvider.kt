@@ -51,7 +51,7 @@ class PetAndMoodWidgetProvider : AppWidgetProvider() {
             }
             val reunionBadge = if (isLoggedIn && hasCouple) {
                 prefs.getString(AmorWidgetProvider.KEY_REUNION_BADGE, "✈️ —") ?: "✈️ —"
-            } else "✨ v9.1"
+            } else "✨ v${com.example.amordiario.BuildConfig.VERSION_NAME}"
             val bothMoods = when {
                 !isLoggedIn -> "Sin sesión activa"
                 !hasCouple -> "Esperando vínculo..."

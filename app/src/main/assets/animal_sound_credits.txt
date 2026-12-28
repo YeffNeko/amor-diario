@@ -1,0 +1,22 @@
+perro   <- Dog.ogg
+gato    <- Meow.ogg
+leon    <- Lion_raring-sound1TamilNadu178.ogg
+zorro   <- Red_Fox__Vulpes_vulpes___W1CDR0001529_BD12_.ogg
+oso     <- Bear_growl.ogg
+buho    <- Strix_aluco_-_Tawny_Owl_XC494801.mp3 (xeno-canto XC494801)
+oveja   <- Corner_of_a_sheep_field_in_summer.ogg
+cerdo   <- Boar.Grwls(1).ogg (JABALÍ: se parece a un cerdo, pero no es una grabación de cerdo doméstico)
+delfin  <- 161691_felixblume_dolphin-screaming-underwater-in-caribbean-sea-mexico.wav (freesound, felixblume)
+pato     <- slap-alert-duck-quack.wav
+caballo  <- slap-alert-horse-neigh.wav
+vaca     <- slap-alert-cow-moo.wav
+aguila   <- Golden_Eagle__Aquila_chrysaetos___W1CDR0001387_BD6_.ogg
+tigre    <- freesound_community-tiger-roar-104166.mp3 (freesound community)
+elefante <- slap-alert-elephant-trumpet.wav
+mono     <- slap-alert-monkey-scream.wav
+pajaro   <- slap-alert-birds-chirping.wav
+rana     <- slap-alert-frog-croak.wav
+grillo   <- slap-alert-crickets.wav
+lobo     <- slap-alert-wolf-howl.wav
+Los archivos 'slap-alert-*' no traen licencia en su nombre: confirma de dónde son y si permiten uso comercial antes de publicar.
+Revisa cada licencia antes de publicar.

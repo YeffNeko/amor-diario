@@ -197,6 +197,7 @@ fun HomeScreen(
     cachedWeeklyGoalFallback: com.example.amordiario.data.WeeklyGoalSummary? = null,
     onWeeklyGoalComputed: (com.example.amordiario.data.WeeklyGoalSummary) -> Unit = {},
     onOpenChristmasTree: () -> Unit = {},
+    onRequestCoupleResync: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val soundManager = LocalSoundManager.current
@@ -209,20 +210,58 @@ fun HomeScreen(
         ?: stringResource(if (isFriends) R.string.common_best_friend else R.string.common_my_love)
     val partnerDisplay = profile?.girlfriendName
         ?: stringResource(if (isFriends) R.string.common_your_friend else R.string.common_my_love)
+    val confirmedCoupleId = profile?.coupleId?.takeIf { it.isNotBlank() }
+        ?: coupleRoom?.id?.takeIf { it.isNotBlank() }
+        .orEmpty()
+    val coupleLinkStatus = com.example.amordiario.ui.components.CoupleLinkStateResolver.resolve(
+        confirmedCoupleId = confirmedCoupleId,
+        partnerUid = profile?.partnerUid,
+        roomMemberUids = coupleRoom?.memberUids.orEmpty(),
+        hasOtherMemberDoc = coupleMembers.any { it.userId.isNotBlank() && it.userId != currentUserId },
+        isAccountLoading = isAccountLoading,
+        accountErrorMessage = accountErrorMessage,
+        hasLoadedRoomDoc = coupleRoom != null
+    )
+    val isCoupleConfirmed = coupleLinkStatus == com.example.amordiario.ui.components.CoupleLinkUiStatus.CONNECTED
+    val memberCount = if (isCoupleConfirmed) {
+        maxOf(2, coupleRoom?.memberUids?.size ?: 2)
+    } else {
+        coupleRoom?.memberUids?.size ?: 1
+    }
+
+    var autoResyncFired by remember(currentUserId) { mutableStateOf(false) }
+    LaunchedEffect(currentUserId, confirmedCoupleId, coupleRoom == null, profile == null, isAccountLoading) {
+        val needsResync = currentUserId.isNotBlank() &&
+            !isAccountLoading &&
+            !autoResyncFired &&
+            (profile == null || (confirmedCoupleId.isNotBlank() && coupleRoom == null))
+        if (needsResync) {
+            kotlinx.coroutines.delay(1_200L)
+            if (profile == null || (confirmedCoupleId.isNotBlank() && coupleRoom == null)) {
+                autoResyncFired = true
+                onRequestCoupleResync()
+            }
+        }
+    }
+
     val resolvedHandle = profile?.effectiveHandleDisplay().orEmpty().trim()
     val myHandle = when {
         resolvedHandle.isNotBlank() -> resolvedHandle
+        isCoupleConfirmed -> "@${myName.lowercase().replace(Regex("[^a-z0-9]"), "").ifBlank { "conectado" }}"
         !accountErrorMessage.isNullOrBlank() -> stringResource(R.string.home_handle_retry)
-        isAccountLoading -> stringResource(R.string.settings_identity_syncing)
+        isAccountLoading && profile == null -> stringResource(R.string.settings_identity_syncing)
         else -> stringResource(R.string.home_handle_no_id)
     }
 
-    val memberCount = coupleRoom?.memberUids?.size ?: 1
     val isNearbyMode = coupleRoom?.relationshipMode == "nearby"
 
-    val daysTogether = remember(profile?.anniversaryMillis) {
-        val start = profile?.anniversaryMillis ?: System.currentTimeMillis()
-        com.example.amordiario.data.CalendarDateHelper.daysTogether(start)
+    val effectiveAnniversaryMillis = remember(profile?.anniversaryMillis, coupleRoom?.createdAt) {
+        profile?.anniversaryMillis
+            ?: coupleRoom?.createdAt?.toDate()?.time
+    }
+    val daysTogether = remember(effectiveAnniversaryMillis) {
+        val start = effectiveAnniversaryMillis ?: System.currentTimeMillis()
+        com.example.amordiario.data.CalendarDateHelper.daysTogether(start).coerceAtLeast(1L)
     }
     val signedReunionDays = remember(coupleRoom?.reunionMillis, profile?.reunionMillis) {
         val target = coupleRoom?.reunionMillis ?: profile?.reunionMillis
@@ -1802,76 +1841,18 @@ fun HomeScreen(
                 }
             }
 
-            // 2. Conditional Connection Banner when unpaired or incoming requests exist
-            if (memberCount < 2 || incomingRequests.isNotEmpty()) {
+            // 2. Release 9.2 CoupleLinkBanner92: shown strictly when unlinked or requests waiting
+            if (incomingRequests.isNotEmpty() || coupleLinkStatus != com.example.amordiario.ui.components.CoupleLinkUiStatus.HYDRATING) {
                 item {
-                    AmorGlassCard(
-                        shape = amorCardShape(),
-                        containerColor = if (incomingRequests.isNotEmpty()) {
-                            MaterialTheme.colorScheme.tertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                if (!isPipBoy) {
-                                    Text(if (incomingRequests.isNotEmpty()) "💌" else bondMode.emoji, fontSize = 24.sp)
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = when {
-                                            incomingRequests.isNotEmpty() ->
-                                                stringResource(R.string.home_requests_banner_fmt, incomingRequests.size)
-                                            isFriends -> stringResource(R.string.home_invite_friend_title)
-                                            else -> stringResource(R.string.home_invite_couple_title)
-                                        },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = if (incomingRequests.isNotEmpty()) {
-                                            stringResource(
-                                                R.string.home_request_from_fmt,
-                                                incomingRequests.first().fromName,
-                                                incomingRequests.first().fromHandle
-                                            )
-                                        } else {
-                                            stringResource(R.string.home_share_id_fmt, myHandle)
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Button(
-                                onClick = onOpenFriendRequests,
-                                shape = amorControlShape(),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("home_search_invite_partner_button")
-                            ) {
-                                Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = when {
-                                        incomingRequests.isNotEmpty() -> stringResource(R.string.home_btn_view_requests)
-                                        isFriends -> stringResource(R.string.home_btn_connect_friend)
-                                        else -> stringResource(R.string.home_btn_connect_couple)
-                                    },
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
+                    com.example.amordiario.ui.components.CoupleLinkBanner92(
+                        status = coupleLinkStatus,
+                        bondMode = bondMode,
+                        isPipBoy = isPipBoy,
+                        partnerName = partnerName,
+                        myHandle = myHandle,
+                        incomingRequests = incomingRequests,
+                        onOpenFriendRequests = onOpenFriendRequests
+                    )
                 }
             }
 

@@ -184,6 +184,7 @@ fun SettingsScreen(
     snowEnabled: Boolean = true,
     seasonalEffectsEnabled: Boolean = true,
     treeTabVisibility: com.example.amordiario.data.TreeTabVisibility = com.example.amordiario.data.TreeTabVisibility.AUTO_DECEMBER,
+    navCapsuleConfig: com.example.amordiario.data.NavCapsuleConfig = com.example.amordiario.data.NavCapsuleConfig(),
     readReceiptsEnabled: Boolean = true,
     notificationsEnabled: Boolean,
     notifHour: Int,
@@ -216,6 +217,7 @@ fun SettingsScreen(
     onToggleSnow: (Boolean) -> Unit = {},
     onToggleSeasonalEffects: (Boolean) -> Unit = {},
     onSelectTreeTabVisibility: (com.example.amordiario.data.TreeTabVisibility) -> Unit = {},
+    onUpdateNavCapsuleConfig: (com.example.amordiario.data.NavCapsuleConfig) -> Unit = {},
     onToggleReadReceipts: (Boolean) -> Unit = {},
     onUpdateAvatar: (avatarBase64: String?, photoUrl: String?) -> Unit = { _, _ -> },
     onRetryAccountSetup: () -> Unit = {},
@@ -1382,6 +1384,17 @@ fun SettingsScreen(
                                 }
                             }
                         }
+
+                        com.example.amordiario.ui.components.NavCapsuleCustomizerCard(
+                            config = navCapsuleConfig,
+                            showTreeInNav = com.example.amordiario.data.ChristmasLogic.shouldShowTreeInNav(treeTabVisibility),
+                            bondMode = bondMode,
+                            isDarkTheme = isDarkMode || quietModeEnabled || colorAccent == ColorAccentPreset.NIGHT_TRANQUIL,
+                            isGlassTheme = isLiquidGlassTheme() && !(isDarkMode || quietModeEnabled),
+                            isPipBoyTheme = themePreset == AmorThemePreset.FALLOUT_VAULT3,
+                            isPokedexTheme = themePreset == AmorThemePreset.POKEDEX_TRAINER,
+                            onUpdateConfig = onUpdateNavCapsuleConfig
+                        )
 
                         Card(
                             shape = amorSubcardShape(),

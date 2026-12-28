@@ -13,6 +13,8 @@
     <string name="widget_glance_distance_msg_description">Muestra la distancia en vivo, hora de actualización y vista previa del último mensaje directo al chat.</string>
     <string name="widget_glance_heartbeat_title">Amor Diario · Latido Rápido</string>
     <string name="widget_glance_heartbeat_description">Botón directo en la pantalla de inicio para enviar un latido o abrazo instantáneo.</string>
+    <string name="widget_glance_animal_sounds_title">Amor Diario · Sonidos Favoritos</string>
+    <string name="widget_glance_animal_sounds_description">Reproduce tus 3 sonidos de animales favoritos directo desde la pantalla de inicio.</string>
     <string name="widget_photo_love_title">Amor Diario · Foto y Contador</string>
     <string name="widget_photo_love_description">Widget personalizable con fotos de la pareja, contador de amor y estilo propio.</string>
 
@@ -539,6 +541,7 @@
     <string name="games_tab_games">Juegos</string>
     <string name="games_tab_karaoke">Karaoke</string>
     <string name="games_tab_fitness">Fitness</string>
+    <string name="games_tab_sounds">Sonidos</string>
     <string name="game_tab_3d">Arena 3D</string>
     <string name="game_tab_quiz">Quiz</string>
     <string name="game_tab_wheel">Ruleta</string>

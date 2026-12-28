@@ -4,6 +4,10 @@ import android.net.Uri
 import android.util.Log
 import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.CoupleContentRepository
+import com.example.amordiario.data.TruthOrDareItem
+import com.example.amordiario.data.TruthOrDareNormalizer
+import com.example.amordiario.data.TruthOrDareSource
+import com.example.amordiario.data.TruthOrDareType
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -320,6 +324,56 @@ class CupidoAiService {
             }
         }
         emit(finalSanitized)
+    }
+
+    suspend fun generateTruthOrDareBatch(
+        type: TruthOrDareType,
+        count: Int = 8,
+        avoidExamples: List<String> = emptyList(),
+        myName: String = "Tú",
+        partnerName: String = "Tu pareja",
+        bondMode: BondMode = BondMode.COUPLE
+    ): List<TruthOrDareItem> {
+        val isFriends = bondMode == BondMode.FRIENDS
+        val relationLabel = if (isFriends) "mejores amigos" else "pareja"
+        val kindLabel = if (type == TruthOrDareType.TRUTH) "preguntas de VERDAD" else "RETOS creativos y divertidos"
+        val avoidBlock = if (avoidExamples.isNotEmpty()) {
+            "\nEvita repetir o parafrasear estas opciones ya usadas:\n" +
+                avoidExamples.takeLast(12).joinToString("\n") { "• $it" }
+        } else {
+            ""
+        }
+        val prompt = "Genera exactamente $count $kindLabel originales, cercanos y respetuosos en español " +
+            "para un juego entre $myName y $partnerName ($relationLabel), aptos tanto en persona como a distancia.$avoidBlock\n" +
+            "Formato OBLIGATORIO: una sola línea por opción empezando con '• ', sin numeración, sin introducción, " +
+            "sin asteriscos (*, **, ***) y máximo 130 caracteres por línea."
+
+        val response = runWithFallback { model ->
+            model.generateContent(prompt)
+        }
+        val cleaned = sanitizeVarkaOutput(response.text.orEmpty(), isStreaming = false)
+        if (cleaned.isBlank()) return emptyList()
+
+        return cleaned.lines()
+            .map { line ->
+                line.trim()
+                    .removePrefix("•")
+                    .removePrefix("-")
+                    .replace(Regex("^\\d+[.)]\\s*"), "")
+                    .trim()
+                    .trim('"')
+            }
+            .filter { it.length in 10..220 }
+            .distinctBy { TruthOrDareNormalizer.fingerprint(type, it) }
+            .map { text ->
+                TruthOrDareItem(
+                    id = TruthOrDareNormalizer.stableId(type, text),
+                    type = type,
+                    text = text,
+                    fingerprint = TruthOrDareNormalizer.fingerprint(type, text),
+                    source = TruthOrDareSource.VARKA
+                )
+            }
     }
 
     suspend fun discoverNearbyCouplePlaces(

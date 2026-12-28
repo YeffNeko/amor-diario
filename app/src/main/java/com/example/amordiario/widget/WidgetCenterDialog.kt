@@ -79,6 +79,11 @@ enum class AmorWidgetOption(
         subtitle = "Botón directo en tu pantalla de inicio para enviar un latido al instante.",
         sizeBadge = "2x1"
     ),
+    GLANCE_ANIMAL_SOUNDS(
+        title = "Sonidos Favoritos 🐾",
+        subtitle = "Reproduce tus 3 sonidos favoritos directo desde tu pantalla de inicio.",
+        sizeBadge = "3x1"
+    ),
     DAYS_TOGETHER(
         title = "Contador Estético: Días Conectados 💕",
         subtitle = "Muestra en grande sus días exactos juntos, la fecha de inicio y días para verse.",
@@ -231,6 +236,12 @@ fun WidgetCenterDialog(
                         icon = Icons.Default.FavoriteBorder,
                         testTag = "pin_widget_glance_heartbeat",
                         onPin = { onPinWidget(AmorWidgetOption.GLANCE_HEARTBEAT) }
+                    )
+                    WidgetOptionCard(
+                        option = AmorWidgetOption.GLANCE_ANIMAL_SOUNDS,
+                        icon = Icons.Default.Pets,
+                        testTag = "pin_widget_glance_animal_sounds",
+                        onPin = { onPinWidget(AmorWidgetOption.GLANCE_ANIMAL_SOUNDS) }
                     )
                     WidgetOptionCard(
                         option = AmorWidgetOption.DAYS_TOGETHER,

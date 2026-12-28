@@ -6832,56 +6832,247 @@ function renderSyncBanner() {
   );
 }
 
-function renderSidebar() {
-  const sb = document.getElementById("sidebar");
-  const navItems = visibleNavItems();
+const SIDEBAR_COLLAPSE_KEY = "amor_web_sidebar_collapsed_v1";
+const _webNavState = {
+  collapsed: (() => {
+    try { return localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === "true"; } catch (_e) { return false; }
+  })(),
+  drawerOpen: false
+};
+
+function navGroupLabel(groupId) {
+  const en = state.lang === "en";
+  if (groupId === "couple") return en ? "Couple" : "Pareja";
+  if (groupId === "activities") return en ? "Activities" : "Actividades";
+  if (groupId === "settings") return en ? "Settings" : "Ajustes";
+  return groupId;
+}
+
+function groupedNavSections() {
+  const all = visibleNavItems();
+  const byId = new Map(all.map((it) => [it.id, it]));
+  const pick = (ids) => ids.map((id) => byId.get(id)).filter(Boolean);
+  return [
+    { id: "couple", title: navGroupLabel("couple"), items: pick(["home", "couple", "chat"]) },
+    { id: "activities", title: navGroupLabel("activities"), items: pick(["tree", "moments", "games"]) },
+    { id: "settings", title: navGroupLabel("settings"), items: pick(["settings"]) }
+  ].filter((section) => section.items.length > 0);
+}
+
+function navCoupleStatusSummary() {
   const badge = statusBadgeInfo();
-  sb.replaceChildren(
-    el("div", { class: "brand" }, [
-      el("img", { src: "./icons/icon-192.png", alt: t(state.lang, "appName"), class: "brand-logo" }),
-      el("div", { class: "brand-text" }, [
-        el("h1", { text: t(state.lang, "appName") }),
-        el("span", { text: t(state.lang, "edition") })
+  const hasCouple = Boolean(state.profile?.coupleId);
+  const partner = getPartnerMember();
+  const partnerLabel = (partner?.displayName || partner?.name || partner?.handle || "").trim();
+  const en = state.lang === "en";
+
+  if (hasCouple && partnerLabel) {
+    return {
+      cls: badge.cls === "offline" ? "offline" : "synced",
+      headline: partnerLabel,
+      sub: en ? "Connected" : "Pareja conectada"
+    };
+  }
+  if (hasCouple && state.online) {
+    return {
+      cls: badge.cls,
+      headline: state.lang === "en" ? "Couple space" : "Espacio en pareja",
+      sub: badge.text
+    };
+  }
+  return {
+    cls: badge.cls,
+    headline: badge.text,
+    sub: hasCouple ? (en ? "Offline mode" : "Modo sin conexión") : (en ? "Not linked yet" : "Sin vínculo activo")
+  };
+}
+
+function syncWebNavShellState() {
+  const shell = document.querySelector(".app-shell");
+  if (shell) shell.classList.toggle("is-sidebar-collapsed", _webNavState.collapsed);
+  const drawer = document.getElementById("mobile-drawer");
+  const backdrop = document.getElementById("drawer-backdrop");
+  if (drawer) {
+    drawer.classList.toggle("is-open", _webNavState.drawerOpen);
+    drawer.setAttribute("aria-hidden", _webNavState.drawerOpen ? "false" : "true");
+  }
+  if (backdrop) {
+    backdrop.classList.toggle("is-open", _webNavState.drawerOpen);
+    backdrop.setAttribute("aria-hidden", _webNavState.drawerOpen ? "false" : "true");
+  }
+  document.body.classList.toggle("nav-drawer-open", _webNavState.drawerOpen);
+}
+
+function toggleSidebarCollapsed() {
+  _webNavState.collapsed = !_webNavState.collapsed;
+  try { localStorage.setItem(SIDEBAR_COLLAPSE_KEY, _webNavState.collapsed ? "true" : "false"); } catch (_e) {}
+  syncWebNavShellState();
+  renderSidebar();
+}
+
+function setMobileDrawerOpen(open) {
+  _webNavState.drawerOpen = Boolean(open);
+  syncWebNavShellState();
+}
+
+if (typeof window !== "undefined" && !window.__amorWebNavKeysBound) {
+  window.__amorWebNavKeysBound = true;
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && _webNavState.drawerOpen) {
+      setMobileDrawerOpen(false);
+    }
+  });
+}
+
+function buildNavGroupsDom(linkClass, isCollapsed, onNavigate) {
+  const sections = groupedNavSections();
+  return el("nav", { class: "rail-groups", "aria-label": state.lang === "en" ? "Primary navigation" : "Navegación principal" },
+    sections.map((sec) =>
+      el("div", { class: "rail-group" }, [
+        el("div", { class: "rail-group-title", text: sec.title }),
+        el("div", { class: "rail-group-items" }, sec.items.map((it) => {
+          const active = state.tab === it.id;
+          return el("button", {
+            type: "button",
+            class: `${linkClass} ${active ? "active" : ""}`,
+            title: isCollapsed ? it.label : "",
+            "aria-label": it.label,
+            "aria-current": active ? "page" : undefined,
+            onclick: () => {
+              onNavigate(it.id);
+            }
+          }, [
+            el("span", { class: "rail-link-indicator", "aria-hidden": "true" }),
+            el("span", { class: "rail-link-icon", text: it.icon, "aria-hidden": "true" }),
+            el("span", { class: "rail-link-label", text: it.label })
+          ]);
+        }))
+      ])
+    )
+  );
+}
+
+function buildCoupleStatusFooterDom() {
+  const status = navCoupleStatusSummary();
+  return el("div", { class: "rail-footer" }, [
+    el("div", { class: `rail-status-card is-${status.cls}` }, [
+      el("span", { class: "rail-status-dot", "aria-hidden": "true" }),
+      el("div", { class: "rail-status-copy" }, [
+        el("strong", { text: status.headline }),
+        el("span", { text: status.sub })
       ])
     ]),
-    el("nav", { class: "nav-list" }, navItems.map((it) =>
+    el("div", { class: "rail-version-meta", text: "Amor Diario · Web" })
+  ]);
+}
+
+function renderSidebar() {
+  const sb = document.getElementById("sidebar");
+  if (!sb) return;
+  const collapsed = _webNavState.collapsed;
+  sb.classList.toggle("is-collapsed", collapsed);
+  syncWebNavShellState();
+
+  const toggleLabel = collapsed
+    ? (state.lang === "en" ? "Expand sidebar" : "Expandir menú lateral")
+    : (state.lang === "en" ? "Collapse sidebar" : "Contraer menú lateral");
+
+  sb.replaceChildren(
+    el("div", { class: "rail-head" }, [
+      el("div", { class: "rail-brand" }, [
+        el("img", { src: "./icons/icon-192.png", alt: t(state.lang, "appName"), class: "rail-brand-logo" }),
+        el("div", { class: "rail-brand-text" }, [
+          el("h1", { text: t(state.lang, "appName") }),
+          el("span", { text: t(state.lang, "edition") })
+        ])
+      ]),
       el("button", {
         type: "button",
-        class: `nav-btn ${state.tab === it.id ? "active" : ""}`,
-        onclick: () => setTab(it.id)
-      }, [
-        el("span", { class: "nav-icon", text: it.icon }),
-        el("span", { text: it.label })
-      ])
-    )),
-    el("div", { class: "sidebar-footer" }, [
-      el("div", { class: `pill ${badge.cls}` }, [
-        el("span", { class: "pill-dot" }),
-        el("span", { text: badge.text })
-      ]),
-      el("span", { text: "com.example.amordiario · v9.1" })
-    ])
+        id: "sidebar-collapse-btn",
+        class: "rail-collapse-btn",
+        title: toggleLabel,
+        "aria-label": toggleLabel,
+        "aria-expanded": collapsed ? "false" : "true",
+        text: collapsed ? "»" : "«",
+        onclick: toggleSidebarCollapsed
+      })
+    ]),
+    buildNavGroupsDom("rail-link", collapsed, (tabId) => setTab(tabId)),
+    buildCoupleStatusFooterDom()
   );
+}
+
+function renderMobileDrawer() {
+  const drawer = document.getElementById("mobile-drawer");
+  const backdrop = document.getElementById("drawer-backdrop");
+  if (backdrop && !backdrop.__boundClose) {
+    backdrop.__boundClose = true;
+    backdrop.addEventListener("click", () => setMobileDrawerOpen(false));
+  }
+  if (!drawer) return;
+
+  drawer.replaceChildren(
+    el("div", { class: "drawer-head" }, [
+      el("div", { class: "rail-brand" }, [
+        el("img", { src: "./icons/icon-192.png", alt: t(state.lang, "appName"), class: "rail-brand-logo" }),
+        el("div", { class: "rail-brand-text" }, [
+          el("h1", { text: t(state.lang, "appName") }),
+          el("span", { text: t(state.lang, "edition") })
+        ])
+      ]),
+      el("button", {
+        type: "button",
+        class: "drawer-close-btn",
+        "aria-label": state.lang === "en" ? "Close menu" : "Cerrar menú",
+        text: "×",
+        onclick: () => setMobileDrawerOpen(false)
+      })
+    ]),
+    buildNavGroupsDom("drawer-link", false, (tabId) => {
+      setMobileDrawerOpen(false);
+      setTab(tabId);
+    }),
+    buildCoupleStatusFooterDom()
+  );
+  syncWebNavShellState();
 }
 
 function renderTopbar() {
   const tb = document.getElementById("topbar");
-  const badge = statusBadgeInfo();
+  if (!tb) return;
+  const status = navCoupleStatusSummary();
+  const sections = groupedNavSections();
+  const activeSection = sections.find((sec) => sec.items.some((i) => i.id === state.tab));
   const activeNav = visibleNavItems().find((i) => i.id === state.tab);
   const titleText = activeNav ? activeNav.label : t(state.lang, "appName");
+  const eyebrowText = activeSection ? activeSection.title : t(state.lang, "edition");
 
   tb.replaceChildren(
     el("div", { class: "topbar-left" }, [
-      el("img", { src: "./icons/icon-192.png", alt: t(state.lang, "appName"), class: "topbar-logo" }),
+      el("button", {
+        type: "button",
+        id: "mobile-menu-btn",
+        class: "topbar-menu-btn",
+        "aria-label": state.lang === "en" ? "Open navigation menu" : "Abrir menú de navegación",
+        "aria-controls": "mobile-drawer",
+        "aria-expanded": _webNavState.drawerOpen ? "true" : "false",
+        onclick: () => setMobileDrawerOpen(!_webNavState.drawerOpen)
+      }, [
+        el("span", { class: "hamburger-lines", "aria-hidden": "true" }, [
+          el("span"),
+          el("span"),
+          el("span")
+        ])
+      ]),
       el("div", { class: "topbar-title-wrap" }, [
-        el("h2", { class: "topbar-title", text: titleText }),
-        el("div", { class: "topbar-sub", text: `${t(state.lang, "appName")} · ${t(state.lang, "edition")}` })
+        el("div", { class: "topbar-eyebrow", text: eyebrowText }),
+        el("h2", { class: "topbar-title", text: titleText })
       ])
     ]),
     el("div", { class: "status-pills" }, [
-      el("div", { class: `pill ${badge.cls}` }, [
+      el("div", { class: `pill ${status.cls}` }, [
         el("span", { class: "pill-dot" }),
-        el("span", { text: badge.text })
+        el("span", { text: status.cls === "synced" ? status.headline : status.sub })
       ])
     ])
   );
@@ -6889,16 +7080,11 @@ function renderTopbar() {
 
 function renderBottomNav() {
   const bn = document.getElementById("bottom-nav");
-  bn.replaceChildren(...visibleNavItems().map((it) =>
-    el("button", {
-      type: "button",
-      class: `bnav-btn ${state.tab === it.id ? "active" : ""}`,
-      onclick: () => setTab(it.id)
-    }, [
-      el("span", { class: "nav-icon", text: it.icon }),
-      el("span", { class: "label", text: it.short || it.label })
-    ])
-  ));
+  if (bn) {
+    bn.hidden = true;
+    bn.replaceChildren();
+  }
+  renderMobileDrawer();
 }
 
 // ---------------------------------------------------------------------------

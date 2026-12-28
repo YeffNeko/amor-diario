@@ -107,12 +107,28 @@ class LovePreferences(private val context: Context) {
         val VARKA_OFFSET = intPreferencesKey("varka_offset_v1")
         val VARKA_LAST_SWITCH_MS = longPreferencesKey("varka_last_switch_ms_v1")
         val PET_PENDING_OPS_JSON = stringPreferencesKey("pet_pending_ops_json_v1")
+        val APP_VERSION = stringPreferencesKey("app_version")
+        val ACTIVE_THEME_ID = stringPreferencesKey("active_theme_id")
+        val RELEASE_MIGRATION_CODE = intPreferencesKey("release_migration_code")
+        val NAV_CAPSULE_CONFIG = stringPreferencesKey("nav_capsule_config_v1")
+    }
+
+    val appVersionFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
+        ReleaseMigrationHelper.sanitizeAppVersion(prefs[Keys.APP_VERSION])
+    }
+
+    val activeThemeIdFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
+        val darkFallback = prefs[Keys.IS_DARK_MODE] == true
+        val candidate = prefs[Keys.ACTIVE_THEME_ID] ?: prefs[Keys.THEME_PRESET]
+        ReleaseMigrationHelper.sanitizeThemeId(candidate, darkFallback)
     }
 
     val themePresetFlow: Flow<AmorThemePreset> = context.loveDataStore.data.map { prefs ->
-        val raw = prefs[Keys.THEME_PRESET]
-        AmorThemePreset.fromKey(raw)
-            ?: if (prefs[Keys.IS_DARK_MODE] == true) AmorThemePreset.STARRY_NIGHT else AmorThemePreset.ROSE_CLASSIC
+        val darkFallback = prefs[Keys.IS_DARK_MODE] == true
+        val raw = prefs[Keys.ACTIVE_THEME_ID] ?: prefs[Keys.THEME_PRESET]
+        val sanitized = ReleaseMigrationHelper.sanitizeThemeId(raw, darkFallback)
+        AmorThemePreset.fromKey(sanitized)
+            ?: if (darkFallback) AmorThemePreset.STARRY_NIGHT else AmorThemePreset.ROSE_CLASSIC
     }
 
     val isDarkModeFlow: Flow<Boolean> = themePresetFlow.map { it.isDark }
@@ -308,7 +324,52 @@ class LovePreferences(private val context: Context) {
     suspend fun setThemePreset(preset: AmorThemePreset) {
         context.loveDataStore.edit { prefs ->
             prefs[Keys.THEME_PRESET] = preset.key
+            prefs[Keys.ACTIVE_THEME_ID] = preset.key
             prefs[Keys.IS_DARK_MODE] = preset.isDark
+        }
+    }
+
+    suspend fun migrateToRelease92IfNeeded(buildConfigVersion: String = ReleaseMigrationHelper.CURRENT_RELEASE_VERSION) {
+        var shouldClearStaleCache = false
+        context.loveDataStore.edit { prefs ->
+            val currentMigration = prefs[Keys.RELEASE_MIGRATION_CODE] ?: 0
+            val storedVersion = prefs[Keys.APP_VERSION]
+            val storedActiveTheme = prefs[Keys.ACTIVE_THEME_ID]
+            val storedLegacyTheme = prefs[Keys.THEME_PRESET]
+            val darkFallback = prefs[Keys.IS_DARK_MODE] == true
+
+            val needsMigration = currentMigration < ReleaseMigrationHelper.CURRENT_MIGRATION_CODE ||
+                storedVersion != buildConfigVersion ||
+                ReleaseMigrationHelper.isLegacyVersionPolluted(storedActiveTheme) ||
+                ReleaseMigrationHelper.isLegacyVersionPolluted(storedLegacyTheme) ||
+                storedActiveTheme.isNullOrBlank()
+
+            if (needsMigration) {
+                val cleanThemeId = ReleaseMigrationHelper.sanitizeThemeId(
+                    storedActiveTheme ?: storedLegacyTheme,
+                    darkFallback
+                )
+                prefs[Keys.ACTIVE_THEME_ID] = cleanThemeId
+                prefs[Keys.THEME_PRESET] = cleanThemeId
+                prefs[Keys.APP_VERSION] = buildConfigVersion
+                if (currentMigration < ReleaseMigrationHelper.CURRENT_MIGRATION_CODE) {
+                    prefs[Keys.RELEASE_MIGRATION_CODE] = ReleaseMigrationHelper.CURRENT_MIGRATION_CODE
+                    shouldClearStaleCache = true
+                }
+            }
+        }
+        if (shouldClearStaleCache) {
+            runCatching {
+                val soundsDir = java.io.File(context.cacheDir, "animal_sounds")
+                soundsDir.listFiles()
+                    ?.filter { it.isFile && it.extension == "tmp" }
+                    ?.forEach { it.delete() }
+                // Clean obsolete pre-9.2 theme/audio cache dirs if present
+                listOf("theme_cache_v74", "legacy_audio_cache").forEach { dirName ->
+                    val oldDir = java.io.File(context.cacheDir, dirName)
+                    if (oldDir.exists()) oldDir.deleteRecursively()
+                }
+            }
         }
     }
 
@@ -322,8 +383,9 @@ class LovePreferences(private val context: Context) {
 
     suspend fun setDarkMode(enabled: Boolean) {
         context.loveDataStore.edit { prefs ->
-            val currentKey = prefs[Keys.THEME_PRESET]
-            val currentPreset = currentKey?.let { AmorThemePreset.fromKey(it) } ?: AmorThemePreset.ROSE_CLASSIC
+            val currentKey = prefs[Keys.ACTIVE_THEME_ID] ?: prefs[Keys.THEME_PRESET]
+            val sanitizedKey = ReleaseMigrationHelper.sanitizeThemeId(currentKey, prefs[Keys.IS_DARK_MODE] == true)
+            val currentPreset = AmorThemePreset.fromKey(sanitizedKey) ?: AmorThemePreset.ROSE_CLASSIC
             prefs[Keys.IS_DARK_MODE] = enabled
             // Never overwrite special retro theme Fallout/Pip-Boy when confirming dark mode
             if (currentPreset == AmorThemePreset.FALLOUT_VAULT3 && enabled) {
@@ -332,6 +394,7 @@ class LovePreferences(private val context: Context) {
             if (currentPreset.isDark != enabled) {
                 val next = if (enabled) AmorThemePreset.STARRY_NIGHT else AmorThemePreset.ROSE_CLASSIC
                 prefs[Keys.THEME_PRESET] = next.key
+                prefs[Keys.ACTIVE_THEME_ID] = next.key
             }
         }
     }
@@ -907,6 +970,16 @@ class LovePreferences(private val context: Context) {
             } else {
                 prefs[Keys.PET_PENDING_OPS_JSON] = trimmed
             }
+        }
+    }
+
+    val navCapsuleConfigFlow: Flow<NavCapsuleConfig> = context.loveDataStore.data.map { prefs ->
+        NavCapsuleConfig.decode(prefs[Keys.NAV_CAPSULE_CONFIG])
+    }
+
+    suspend fun setNavCapsuleConfig(config: NavCapsuleConfig) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.NAV_CAPSULE_CONFIG] = config.encode()
         }
     }
 }

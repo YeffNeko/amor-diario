@@ -136,7 +136,7 @@ class CoupleDaysGlanceWidget : GlanceAppWidget() {
         val titleText = WidgetCustomConfig.effectiveTitle(config, snapshot.coupleTitle, snapshot.isLoggedIn)
         val reunionText = WidgetCustomConfig.effectiveReunionBadge(
             config,
-            if (snapshot.isLoggedIn && snapshot.hasCouple) snapshot.reunionBadge else "✨ v9.1",
+            if (snapshot.isLoggedIn && snapshot.hasCouple) snapshot.reunionBadge else "✨ v${com.example.amordiario.BuildConfig.VERSION_NAME}",
             snapshot.isLoggedIn,
             snapshot.hasCouple
         )

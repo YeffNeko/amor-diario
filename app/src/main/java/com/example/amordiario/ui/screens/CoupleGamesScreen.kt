@@ -93,7 +93,9 @@ import com.example.amordiario.data.CoupleQuestion
 import com.example.amordiario.data.SleepRecordDoc
 import com.example.amordiario.data.TurnGameSync
 import com.example.amordiario.data.UserProfileDoc
+import com.example.amordiario.data.AnimalSoundItem
 import com.example.amordiario.data.WeeklyRhythmLogic
+import com.example.amordiario.ui.components.AnimalSoundsSection
 import com.example.amordiario.ui.components.Couple3DGameSection
 import com.example.amordiario.ui.components.WeeklyGoalBannerCard
 import com.example.amordiario.ui.components.WeeklyMomentsRecapDialog
@@ -110,6 +112,11 @@ import com.example.amordiario.ui.components.SyncedRpsSection
 import com.example.amordiario.ui.components.SyncedTicTacToeSection
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.amordiario.data.TruthOrDareSource
+import com.example.amordiario.data.TruthOrDareType
+import com.example.amordiario.viewmodel.TruthOrDareViewModel
 import com.example.amordiario.util.GameSoundEffect
 import com.example.amordiario.util.GameSoundManager
 import kotlin.random.Random
@@ -160,10 +167,11 @@ fun CoupleGamesScreen(
     sleepLogs: List<SleepRecordDoc> = emptyList(),
     sharedStreakDays: Long = 0L,
     onOpenCapsules: () -> Unit = {},
+    onSendAnimalSoundToChat: (AnimalSoundItem) -> Unit = {},
     isWideLayout: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    var activityHubTab by remember { mutableIntStateOf(0) } // 0 = Juegos, 1 = Karaoke, 2 = Físico
+    var activityHubTab by remember { mutableIntStateOf(0) } // 0 = Juegos, 1 = Karaoke, 2 = Físico, 3 = Sonidos
     var selectedGame by remember { mutableStateOf(MiniGameTab.GAME_3D) }
     var showWeeklyRecapDialog by remember { mutableStateOf(false) }
     val myName = profile?.boyfriendName ?: stringResource(R.string.common_you)
@@ -248,7 +256,8 @@ fun CoupleGamesScreen(
                     val hubTabs = listOf(
                         stringResource(R.string.games_tab_games),
                         stringResource(R.string.games_tab_karaoke),
-                        stringResource(R.string.games_tab_fitness)
+                        stringResource(R.string.games_tab_fitness),
+                        stringResource(R.string.games_tab_sounds)
                     )
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         hubTabs.forEachIndexed { idx, label ->
@@ -261,7 +270,14 @@ fun CoupleGamesScreen(
                                 shape = SegmentedButtonDefaults.itemShape(index = idx, count = hubTabs.size),
                                 modifier = Modifier.testTag("activities_tab_$idx")
                             ) {
-                                Text(label, style = MaterialTheme.typography.labelLarge, fontFamily = AmorMetaSnasmFont, maxLines = 1, softWrap = false)
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = AmorMetaSnasmFont,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -388,6 +404,9 @@ fun CoupleGamesScreen(
                                 soundManager = soundManager
                             )
                             MiniGameTab.TRUTH_OR_DARE -> TruthOrDareGame(
+                                myName = myName,
+                                partnerName = partnerName,
+                                bondMode = bondMode,
                                 soundManager = soundManager,
                                 onCelebrate = onTriggerHearts
                             )
@@ -415,12 +434,18 @@ fun CoupleGamesScreen(
                         onAskAiDuet = onOpenKaraokeAi
                     )
                 }
-            } else {
+            } else if (activityHubTab == 2) {
                 item {
                     FitnessActivitiesSection(
                         savedMemories = memories,
                         onCompleteWorkout = onCompleteWorkout,
                         onCreateCustomChallenge = onCreateCustomWorkout
+                    )
+                }
+            } else {
+                item {
+                    AnimalSoundsSection(
+                        onSendSoundToChat = onSendAnimalSoundToChat
                     )
                 }
             }
@@ -1109,56 +1134,176 @@ private fun MostLikelyGame(myName: String, partnerName: String, soundManager: Ga
 }
 
 @Composable
-private fun TruthOrDareGame(soundManager: GameSoundManager, onCelebrate: () -> Unit) {
-    val truths = listOf(
-        stringResource(R.string.games_tod_truth1),
-        stringResource(R.string.games_tod_truth2),
-        stringResource(R.string.games_tod_truth3)
-    )
-    val dares = listOf(
-        stringResource(R.string.games_tod_dare1),
-        stringResource(R.string.games_tod_dare2),
-        stringResource(R.string.games_tod_dare3)
-    )
-    var modeChoice by remember { mutableIntStateOf(0) } // 0 = idle, 1 = truth, 2 = dare
-    var pickIdx by remember { mutableIntStateOf(0) }
-    val challenge = when (modeChoice) {
-        1 -> stringResource(R.string.games_tod_truth_fmt, truths[pickIdx % truths.size])
-        2 -> stringResource(R.string.games_tod_dare_fmt, dares[pickIdx % dares.size])
-        else -> stringResource(R.string.games_tod_prompt)
+private fun TruthOrDareGame(
+    myName: String,
+    partnerName: String,
+    bondMode: BondMode,
+    soundManager: GameSoundManager,
+    onCelebrate: () -> Unit,
+    viewModel: TruthOrDareViewModel = viewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val current = state.currentItem
+    val promptFallback = stringResource(R.string.games_tod_prompt)
+
+    LaunchedEffect(state.truthQueueSize, state.dareQueueSize, state.isPreloading, state.isLoadingCurrent) {
+        if ((state.truthQueueSize == 0 || state.dareQueueSize == 0) && !state.isPreloading && !state.isLoadingCurrent) {
+            viewModel.ensureRefillIfEmpty(myName, partnerName, bondMode)
+        }
     }
 
     Card(
         shape = amorCardShape(),
-        colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
+        colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),
         border = amorCardBorder(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                challenge,
-                style = MaterialTheme.typography.titleMedium,
-                fontFamily = AmorDisplayLetterFont,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                ) {
+                    Text(
+                        text = when {
+                            current == null -> "✨ Varka · Sin repeticiones"
+                            current.source == TruthOrDareSource.VARKA -> "✨ Varka IA · ${current.type.label}"
+                            else -> "📦 Offline · ${current.type.label}"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = AmorMetaSnasmFont,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+                Text(
+                    text = "Cola ${state.truthQueueSize}/${state.dareQueueSize}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = AmorMetaSnasmFont,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            AnimatedContent(
+                targetState = current?.id ?: if (state.isLoadingCurrent) "loading" else "idle",
+                transitionSpec = {
+                    (fadeIn(tween(220)) + slideInHorizontally { it / 8 })
+                        .togetherWith(fadeOut(tween(170)) + slideOutHorizontally { -it / 8 })
+                },
+                label = "truth_or_dare_card"
+            ) { _ ->
+                if (state.isLoadingCurrent) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = "Varka está preparando algo nuevo…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    Text(
+                        text = when (current?.type) {
+                            TruthOrDareType.TRUTH -> stringResource(R.string.games_tod_truth_fmt, current.text)
+                            TruthOrDareType.DARE -> stringResource(R.string.games_tod_dare_fmt, current.text)
+                            null -> state.statusNote ?: promptFallback
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = AmorDisplayLetterFont,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
                         soundManager.play(GameSoundEffect.FLIP)
-                        modeChoice = 1
-                        pickIdx = Random.nextInt(truths.size)
+                        viewModel.draw(
+                            type = TruthOrDareType.TRUTH,
+                            myName = myName,
+                            partnerName = partnerName,
+                            bondMode = bondMode
+                        )
                     },
-                    modifier = Modifier.weight(1f)
-                ) { Text(stringResource(R.string.games_tod_truth_btn)) }
+                    enabled = !state.isLoadingCurrent,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("tod_truth_button")
+                ) {
+                    Text(
+                        stringResource(R.string.games_tod_truth_btn),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Button(
                     onClick = {
                         soundManager.play(GameSoundEffect.SUCCESS)
-                        modeChoice = 2
-                        pickIdx = Random.nextInt(dares.size)
+                        viewModel.draw(
+                            type = TruthOrDareType.DARE,
+                            myName = myName,
+                            partnerName = partnerName,
+                            bondMode = bondMode
+                        )
                         onCelebrate()
                     },
-                    modifier = Modifier.weight(1f)
-                ) { Text(stringResource(R.string.games_tod_dare_btn)) }
+                    enabled = !state.isLoadingCurrent,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("tod_dare_button")
+                ) {
+                    Text(
+                        stringResource(R.string.games_tod_dare_btn),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (state.seenCount > 0 || state.historyExhausted) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (state.isPreloading) {
+                            "Precargando más cartas…"
+                        } else {
+                            "Jugadas sin repetir: ${state.seenCount}"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            soundManager.play(GameSoundEffect.CHIP_SELECT)
+                            viewModel.resetHistory(myName, partnerName, bondMode)
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("tod_reset_history_button")
+                    ) {
+                        Text("Reiniciar", fontFamily = AmorMetaSnasmFont, maxLines = 1)
+                    }
+                }
             }
         }
     }
