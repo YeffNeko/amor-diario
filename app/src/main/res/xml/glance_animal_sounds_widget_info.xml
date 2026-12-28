@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_glance_animal_sounds_description"
-    android:initialLayout="@layout/widget_days_together"
+    android:initialLayout="@layout/widget_preview_animal_sounds"
+    android:previewLayout="@layout/widget_preview_animal_sounds"
     android:minWidth="180dp"
     android:minHeight="100dp"
     android:resizeMode="horizontal|vertical"

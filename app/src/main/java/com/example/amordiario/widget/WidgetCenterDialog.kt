@@ -1,5 +1,6 @@
 package com.example.amordiario.widget
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,10 +16,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Tune
@@ -55,53 +58,63 @@ import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import com.example.amordiario.util.AppSoundEffect
 
 enum class AmorWidgetOption(
-    val title: String,
-    val subtitle: String,
+    @param:StringRes val titleRes: Int,
+    @param:StringRes val subtitleRes: Int,
     val sizeBadge: String
 ) {
     PHOTO_LOVE_COUNTER(
-        title = "Foto de Pareja y Contador 📸💕",
-        subtitle = "Totalmente personalizable: elige tu foto favorita, estilo Polaroid o fondo, colores y contador de días.",
+        titleRes = R.string.widget_opt_photo_title,
+        subtitleRes = R.string.widget_opt_photo_desc,
         sizeBadge = "2x2+"
     ),
     GLANCE_COUPLE_DAYS(
-        title = "Vínculo y Días Conectados ✨",
-        subtitle = "Muestra días juntos, avatar o iniciales, estado actual y última vez en línea (adaptado al tema).",
+        titleRes = R.string.widget_opt_glance_couple_title,
+        subtitleRes = R.string.widget_opt_glance_couple_desc,
+        sizeBadge = "3x2"
+    ),
+    GLANCE_ANNIVERSARY_COUNTDOWN(
+        titleRes = R.string.widget_opt_glance_anniv_title,
+        subtitleRes = R.string.widget_opt_glance_anniv_desc,
+        sizeBadge = "3x2"
+    ),
+    GLANCE_LATEST_MOOD(
+        titleRes = R.string.widget_opt_glance_mood_title,
+        subtitleRes = R.string.widget_opt_glance_mood_desc,
         sizeBadge = "3x2"
     ),
     GLANCE_DISTANCE_MSG(
-        title = "Distancia y Último Mensaje 📍💬",
-        subtitle = "Distancia en vivo, hace cuánto se actualizó y vista previa del último mensaje directo al chat.",
+        titleRes = R.string.widget_opt_glance_dist_title,
+        subtitleRes = R.string.widget_opt_glance_dist_desc,
         sizeBadge = "4x2"
     ),
     GLANCE_HEARTBEAT(
-        title = "Latido Rápido Instantáneo 💓",
-        subtitle = "Botón directo en tu pantalla de inicio para enviar un latido al instante.",
+        titleRes = R.string.widget_opt_glance_heart_title,
+        subtitleRes = R.string.widget_opt_glance_heart_desc,
         sizeBadge = "2x1"
     ),
     GLANCE_ANIMAL_SOUNDS(
-        title = "Sonidos Favoritos 🐾",
-        subtitle = "Reproduce tus 3 sonidos favoritos directo desde tu pantalla de inicio.",
+        titleRes = R.string.widget_opt_glance_sounds_title,
+        subtitleRes = R.string.widget_opt_glance_sounds_desc,
         sizeBadge = "3x1"
     ),
     DAYS_TOGETHER(
-        title = "Contador Estético: Días Conectados 💕",
-        subtitle = "Muestra en grande sus días exactos juntos, la fecha de inicio y días para verse.",
+        titleRes = R.string.widget_opt_days_title,
+        subtitleRes = R.string.widget_opt_days_desc,
         sizeBadge = "2x2"
     ),
     CLASSIC(
-        title = "Widget Completo Amor Diario ✨",
-        subtitle = "Muestra días conectados, ánimo, clima real, mascota y dibujo NoteIt.",
+        titleRes = R.string.widget_opt_classic_title,
+        subtitleRes = R.string.widget_opt_classic_desc,
         sizeBadge = "4x2"
     ),
     NOTEIT_FRAME(
-        title = "Marco de Dibujo / Foto NoteIt 🎨",
-        subtitle = "Muestra en grande el último dibujo o foto con filtros que se enviaron.",
+        titleRes = R.string.widget_opt_noteit_title,
+        subtitleRes = R.string.widget_opt_noteit_desc,
         sizeBadge = "2x2"
     ),
     PET_AND_MOOD(
-        title = "Mascota, Ánimo del Día y Reencuentro 🐾",
-        subtitle = "Vigila pancita y etapa de su mascota, su estado durante el día y días para verse.",
+        titleRes = R.string.widget_opt_pet_mood_title,
+        subtitleRes = R.string.widget_opt_pet_mood_desc,
         sizeBadge = "4x2"
     )
 }
@@ -226,6 +239,18 @@ fun WidgetCenterDialog(
                         onPin = { onPinWidget(AmorWidgetOption.GLANCE_COUPLE_DAYS) }
                     )
                     WidgetOptionCard(
+                        option = AmorWidgetOption.GLANCE_ANNIVERSARY_COUNTDOWN,
+                        icon = Icons.Default.Celebration,
+                        testTag = "pin_widget_glance_anniversary",
+                        onPin = { onPinWidget(AmorWidgetOption.GLANCE_ANNIVERSARY_COUNTDOWN) }
+                    )
+                    WidgetOptionCard(
+                        option = AmorWidgetOption.GLANCE_LATEST_MOOD,
+                        icon = Icons.Default.Mood,
+                        testTag = "pin_widget_glance_latest_mood",
+                        onPin = { onPinWidget(AmorWidgetOption.GLANCE_LATEST_MOOD) }
+                    )
+                    WidgetOptionCard(
                         option = AmorWidgetOption.GLANCE_DISTANCE_MSG,
                         icon = Icons.Default.Explore,
                         testTag = "pin_widget_glance_distance",
@@ -304,7 +329,7 @@ private fun WidgetOptionCard(
                 ) {
                     Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     Text(
-                        option.title,
+                        stringResource(option.titleRes),
                         style = MaterialTheme.typography.titleSmall,
                         fontFamily = AmorDisplayLetterFont,
                         fontWeight = FontWeight.Bold
@@ -324,7 +349,7 @@ private fun WidgetOptionCard(
                 }
             }
             Text(
-                text = option.subtitle,
+                text = stringResource(option.subtitleRes),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

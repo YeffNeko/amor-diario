@@ -99,7 +99,9 @@ fun SupportCapsuleSection(
 
     val capsules = remember(savedMemories) {
         savedMemories.filter {
-            it.memoryType == "capsule" && !com.example.amordiario.data.ChristmasLogic.isChristmasGiftMemory(it)
+            it.memoryType == "capsule" &&
+                !com.example.amordiario.data.ChristmasLogic.isChristmasGiftMemory(it) &&
+                !com.example.amordiario.data.SurpriseEnvelopeLogic.isSurpriseEnvelope(it)
         }
     }
     val config = LocalConfiguration.current

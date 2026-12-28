@@ -63,6 +63,9 @@ import com.example.amordiario.data.PetGestureType
 import com.example.amordiario.data.PetLifecycleHelper
 import com.example.amordiario.data.PetOutfit
 import com.example.amordiario.data.RomanticSpotCategory
+import com.example.amordiario.data.SurpriseEnvelopeLogic
+import com.example.amordiario.data.SurpriseEnvelopeTheme
+import com.example.amordiario.data.SurpriseOccasionType
 import com.example.amordiario.data.SharedStreakLogic
 import com.example.amordiario.data.SharedStreakSummary
 import com.example.amordiario.data.SleepHelper
@@ -968,7 +971,9 @@ class LoveViewModel(
                     runCatching { preferences.cacheChristmasGifts(remoteGifts) }
                 }
                 val remoteCapsules = list.filter {
-                    it.memoryType == "capsule" && !ChristmasLogic.isChristmasGiftMemory(it)
+                    it.memoryType == "capsule" &&
+                        !ChristmasLogic.isChristmasGiftMemory(it) &&
+                        !SurpriseEnvelopeLogic.isSurpriseEnvelope(it)
                 }
                 if (remoteCapsules.isNotEmpty()) {
                     runCatching { preferences.cacheCapsules(remoteCapsules) }
@@ -1112,11 +1117,16 @@ class LoveViewModel(
                         )
                         if (notificationsEnabled.value) {
                             val isXmasGift = ChristmasLogic.isChristmasGiftMemory(newest)
+                            val isSurpriseEnv = SurpriseEnvelopeLogic.isSurpriseEnvelope(newest)
                             notificationManager.showActivityNotification(
                                 coupleId = activeCoupleId,
                                 targetCoupleIdFilter = activeCoupleId,
                                 tagKey = "mem_${newest.id}",
-                                title = if (isXmasGift) "🎁 Regalo de Navidad de $partnerName" else "${newest.emoji ?: "💌"} Nuevo recuerdo de $partnerName",
+                                title = when {
+                                    isXmasGift -> "🎁 Regalo de Navidad de $partnerName"
+                                    isSurpriseEnv -> tr(R.string.envelopes_notif_title_fmt, partnerName)
+                                    else -> "${newest.emoji ?: "💌"} Nuevo recuerdo de $partnerName"
+                                },
                                 body = newest.title
                             )
                         }
@@ -3781,6 +3791,91 @@ class LoveViewModel(
             emitSound(GameSoundEffect.CARD_OPEN)
             triggerHearts()
             _statusBanner.value = tr(R.string.vm_banner_capsule_opened)
+        }
+    }
+
+    fun saveSurpriseEnvelope(
+        title: String,
+        body: String,
+        theme: SurpriseEnvelopeTheme,
+        occasion: SurpriseOccasionType,
+        hideDateHint: Boolean
+    ) {
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        val cleanBody = body.trim()
+        if (cleanBody.isBlank()) return
+        val nowMs = System.currentTimeMillis()
+        val anniversaryMs = userProfile.value?.anniversaryMillis ?: 0L
+        val picked = SurpriseEnvelopeLogic.pickRandomSpecialDate(
+            occasion = occasion,
+            nowMillis = nowMs,
+            anniversaryMillis = anniversaryMs
+        )
+        val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+        val cleanTitle = title.trim().ifBlank { tr(R.string.envelopes_default_title) }
+        val category = SurpriseEnvelopeLogic.packCategory(theme, occasion, hideDateHint)
+        val locale = appContext.resources.configuration.locales[0] ?: Locale.getDefault()
+        val dateText = java.text.SimpleDateFormat("dd MMM yyyy", locale)
+            .format(java.util.Date(picked.unlockAtMillis))
+
+        viewModelScope.launch {
+            val res = repository.saveMemory(
+                coupleId = coupleId,
+                memberUids = members,
+                memoryType = SurpriseEnvelopeLogic.MEMORY_TYPE,
+                title = cleanTitle.take(160),
+                body = cleanBody.take(4000),
+                category = category,
+                emoji = theme.emoji,
+                eventTimestamp = picked.unlockAtMillis
+            )
+            if (res.isSuccess) {
+                recordGentleConnectionDay()
+                emitSound(GameSoundEffect.SUCCESS)
+                repository.awardPetCoins(coupleId, 15L)
+                triggerHearts()
+                _statusBanner.value = if (hideDateHint) {
+                    tr(R.string.envelopes_sealed_mystery_banner)
+                } else {
+                    tr(R.string.envelopes_sealed_date_banner_fmt, dateText)
+                }
+            } else {
+                emitSound(GameSoundEffect.ALERT)
+                _statusBanner.value = tr(R.string.capsule_saved_offline_banner)
+            }
+        }
+    }
+
+    fun openSurpriseEnvelope(memory: CoupleMemoryDoc) {
+        val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+            ?: return
+        if (memory.id.isBlank() || !SurpriseEnvelopeLogic.isSurpriseEnvelope(memory)) return
+        val nowMs = System.currentTimeMillis()
+        if (!SurpriseEnvelopeLogic.isUnlocked(memory, nowMs)) {
+            emitSound(AppSoundEffect.ALERT)
+            val daysLeft = SurpriseEnvelopeLogic.remainingDays(memory, nowMs)
+            val meta = SurpriseEnvelopeLogic.parseCategory(memory.category)
+            _statusBanner.value = if (meta.hideDateHint) {
+                tr(R.string.envelopes_locked_toast)
+            } else {
+                tr(R.string.envelopes_locked_banner_fmt, daysLeft.toInt())
+            }
+            return
+        }
+        if (SurpriseEnvelopeLogic.isOpened(memory)) return
+        viewModelScope.launch {
+            val res = repository.markCapsuleOpened(coupleId, memory.id)
+            if (res.isSuccess) {
+                recordGentleConnectionDay()
+                emitSound(GameSoundEffect.CARD_OPEN)
+                triggerHearts()
+                _statusBanner.value = tr(R.string.envelopes_opened_banner)
+            } else {
+                emitSound(GameSoundEffect.ALERT)
+            }
         }
     }
 

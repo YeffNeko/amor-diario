@@ -186,10 +186,12 @@ import com.example.amordiario.wear.WearActionBus
 import com.example.amordiario.wear.WearSummaryPayload
 import com.example.amordiario.widget.AmorWidgetOption
 import com.example.amordiario.widget.AmorWidgetProvider
+import com.example.amordiario.widget.AnniversaryCountdownGlanceReceiver
 import com.example.amordiario.widget.CoupleDaysGlanceReceiver
 import com.example.amordiario.widget.DaysTogetherWidgetProvider
 import com.example.amordiario.widget.DistanceMessageGlanceReceiver
 import com.example.amordiario.widget.FavoriteAnimalSoundsGlanceReceiver
+import com.example.amordiario.widget.LatestMoodGlanceReceiver
 import com.example.amordiario.widget.NoteItPhotoWidgetProvider
 import com.example.amordiario.widget.PetAndMoodWidgetProvider
 import com.example.amordiario.widget.PhotoLoveCounterWidgetProvider
@@ -423,6 +425,10 @@ class MainActivity : ComponentActivity() {
                                     AuthScreen(
                                         themePreset = themePreset,
                                         isDark = themePreset.isDark,
+                                        onSelectThemePreset = { preset ->
+                                            soundManager.play(AppSoundEffect.CHIP_SELECT)
+                                            rootScope.launch { preferences.setThemePreset(preset) }
+                                        },
                                         onAuthSuccess = { /* AuthStateListener emits Authenticated automatically */ }
                                     )
                                 }
@@ -1141,7 +1147,16 @@ private fun AuthenticatedAmorApp(
             lastMessagePreview = lastPreview,
             lastMessageAtMillis = lastMsgAt,
             themeKey = themePreset.key,
-            bondMode = bondMode.key
+            bondMode = bondMode.key,
+            selfName = myName,
+            selfMoodEmoji = selfStatus?.moodEmoji ?: "🥰",
+            selfMoodLabel = selfStatus?.moodLabel ?: "Feliz",
+            selfMoodNote = selfStatus?.moodNote.orEmpty(),
+            selfMoodAtMillis = selfStatus?.updatedAt?.toDate()?.time ?: 0L,
+            partnerMoodEmoji = partnerStatus?.moodEmoji ?: "💌",
+            partnerMoodLabel = partnerStatus?.moodLabel ?: "Pensando en ti",
+            partnerMoodNote = partnerStatus?.moodNote.orEmpty(),
+            partnerMoodAtMillis = partnerStatus?.updatedAt?.toDate()?.time ?: 0L
         )
     }
 
@@ -1392,6 +1407,8 @@ private fun AuthenticatedAmorApp(
         val providerClass = when (option) {
             AmorWidgetOption.PHOTO_LOVE_COUNTER -> PhotoLoveCounterWidgetProvider::class.java
             AmorWidgetOption.GLANCE_COUPLE_DAYS -> CoupleDaysGlanceReceiver::class.java
+            AmorWidgetOption.GLANCE_ANNIVERSARY_COUNTDOWN -> AnniversaryCountdownGlanceReceiver::class.java
+            AmorWidgetOption.GLANCE_LATEST_MOOD -> LatestMoodGlanceReceiver::class.java
             AmorWidgetOption.GLANCE_DISTANCE_MSG -> DistanceMessageGlanceReceiver::class.java
             AmorWidgetOption.GLANCE_HEARTBEAT -> QuickHeartbeatGlanceReceiver::class.java
             AmorWidgetOption.GLANCE_ANIMAL_SOUNDS -> FavoriteAnimalSoundsGlanceReceiver::class.java
@@ -1403,7 +1420,7 @@ private fun AuthenticatedAmorApp(
         val ok = AmorWidgetProvider.pinProvider(context, providerClass)
         Toast.makeText(
             context,
-            if (ok) context.getString(R.string.main_widget_pin_confirm_fmt, option.title)
+            if (ok) context.getString(R.string.main_widget_pin_confirm_fmt, context.getString(option.titleRes))
             else context.getString(R.string.main_widget_pin_manual),
             Toast.LENGTH_LONG
         ).show()
@@ -2066,6 +2083,12 @@ private fun AuthenticatedAmorApp(
                                     },
                                     onOpenSupportCapsule = { memory ->
                                         viewModel.openSupportCapsule(memory)
+                                    },
+                                    onSealSurpriseEnvelope = { title, body, theme, occasion, hideDateHint ->
+                                        viewModel.saveSurpriseEnvelope(title, body, theme, occasion, hideDateHint)
+                                    },
+                                    onOpenSurpriseEnvelope = { memory ->
+                                        viewModel.openSurpriseEnvelope(memory)
                                     },
                                     onUpdatePet = { species, petName, outfit, hDelta, eDelta, hungerDelta, fedNow, bonusXpDelta, forcedStatus, resetLifecycle, feedback ->
                                         viewModel.updatePet(

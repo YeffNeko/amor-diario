@@ -79,7 +79,9 @@ fun MilestonesTimelineSection(
     val whisperCount = remember(memories) { memories.count { it.memoryType == "whisper" } }
     val capsuleCount = remember(memories) {
         memories.count {
-            it.memoryType == "capsule" && !com.example.amordiario.data.ChristmasLogic.isChristmasGiftMemory(it)
+            it.memoryType == "capsule" &&
+                !com.example.amordiario.data.ChristmasLogic.isChristmasGiftMemory(it) &&
+                !com.example.amordiario.data.SurpriseEnvelopeLogic.isSurpriseEnvelope(it)
         }
     }
     val noteItCount = remember(memories) { memories.count { it.memoryType == "noteit" } }

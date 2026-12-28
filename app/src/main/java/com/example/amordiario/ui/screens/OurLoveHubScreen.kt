@@ -83,6 +83,8 @@ import com.example.amordiario.data.LoveMessage
 import com.example.amordiario.data.PetGestureType
 import com.example.amordiario.data.PetOutfit
 import com.example.amordiario.data.SleepRecordDoc
+import com.example.amordiario.data.SurpriseEnvelopeTheme
+import com.example.amordiario.data.SurpriseOccasionType
 import com.example.amordiario.data.UserProfileDoc
 import com.example.amordiario.ui.components.CouplePetCard
 import com.example.amordiario.ui.components.CoupleRecipesSection
@@ -93,6 +95,7 @@ import com.example.amordiario.ui.components.MilestonesTimelineSection
 import com.example.amordiario.ui.components.NoteItDrawingStudio
 import com.example.amordiario.ui.components.SleepTrackerPanel
 import com.example.amordiario.ui.components.SupportCapsuleSection
+import com.example.amordiario.ui.components.SurpriseEnvelopesSection
 import com.example.amordiario.ui.components.VoiceWhispersSection
 import com.example.amordiario.ui.components.rememberPlaySound
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
@@ -136,6 +139,8 @@ fun OurLoveHubScreen(
     onSaveVoiceWhisper: (title: String, moodHint: String?, audioBase64: String, durationSec: Long) -> Unit,
     onSaveSupportCapsule: (title: String, body: String, moodHint: String, unlockAtMillis: Long?) -> Unit,
     onOpenSupportCapsule: (CoupleMemoryDoc) -> Unit,
+    onSealSurpriseEnvelope: (title: String, body: String, theme: SurpriseEnvelopeTheme, occasion: SurpriseOccasionType, hideDateHint: Boolean) -> Unit = { _, _, _, _, _ -> },
+    onOpenSurpriseEnvelope: (CoupleMemoryDoc) -> Unit = {},
     onUpdatePet: (
         species: String,
         petName: String,
@@ -178,16 +183,16 @@ fun OurLoveHubScreen(
     val context = LocalContext.current
     val activeLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
     val playSound = rememberPlaySound()
-    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 10)) }
+    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 11)) }
     val tabsScrollState = rememberScrollState()
     LaunchedEffect(initialTab) {
-        selectedTab = initialTab.coerceIn(0, 10)
+        selectedTab = initialTab.coerceIn(0, 11)
     }
     LaunchedEffect(selectedTab) {
         if (selectedTab <= 1) {
             tabsScrollState.animateScrollTo(0)
         } else if (tabsScrollState.maxValue > 0) {
-            val targetPx = (tabsScrollState.maxValue * (selectedTab / 10f)).toInt()
+            val targetPx = (tabsScrollState.maxValue * (selectedTab / 11f)).toInt()
             tabsScrollState.animateScrollTo(targetPx)
         }
     }
@@ -254,6 +259,7 @@ fun OurLoveHubScreen(
                     stringResource(if (bondMode == BondMode.FRIENDS) R.string.hub_tab_plans else R.string.hub_tab_dates),
                     stringResource(R.string.hub_tab_whispers),
                     stringResource(R.string.hub_tab_capsules),
+                    stringResource(R.string.hub_tab_envelopes),
                     stringResource(R.string.hub_tab_jar),
                     stringResource(R.string.hub_tab_milestones),
                     stringResource(R.string.hub_tab_sleep)
@@ -589,6 +595,19 @@ fun OurLoveHubScreen(
                     }
 
                     8 -> {
+                        item {
+                            SurpriseEnvelopesSection(
+                                currentUserId = currentUserId,
+                                partnerName = partnerName,
+                                savedMemories = memories,
+                                onSealEnvelope = onSealSurpriseEnvelope,
+                                onOpenEnvelope = onOpenSurpriseEnvelope,
+                                onDeleteEnvelope = onDeleteMemory
+                            )
+                        }
+                    }
+
+                    9 -> {
                         if (jarNotes.isEmpty()) {
                             item {
                                 EmptyHubCard(
@@ -611,7 +630,7 @@ fun OurLoveHubScreen(
                         }
                     }
 
-                    9 -> {
+                    10 -> {
                         item {
                             MilestonesTimelineSection(
                                 daysTogether = daysTogether,
@@ -642,7 +661,7 @@ fun OurLoveHubScreen(
                         }
                     }
 
-                    10 -> {
+                    11 -> {
                         item {
                             SleepTrackerPanel(
                                 sleepLogs = sleepLogs,
@@ -668,7 +687,7 @@ fun OurLoveHubScreen(
             }
         }
 
-        if (selectedTab == 8 || selectedTab == 9) {
+        if (selectedTab == 9 || selectedTab == 10) {
             FloatingActionButton(
                 onClick = {
                     playSound(AppSoundEffect.CARD_OPEN)
@@ -687,7 +706,7 @@ fun OurLoveHubScreen(
     if (showAddDialog) {
         var title by remember { mutableStateOf("") }
         var body by remember { mutableStateOf("") }
-        val isStory = selectedTab == 9
+        val isStory = selectedTab == 10
         val defaultTitle = stringResource(
             if (isStory) R.string.hub_default_story_title else R.string.hub_default_note_title
         )

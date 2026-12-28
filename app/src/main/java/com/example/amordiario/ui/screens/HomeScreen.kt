@@ -801,157 +801,208 @@ fun HomeScreen(
             }
 
             else -> {
-                // Base / Pareja & Classic Themes: Clean Editorial Bento Card (no heavy gradient banner)
+                // Base / Pareja & Classic Themes: Warm Editorial Bento Card with subtle ambient glow
                 AmorGlassCard(
                     shape = amorCardShape(),
                     containerColor = MaterialTheme.colorScheme.surface,
                     modifier = cardModifier
                 ) {
-                    Column(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                            .background(
+                                UiBrush.radialGradient(
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.06f),
+                                        Color.Transparent
+                                    ),
+                                    radius = 520f
+                                )
+                            )
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
+                                Surface(
+                                    shape = pillShape,
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(if (memberCount >= 2) Color(0xFF10B981) else MaterialTheme.colorScheme.primary)
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                if (memberCount >= 2) R.string.home_status_connected_2_2 else R.string.home_status_private_room
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    onClick = { onToggleRelationshipMode(if (isNearbyMode) "distance" else "nearby") },
+                                    shape = pillShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.80f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)),
                                     modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(if (memberCount >= 2) Color(0xFF10B981) else MaterialTheme.colorScheme.primary)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("home_relationship_mode_chip")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = if (isNearbyMode) {
+                                                "🏡 " + stringResource(R.string.home_mode_nearby)
+                                            } else {
+                                                "🌍 " + stringResource(R.string.home_mode_distance)
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1.12f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.Bottom,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "$daysTogether",
+                                            style = MaterialTheme.typography.displayLarge.copy(
+                                                fontFamily = AmorDisplayLetterFont,
+                                                letterSpacing = (-1.5).sp
+                                            ),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Default.Favorite,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .padding(bottom = 12.dp)
+                                                .size(16.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(if (isFriends) R.string.home_days_friends else R.string.home_days_couple),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = AmorMetaSnasmFont),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+
+                                VerticalDivider(
+                                    modifier = Modifier
+                                        .height(58.dp)
+                                        .padding(horizontal = 12.dp),
+                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
                                 )
-                                Text(
-                                    text = stringResource(
-                                        if (memberCount >= 2) R.string.home_status_connected_2_2 else R.string.home_status_private_room
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        shape = amorSubcardShape(),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = stringResource(if (isNearbyMode) R.string.home_metric_wishes else R.string.home_metric_reunion),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = when {
+                                                    isNearbyMode -> "$pendingWishes"
+                                                    signedReunionDays == null -> "—"
+                                                    signedReunionDays < 0L -> "Pasada"
+                                                    signedReunionDays == 0L -> "¡Hoy!"
+                                                    else -> stringResource(R.string.home_days_short_fmt, daysToReunion)
+                                                },
+                                                style = MaterialTheme.typography.titleSmall.copy(fontFamily = AmorMetaSnasmFont),
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        shape = amorSubcardShape(),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = stringResource(if (isNearbyMode) R.string.home_metric_recipes else R.string.home_metric_distance),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = if (isNearbyMode) "$pendingRecipes" else (distanceKm?.let { "${it.roundToInt()} km" } ?: "GPS"),
+                                                style = MaterialTheme.typography.titleSmall.copy(fontFamily = AmorMetaSnasmFont),
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             Surface(
-                                onClick = { onToggleRelationshipMode(if (isNearbyMode) "distance" else "nearby") },
-                                shape = pillShape,
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)),
+                                onClick = onNavigateToDistance,
+                                shape = amorSubcardShape(),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("home_relationship_mode_chip")
+                                    .fillMaxWidth()
+                                    .testTag("home_distance_banner")
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = if (isNearbyMode) {
-                                            "🏡 " + stringResource(R.string.home_mode_nearby)
-                                        } else {
-                                            "🌍 " + stringResource(R.string.home_mode_distance)
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1.1f)) {
-                                Text(
-                                    text = "$daysTogether",
-                                    style = MaterialTheme.typography.displayLarge.copy(fontFamily = AmorDisplayLetterFont),
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = stringResource(if (isFriends) R.string.home_days_friends else R.string.home_days_couple),
-                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = AmorMetaSnasmFont),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold
+                                PartnerPulseRowContent(
+                                    partnerStatus = partnerStatus,
+                                    selfStatus = selfStatus,
+                                    bondMode = bondMode,
+                                    isFriends = isFriends,
+                                    pillShape = pillShape,
+                                    accentBadgeColor = MaterialTheme.colorScheme.surface
                                 )
                             }
-
-                            VerticalDivider(
-                                modifier = Modifier
-                                    .height(54.dp)
-                                    .padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                            )
-
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = stringResource(if (isNearbyMode) R.string.home_metric_wishes else R.string.home_metric_reunion),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = when {
-                                            isNearbyMode -> "$pendingWishes"
-                                            signedReunionDays == null -> "—"
-                                            signedReunionDays < 0L -> "Pasada"
-                                            signedReunionDays == 0L -> "¡Hoy!"
-                                            else -> stringResource(R.string.home_days_short_fmt, daysToReunion)
-                                        },
-                                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = AmorMetaSnasmFont),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = stringResource(if (isNearbyMode) R.string.home_metric_recipes else R.string.home_metric_distance),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = if (isNearbyMode) "$pendingRecipes" else (distanceKm?.let { "${it.roundToInt()} km" } ?: "GPS"),
-                                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = AmorMetaSnasmFont),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-
-                        Surface(
-                            onClick = onNavigateToDistance,
-                            shape = amorSubcardShape(),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("home_distance_banner")
-                        ) {
-                            PartnerPulseRowContent(
-                                partnerStatus = partnerStatus,
-                                selfStatus = selfStatus,
-                                bondMode = bondMode,
-                                isFriends = isFriends,
-                                pillShape = pillShape,
-                                accentBadgeColor = MaterialTheme.colorScheme.surface
-                            )
                         }
                     }
                 }
@@ -1209,19 +1260,31 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "📝 Nota rápida diaria",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Nota rápida diaria",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "$currentMoodEmoji $currentSlot",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     if (!partnerStatus?.moodNote.isNullOrBlank()) {
                         Surface(
-                            shape = pillShape,
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                            shape = amorSubcardShape(),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
@@ -1239,21 +1302,39 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedTextField(
-                            value = moodNoteDraft,
-                            onValueChange = { if (it.length <= 160) moodNoteDraft = it },
-                            singleLine = true,
-                            placeholder = {
-                                Text(
-                                    text = "¿Cómo te sientes hoy? (máx. 160)",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("home_mood_note_input")
-                        )
-                        Button(
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isGlass) 0.52f else 0.60f),
+                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            androidx.compose.foundation.text.BasicTextField(
+                                value = moodNoteDraft,
+                                onValueChange = { if (it.length <= 160) moodNoteDraft = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 13.dp)
+                                    .testTag("home_mood_note_input"),
+                                decorationBox = { innerTextField ->
+                                    if (moodNoteDraft.isEmpty()) {
+                                        Text(
+                                            text = "¿Cómo te sientes hoy?",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            )
+                        }
+                        Surface(
                             onClick = {
                                 soundManager?.play(AppSoundEffect.SUCCESS)
                                 onLogDailyMood(
@@ -1263,11 +1344,20 @@ fun HomeScreen(
                                     currentSlot
                                 )
                             },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
-                                .heightIn(min = 48.dp)
+                                .size(48.dp)
                                 .testTag("home_mood_note_save_btn")
                         ) {
-                            Text("Guardar", maxLines = 1)
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = "Guardar nota diaria",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1689,22 +1779,42 @@ fun HomeScreen(
                         }
                     }
 
+                    val hourOfDay = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+                    val timeGreeting = when {
+                        hourOfDay < 12 -> "Buenos días"
+                        hourOfDay < 19 -> "Buenas tardes"
+                        else -> "Buenas noches"
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (isPipBoy) "${myName.uppercase()} <> ${partnerDisplay.uppercase()}" else "$myName & $partnerDisplay",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = headerSubInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(end = 8.dp)
-                        )
+                                .padding(end = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            if (!isPipBoy && !isPokedex) {
+                                Text(
+                                    text = "$timeGreeting, $myName",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
+                                    color = if (isGlass) Color(0xFFE0F2FE).copy(alpha = 0.90f) else MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = if (isPipBoy) "${myName.uppercase()} <> ${partnerDisplay.uppercase()}" else "$myName & $partnerDisplay",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = headerSubInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
 
                         Surface(
                             shape = pillShape,
@@ -1869,8 +1979,8 @@ fun HomeScreen(
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             heroCard(Modifier.fillMaxWidth())
-                            quickMoodAndDatesStrip()
                             quickActionRow()
+                            quickMoodAndDatesStrip()
                         }
                         Column(
                             modifier = Modifier.weight(1f),
@@ -1894,8 +2004,8 @@ fun HomeScreen(
                 }
             } else {
                 item { heroCard(Modifier.fillMaxWidth()) }
-                item { quickMoodAndDatesStrip() }
                 item { quickActionRow() }
+                item { quickMoodAndDatesStrip() }
                 item {
                     BlindDailyQuestionCard(
                         currentUserId = currentUserId,
@@ -2589,7 +2699,16 @@ private fun PartnerPulseRowContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.weight(1f)
         ) {
-            Text(partnerStatus?.moodEmoji ?: bondMode.emoji, fontSize = 20.sp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(accentBadgeColor.copy(alpha = 0.90f))
+                    .border(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), CircleShape)
+            ) {
+                Text(partnerStatus?.moodEmoji ?: bondMode.emoji, fontSize = 19.sp)
+            }
             Column {
                 Text(
                     text = partnerStatus?.let { "${it.displayName}: ${it.moodLabel}" }
@@ -2749,7 +2868,21 @@ private fun HomeHubShortcutTile(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            icon()
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            isGlass -> Color.White.copy(alpha = 0.72f)
+                            isPipBoy -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                            else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        }
+                    )
+            ) {
+                icon()
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,

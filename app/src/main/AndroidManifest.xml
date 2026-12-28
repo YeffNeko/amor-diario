@@ -207,6 +207,31 @@
                 android:resource="@xml/glance_animal_sounds_widget_info" />
         </receiver>
 
+        <receiver
+            android:name=".widget.AnniversaryCountdownGlanceReceiver"
+            android:exported="false"
+            android:label="@string/widget_glance_anniversary_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glance_anniversary_countdown_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.LatestMoodGlanceReceiver"
+            android:exported="false"
+            android:label="@string/widget_glance_latest_mood_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glance_latest_mood_widget_info" />
+        </receiver>
+
     </application>
 
 </manifest>

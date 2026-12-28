@@ -62,7 +62,8 @@ object AnimalSoundSourcePolicy {
             return AnimalSoundSourceResolution.Cached(item.id)
         }
         if (hasBundledRaw) {
-            return AnimalSoundSourceResolution.BundledRaw(item.id, "animal_${item.id}")
+            val rawName = if (item.id == "foca") "pet_seal" else "animal_${item.id}"
+            return AnimalSoundSourceResolution.BundledRaw(item.id, rawName)
         }
         val url = item.audioUrl?.trim().takeIf { !it.isNullOrBlank() }
             ?: item.remoteUrl?.trim().takeIf { !it.isNullOrBlank() }
@@ -143,7 +144,8 @@ object AnimalSoundCatalog {
         "tiger" to "tigre",
         "bear" to "oso",
         "gray_bear" to "oso",
-        "eagle" to "aguila"
+        "eagle" to "aguila",
+        "seal" to "foca"
     )
 
     val all: List<AnimalSoundItem> = listOf(
@@ -166,7 +168,8 @@ object AnimalSoundCatalog {
         AnimalSoundItem("zorro", "Zorro", "salvajes", "🦊", soundLabel = "Yip pícaro", description = "Gritito ágil del bosque", accentColorArgb = 0xFFEA580CL),
         AnimalSoundItem("tigre", "Tigre", "salvajes", "🐯", soundLabel = "Rugido feroz", description = "Gruñido grave y poderoso", accentColorArgb = 0xFFDC2626L),
         AnimalSoundItem("oso", "Oso", "salvajes", "🐻", soundLabel = "Gruñido abrazable", description = "Sonido grave y protector", accentColorArgb = 0xFF78350FL),
-        AnimalSoundItem("aguila", "Águila", "aves", "🦅", soundLabel = "Grito de cumbre", description = "Llamado agudo en el cielo", accentColorArgb = 0xFF0284C7L, isPopular = true)
+        AnimalSoundItem("aguila", "Águila", "aves", "🦅", soundLabel = "Grito de cumbre", description = "Llamado agudo en el cielo", accentColorArgb = 0xFF0284C7L, isPopular = true),
+        AnimalSoundItem("foca", "Foca", "acuaticos", "🦭", soundLabel = "Arf arf marino", description = "Aplauso alegre y chapoteo tierno", accentColorArgb = 0xFF38BDF8L, isPopular = true)
     )
 
     private val byId: Map<String, AnimalSoundItem> = all.associateBy { it.id }

@@ -53,7 +53,28 @@ data class WidgetSnapshotState(
     val heartbeatFeedback: String,
     val heartbeatSentAtMillis: Long,
     val themeKey: String,
-    val bondMode: String
+    val bondMode: String,
+    val anniversaryMillis: Long = 0L,
+    val selfName: String = "Tú",
+    val selfMoodEmoji: String = "🥰",
+    val selfMoodLabel: String = "Feliz",
+    val selfMoodNote: String = "",
+    val selfMoodAtMillis: Long = 0L,
+    val partnerMoodEmoji: String = "💌",
+    val partnerMoodLabel: String = "Pensando en ti",
+    val partnerMoodNote: String = "",
+    val partnerMoodAtMillis: Long = 0L,
+    val moodWidgetFeedback: String = "",
+    val moodWidgetFeedbackAtMillis: Long = 0L
+)
+
+data class LatestMoodEntry(
+    val isPartner: Boolean,
+    val displayName: String,
+    val emoji: String,
+    val label: String,
+    val note: String,
+    val updatedAtMillis: Long
 )
 
 object GlanceWidgetThemeHelper {
@@ -72,7 +93,7 @@ object GlanceWidgetThemeHelper {
             max(1L, fallbackDays)
         }
         val sinceText = if (anniversaryMillis > 0L) {
-            "Desde ${com.example.amordiario.data.CalendarDateHelper.formatStoredDate(anniversaryMillis, "dd MMM yyyy", Locale("es", "ES"))}"
+            "Desde ${com.example.amordiario.data.CalendarDateHelper.formatStoredDate(anniversaryMillis, "dd MMM yyyy", Locale.forLanguageTag("es-ES"))}"
         } else {
             "Nuestra historia"
         }
@@ -113,8 +134,76 @@ object GlanceWidgetThemeHelper {
             heartbeatSentAtMillis = prefs.getLong(AmorWidgetProvider.KEY_HEARTBEAT_SENT_AT, 0L),
             themeKey = prefs.getString(AmorWidgetProvider.KEY_THEME_KEY, AmorThemePreset.ROSE_CLASSIC.key)
                 ?: AmorThemePreset.ROSE_CLASSIC.key,
-            bondMode = prefs.getString(AmorWidgetProvider.KEY_BOND_MODE, "couple") ?: "couple"
+            bondMode = prefs.getString(AmorWidgetProvider.KEY_BOND_MODE, "couple") ?: "couple",
+            anniversaryMillis = anniversaryMillis,
+            selfName = prefs.getString(AmorWidgetProvider.KEY_SELF_NAME, "Tú") ?: "Tú",
+            selfMoodEmoji = prefs.getString(AmorWidgetProvider.KEY_SELF_MOOD_EMOJI, "🥰") ?: "🥰",
+            selfMoodLabel = prefs.getString(AmorWidgetProvider.KEY_SELF_MOOD_LABEL, "Feliz") ?: "Feliz",
+            selfMoodNote = prefs.getString(AmorWidgetProvider.KEY_SELF_MOOD_NOTE, "") ?: "",
+            selfMoodAtMillis = prefs.getLong(AmorWidgetProvider.KEY_SELF_MOOD_AT, 0L),
+            partnerMoodEmoji = prefs.getString(AmorWidgetProvider.KEY_PARTNER_MOOD_EMOJI, "💌") ?: "💌",
+            partnerMoodLabel = prefs.getString(AmorWidgetProvider.KEY_PARTNER_MOOD_LABEL, "Pensando en ti") ?: "Pensando en ti",
+            partnerMoodNote = prefs.getString(AmorWidgetProvider.KEY_PARTNER_MOOD_NOTE, "") ?: "",
+            partnerMoodAtMillis = prefs.getLong(AmorWidgetProvider.KEY_PARTNER_MOOD_AT, 0L),
+            moodWidgetFeedback = prefs.getString(AmorWidgetProvider.KEY_MOOD_WIDGET_FEEDBACK, "") ?: "",
+            moodWidgetFeedbackAtMillis = prefs.getLong(AmorWidgetProvider.KEY_MOOD_WIDGET_FEEDBACK_AT, 0L)
         )
+    }
+
+    /**
+     * Always returns (partner mood, self mood) for widgets dedicated to the partner's latest mood.
+     */
+    fun resolvePartnerMoodPair(snapshot: WidgetSnapshotState): Pair<LatestMoodEntry, LatestMoodEntry> {
+        val partner = LatestMoodEntry(
+            isPartner = true,
+            displayName = snapshot.partnerName.ifBlank { "Mi Amor" },
+            emoji = snapshot.partnerMoodEmoji.ifBlank { "💌" },
+            label = snapshot.partnerMoodLabel.ifBlank { "Pensando en ti" },
+            note = snapshot.partnerMoodNote.trim(),
+            updatedAtMillis = snapshot.partnerMoodAtMillis
+        )
+        val self = LatestMoodEntry(
+            isPartner = false,
+            displayName = snapshot.selfName.ifBlank { "Tú" },
+            emoji = snapshot.selfMoodEmoji.ifBlank { "🥰" },
+            label = snapshot.selfMoodLabel.ifBlank { "Feliz" },
+            note = snapshot.selfMoodNote.trim(),
+            updatedAtMillis = snapshot.selfMoodAtMillis
+        )
+        return partner to self
+    }
+
+    /**
+     * Returns the pair (primary = most recently updated mood, secondary = other person's mood).
+     * When timestamps are equal or both unset, defaults to partner first for quick check-ins.
+     */
+    fun resolveLatestMoodPair(snapshot: WidgetSnapshotState): Pair<LatestMoodEntry, LatestMoodEntry> {
+        val (partner, self) = resolvePartnerMoodPair(snapshot)
+        return if (self.updatedAtMillis > partner.updatedAtMillis) {
+            self to partner
+        } else {
+            partner to self
+        }
+    }
+
+    fun resolveEffectivePalette(config: WidgetCustomConfig, themeKey: String): GlanceWidgetPalette {
+        return if (config.stylePreset == WidgetStylePreset.FOLLOW_APP) {
+            paletteForTheme(themeKey)
+        } else {
+            val tokens = WidgetCustomConfig.resolvePalette(config.stylePreset, themeKey)
+            GlanceWidgetPalette(
+                outerBg = Color(tokens.outerBgArgb),
+                cardBg = Color(tokens.cardBgArgb),
+                borderColor = Color(tokens.borderArgb),
+                primaryColor = Color(tokens.primaryArgb),
+                onPrimaryColor = Color(tokens.onPrimaryArgb),
+                titleColor = Color(tokens.titleArgb),
+                bodyColor = Color(tokens.bodyArgb),
+                chipBg = Color(tokens.chipBgArgb),
+                chipText = Color(tokens.chipTextArgb),
+                isGlass = tokens.isGlass
+            )
+        }
     }
 
     fun paletteForTheme(themeKey: String): GlanceWidgetPalette {
@@ -204,6 +293,66 @@ object GlanceWidgetThemeHelper {
                 chipText = Color(0xFF53F3FF),
                 isGlass = false
             )
+            AmorThemePreset.SPIDER_VERSE_RED.key -> GlanceWidgetPalette(
+                outerBg = Color(0xF512060A),
+                cardBg = Color(0xEB1E131B),
+                borderColor = Color(0xAAE62429),
+                primaryColor = Color(0xFFE62429),
+                onPrimaryColor = Color(0xFFF8F4F5),
+                titleColor = Color(0xFFF8F4F5),
+                bodyColor = Color(0xFFB8A3AA),
+                chipBg = Color(0xFF8E1126),
+                chipText = Color(0xFFF8F4F5),
+                isGlass = false
+            )
+            AmorThemePreset.SYMBIOTE_BLACK.key -> GlanceWidgetPalette(
+                outerBg = Color(0xFA050507),
+                cardBg = Color(0xF0101016),
+                borderColor = Color(0x66E8EDF2),
+                primaryColor = Color(0xFFE8EDF2),
+                onPrimaryColor = Color(0xFF090A0E),
+                titleColor = Color(0xFFF5F7FA),
+                bodyColor = Color(0xFF8D96A0),
+                chipBg = Color(0xFF15151B),
+                chipText = Color(0xFFE8EDF2),
+                isGlass = false
+            )
+            AmorThemePreset.RAINY_NIGHT.key -> GlanceWidgetPalette(
+                outerBg = Color(0xF50B1018),
+                cardBg = Color(0xEB141C27),
+                borderColor = Color(0x884FD1C5),
+                primaryColor = Color(0xFF4FD1C5),
+                onPrimaryColor = Color(0xFF042220),
+                titleColor = Color(0xFFEDF2F7),
+                bodyColor = Color(0xFF9FB0C4),
+                chipBg = Color(0xFF163042),
+                chipText = Color(0xFFE6F4F8),
+                isGlass = false
+            )
+            AmorThemePreset.WARM_SUNSET_DARK.key -> GlanceWidgetPalette(
+                outerBg = Color(0xF5120E0D),
+                cardBg = Color(0xEB1F1715),
+                borderColor = Color(0x88E07A5F),
+                primaryColor = Color(0xFFE07A5F),
+                onPrimaryColor = Color(0xFF280C05),
+                titleColor = Color(0xFFF7EFEC),
+                bodyColor = Color(0xFFBBA39C),
+                chipBg = Color(0xFF3B1E17),
+                chipText = Color(0xFFFBF0EC),
+                isGlass = false
+            )
+            AmorThemePreset.NIGHT_FOREST.key -> GlanceWidgetPalette(
+                outerBg = Color(0xF50A120F),
+                cardBg = Color(0xEB13201B),
+                borderColor = Color(0x8852B788),
+                primaryColor = Color(0xFF52B788),
+                onPrimaryColor = Color(0xFF052116),
+                titleColor = Color(0xFFECF4F0),
+                bodyColor = Color(0xFF9AB5A8),
+                chipBg = Color(0xFF19382C),
+                chipText = Color(0xFFE6F6EE),
+                isGlass = false
+            )
             else -> {
                 val preset = AmorThemePreset.fromKey(themeKey) ?: AmorThemePreset.ROSE_CLASSIC
                 if (preset.isDark) {
@@ -246,7 +395,23 @@ object GlanceWidgetThemeHelper {
             mins == 1L -> "Hace 1 min"
             mins < 60L -> "Hace $mins min"
             mins < 24L * 60L -> "Hace ${mins / 60L} h"
-            else -> SimpleDateFormat("dd MMM", Locale("es", "ES")).format(Date(timestampMillis))
+            else -> SimpleDateFormat("dd MMM", Locale.forLanguageTag("es-ES")).format(Date(timestampMillis))
+        }
+    }
+
+    fun formatRelativeMinutesLabel(context: Context, timestampMillis: Long): String {
+        if (timestampMillis <= 0L) return context.getString(com.example.amordiario.R.string.widget_glance_time_never)
+        val diffMs = (System.currentTimeMillis() - timestampMillis).coerceAtLeast(0L)
+        val mins = diffMs / 60_000L
+        return when {
+            mins < 1L -> context.getString(com.example.amordiario.R.string.widget_glance_time_now)
+            mins == 1L -> context.getString(com.example.amordiario.R.string.widget_glance_time_one_min)
+            mins < 60L -> context.getString(com.example.amordiario.R.string.widget_glance_time_mins, mins)
+            mins < 24L * 60L -> context.getString(com.example.amordiario.R.string.widget_glance_time_hours, mins / 60L)
+            else -> {
+                val locale = context.resources.configuration.locales.get(0) ?: Locale.getDefault()
+                SimpleDateFormat("dd MMM", locale).format(Date(timestampMillis))
+            }
         }
     }
 

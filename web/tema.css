@@ -3740,6 +3740,39 @@ html[data-animations="off"] .games-wheel-disc {
 .couple-pet-avatar.gesture-cuddle {
   transform: scale(1.06);
 }
+.couple-pet-avatar.is-sfx-playing .couple-pet-emoji {
+  animation: amor-pet-sfx-sway 460ms ease-in-out infinite;
+}
+.couple-pet-avatar.is-seal-playing {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.25), var(--shadow-card);
+}
+.couple-pet-avatar.is-seal-playing::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(56, 189, 248, 0.85);
+  pointer-events: none;
+  animation: amor-seal-aqua-ripple 680ms ease-out infinite;
+}
+.couple-pet-avatar.is-seal-playing .couple-pet-emoji {
+  animation: amor-seal-clap-sway 360ms cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+@keyframes amor-pet-sfx-sway {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
+  25% { transform: translateY(-5px) rotate(-6deg) scale(1.05); }
+  75% { transform: translateY(-5px) rotate(6deg) scale(1.05); }
+}
+@keyframes amor-seal-clap-sway {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
+  30% { transform: translateY(-8px) rotate(-11deg) scale(1.09); }
+  65% { transform: translateY(-7px) rotate(11deg) scale(1.08); }
+}
+@keyframes amor-seal-aqua-ripple {
+  0% { transform: scale(0.96); opacity: 0.9; }
+  100% { transform: scale(1.3); opacity: 0; }
+}
 .couple-pet-outfit {
   font-size: 1.6rem;
   line-height: 1;
@@ -3751,8 +3784,16 @@ html[data-animations="off"] .games-wheel-disc {
   animation: amor-pet-bob 1400ms ease-in-out infinite alternate;
 }
 html[data-animations="off"] .couple-pet-emoji,
-html[data-animations="off"] .couple-pet-avatar {
+html[data-animations="off"] .couple-pet-avatar,
+html[data-animations="off"] .couple-pet-avatar::after {
   animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .couple-pet-avatar.is-sfx-playing .couple-pet-emoji,
+  .couple-pet-avatar.is-seal-playing .couple-pet-emoji,
+  .couple-pet-avatar.is-seal-playing::after {
+    animation: none !important;
+  }
 }
 
 .couple-pet-bubble {

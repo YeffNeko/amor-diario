@@ -177,4 +177,82 @@ object CalendarDateHelper {
         val signed = signedDaysUntilReunion(reunionMillis, nowMillis, localTz) ?: return 0L
         return max(0L, signed)
     }
+
+    data class AnniversaryCountdownInfo(
+        val daysRemaining: Long,
+        val nextAnniversaryMillis: Long,
+        val upcomingYearNumber: Int,
+        val yearProgress: Float,
+        val isToday: Boolean
+    )
+
+    /**
+     * Computes countdown to the next calendar anniversary (annual occurrence of [anniversaryMillis]),
+     * handling leap-day Feb 29 safely and DST transitions via UTC noon math.
+     * Returns null when [anniversaryMillis] <= 0.
+     */
+    fun computeAnniversaryCountdown(
+        anniversaryMillis: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+        localTz: TimeZone = TimeZone.getDefault()
+    ): AnniversaryCountdownInfo? {
+        if (anniversaryMillis <= 0L) return null
+        val startYmd = if (anniversaryMillis % DAY_MS == 0L) {
+            extractYmd(anniversaryMillis, UTC_TZ)
+        } else {
+            extractYmd(anniversaryMillis, localTz)
+        }
+        val todayYmd = extractYmd(nowMillis, localTz)
+        val todayUtcNoon = ymdToNoonMillis(todayYmd, UTC_TZ)
+        val startUtcNoon = ymdToNoonMillis(startYmd, UTC_TZ)
+
+        // If the start date itself is still in the future, count down directly to it.
+        if (startUtcNoon > todayUtcNoon) {
+            val daysLeft = (startUtcNoon - todayUtcNoon) / DAY_MS
+            return AnniversaryCountdownInfo(
+                daysRemaining = daysLeft,
+                nextAnniversaryMillis = ymdToNoonMillis(startYmd, localTz),
+                upcomingYearNumber = 1,
+                yearProgress = 0f,
+                isToday = false
+            )
+        }
+
+        fun occurrenceForYear(year: Int): Ymd {
+            val cal = Calendar.getInstance(UTC_TZ).apply {
+                clear()
+                set(Calendar.YEAR, year)
+                set(Calendar.MONTH, startYmd.month0)
+                set(Calendar.DAY_OF_MONTH, 1)
+            }
+            val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+            return Ymd(year, startYmd.month0, startYmd.day.coerceAtMost(maxDay))
+        }
+
+        val thisYearOcc = occurrenceForYear(todayYmd.year)
+        val thisYearUtc = ymdToNoonMillis(thisYearOcc, UTC_TZ)
+
+        val (prevOcc, nextOcc) = if (thisYearUtc >= todayUtcNoon) {
+            occurrenceForYear(todayYmd.year - 1) to thisYearOcc
+        } else {
+            thisYearOcc to occurrenceForYear(todayYmd.year + 1)
+        }
+
+        val prevUtc = ymdToNoonMillis(prevOcc, UTC_TZ)
+        val nextUtc = ymdToNoonMillis(nextOcc, UTC_TZ)
+        val daysRemaining = max(0L, (nextUtc - todayUtcNoon) / DAY_MS)
+        val totalCycleDays = max(1L, (nextUtc - prevUtc) / DAY_MS)
+        val elapsedDays = (todayUtcNoon - prevUtc).coerceIn(0L, totalCycleDays * DAY_MS) / DAY_MS
+        val isToday = daysRemaining == 0L
+        val upcomingYear = max(1, nextOcc.year - startYmd.year)
+        val progress = if (isToday) 1f else (elapsedDays.toFloat() / totalCycleDays.toFloat()).coerceIn(0f, 1f)
+
+        return AnniversaryCountdownInfo(
+            daysRemaining = daysRemaining,
+            nextAnniversaryMillis = ymdToNoonMillis(nextOcc, localTz),
+            upcomingYearNumber = upcomingYear,
+            yearProgress = progress,
+            isToday = isToday
+        )
+    }
 }

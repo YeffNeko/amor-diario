@@ -45,6 +45,12 @@ fun isPipBoyTerminalTheme(): Boolean = LocalAmorThemePreset.current == AmorTheme
 fun isPokedexTheme(): Boolean = LocalAmorThemePreset.current == AmorThemePreset.POKEDEX_TRAINER
 
 @Composable
+fun isSpiderVerseTheme(): Boolean = LocalAmorThemePreset.current == AmorThemePreset.SPIDER_VERSE_RED
+
+@Composable
+fun isSymbioteTheme(): Boolean = LocalAmorThemePreset.current == AmorThemePreset.SYMBIOTE_BLACK
+
+@Composable
 fun liquidGlassSpecularBorder(alphaScale: Float = 1f): BorderStroke {
     return BorderStroke(
         width = 1.35.dp,
@@ -107,16 +113,34 @@ fun AmorGlassCard(
         val resolvedContainer = when {
             preset == AmorThemePreset.FALLOUT_VAULT3 -> Color(0xFF061309).copy(alpha = 0.95f)
             preset == AmorThemePreset.POKEDEX_TRAINER -> Color(0xFF121926).copy(alpha = 0.96f)
+            preset == AmorThemePreset.SPIDER_VERSE_RED -> Color(0xFF1E131B).copy(alpha = 0.96f)
+            preset == AmorThemePreset.SYMBIOTE_BLACK -> Color(0xFF101016).copy(alpha = 0.98f)
             preset == AmorThemePreset.ROSE_CLASSIC && !isDark -> MaterialTheme.colorScheme.surface
             else -> containerColor
         }
-        val topAccentBrush = Brush.horizontalGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.72f else 0.55f),
-                MaterialTheme.colorScheme.secondary.copy(alpha = if (isDark) 0.35f else 0.25f),
-                Color.Transparent
+        val topAccentBrush = when (preset) {
+            AmorThemePreset.SPIDER_VERSE_RED -> Brush.horizontalGradient(
+                colors = listOf(
+                    Color(0xFFE62429).copy(alpha = 0.85f),
+                    Color(0xFF2F6FE4).copy(alpha = 0.72f),
+                    Color.Transparent
+                )
             )
-        )
+            AmorThemePreset.SYMBIOTE_BLACK -> Brush.horizontalGradient(
+                colors = listOf(
+                    Color(0xFFE8EDF2).copy(alpha = 0.55f),
+                    Color(0xFF8B95A1).copy(alpha = 0.28f),
+                    Color.Transparent
+                )
+            )
+            else -> Brush.horizontalGradient(
+                colors = listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.72f else 0.55f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = if (isDark) 0.35f else 0.25f),
+                    Color.Transparent
+                )
+            )
+        }
         val wrappedContent: @Composable ColumnScope.() -> Unit = {
             Box(
                 modifier = Modifier
@@ -203,6 +227,14 @@ fun amorCardColors(defaultContainer: Color): CardColors {
             containerColor = Color(0xFF121926).copy(alpha = 0.96f),
             contentColor = MaterialTheme.colorScheme.onSurface
         )
+        LocalAmorThemePreset.current == AmorThemePreset.SPIDER_VERSE_RED -> CardDefaults.cardColors(
+            containerColor = Color(0xFF1E131B).copy(alpha = 0.96f),
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
+        LocalAmorThemePreset.current == AmorThemePreset.SYMBIOTE_BLACK -> CardDefaults.cardColors(
+            containerColor = Color(0xFF101016).copy(alpha = 0.98f),
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
         LocalAmorThemePreset.current == AmorThemePreset.ROSE_CLASSIC -> CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface
@@ -230,6 +262,24 @@ fun amorCardBorder(defaultBorder: BorderStroke? = null): BorderStroke? {
                 colors = listOf(
                     Color(0xFFFF3B4E).copy(alpha = 0.92f),
                     Color(0xFF00E5FF).copy(alpha = 0.86f)
+                )
+            )
+        )
+        preset == AmorThemePreset.SPIDER_VERSE_RED -> BorderStroke(
+            width = 1.25.dp,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFFE62429).copy(alpha = 0.72f),
+                    Color(0xFF2F6FE4).copy(alpha = 0.62f)
+                )
+            )
+        )
+        preset == AmorThemePreset.SYMBIOTE_BLACK -> BorderStroke(
+            width = 0.9.dp,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFFE8EDF2).copy(alpha = 0.34f),
+                    Color(0xFF8B95A1).copy(alpha = 0.16f)
                 )
             )
         )

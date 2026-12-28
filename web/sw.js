@@ -43,7 +43,32 @@ const APP_SHELL = [
   "./sounds/sfx_switch.wav",
   "./sounds/sfx_tap.wav",
   "./sounds/sfx_welcome.wav",
-  "./sounds/sfx_whisper.wav"
+  "./sounds/sfx_whisper.wav",
+  "./sounds/accion_alimentar.wav",
+  "./sounds/accion_banar.wav",
+  "./sounds/accion_dormir.wav",
+  "./sounds/accion_jugar.wav",
+  "./sounds/animal_aguila.mp3",
+  "./sounds/animal_buho.mp3",
+  "./sounds/animal_caballo.mp3",
+  "./sounds/animal_cerdo.mp3",
+  "./sounds/animal_delfin.mp3",
+  "./sounds/animal_elefante.mp3",
+  "./sounds/animal_gato.mp3",
+  "./sounds/animal_grillo.mp3",
+  "./sounds/animal_leon.mp3",
+  "./sounds/animal_lobo.mp3",
+  "./sounds/animal_mono.mp3",
+  "./sounds/animal_oso.mp3",
+  "./sounds/animal_oveja.mp3",
+  "./sounds/animal_pajaro.mp3",
+  "./sounds/animal_pato.mp3",
+  "./sounds/animal_perro.mp3",
+  "./sounds/animal_rana.mp3",
+  "./sounds/animal_tigre.mp3",
+  "./sounds/animal_vaca.mp3",
+  "./sounds/animal_zorro.mp3",
+  "./sounds/pet_seal.wav"
 ];
 
 self.addEventListener("install", (event) => {

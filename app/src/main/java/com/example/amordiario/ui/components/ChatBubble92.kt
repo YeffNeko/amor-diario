@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.data.AnimalSoundChatPayload
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import kotlin.math.abs
@@ -198,19 +200,100 @@ fun WhatsAppDoodleBackground(
     isDark: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val baseColor = if (isDark) {
-        androidx.compose.ui.graphics.lerp(
-            MaterialTheme.colorScheme.background,
-            MaterialTheme.colorScheme.surface,
-            0.36f
-        )
-    } else {
-        androidx.compose.ui.graphics.lerp(
-            MaterialTheme.colorScheme.surfaceVariant,
-            MaterialTheme.colorScheme.background,
-            0.42f
-        )
+    val themePreset = LocalAmorThemePreset.current
+    val baseColor = when (themePreset) {
+        AmorThemePreset.SPIDER_VERSE_RED -> Color(0xFF12060A)
+        AmorThemePreset.SYMBIOTE_BLACK -> Color(0xFF050507)
+        else -> if (isDark) {
+            androidx.compose.ui.graphics.lerp(
+                MaterialTheme.colorScheme.background,
+                MaterialTheme.colorScheme.surface,
+                0.36f
+            )
+        } else {
+            androidx.compose.ui.graphics.lerp(
+                MaterialTheme.colorScheme.surfaceVariant,
+                MaterialTheme.colorScheme.background,
+                0.42f
+            )
+        }
     }
+
+    if (themePreset == AmorThemePreset.SPIDER_VERSE_RED) {
+        // Static lightweight vector spiderweb pattern (4%-8% opacity) respecting reduced motion
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(baseColor)
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val topRightWeb = buildCornerWebPath(
+                        origin = Offset(w, 0f),
+                        startAngleDeg = 92f,
+                        endAngleDeg = 178f,
+                        maxRadius = minOf(w, h) * 0.62f,
+                        rings = 6,
+                        spokes = 7
+                    )
+                    val bottomLeftWeb = buildCornerWebPath(
+                        origin = Offset(0f, h),
+                        startAngleDeg = -88f,
+                        endAngleDeg = -2f,
+                        maxRadius = minOf(w, h) * 0.56f,
+                        rings = 6,
+                        spokes = 7
+                    )
+                    val midWeb = buildFullSpiderWebPath(
+                        center = Offset(w * 0.16f, h * 0.34f),
+                        maxRadius = minOf(w, h) * 0.24f,
+                        rings = 4,
+                        spokes = 10
+                    )
+                    val lowerMidWeb = buildFullSpiderWebPath(
+                        center = Offset(w * 0.86f, h * 0.68f),
+                        maxRadius = minOf(w, h) * 0.22f,
+                        rings = 4,
+                        spokes = 10
+                    )
+                    onDrawBehind {
+                        drawPath(topRightWeb, color = Color(0xFFE62429).copy(alpha = 0.075f), style = Stroke(1.2.dp.toPx()))
+                        drawPath(bottomLeftWeb, color = Color(0xFF2F6FE4).copy(alpha = 0.07f), style = Stroke(1.1.dp.toPx()))
+                        drawPath(midWeb, color = Color(0xFFF8F4F5).copy(alpha = 0.048f), style = Stroke(0.95.dp.toPx()))
+                        drawPath(lowerMidWeb, color = Color(0xFFE62429).copy(alpha = 0.05f), style = Stroke(0.95.dp.toPx()))
+                    }
+                }
+        )
+        return
+    }
+
+    if (themePreset == AmorThemePreset.SYMBIOTE_BLACK) {
+        // Static minimalist dark symbiote vein/web texture (4%-7% opacity) for high-contrast OLED
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(baseColor)
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val primaryVeins = buildSymbioteVeinPath(w, h)
+                    val subtleCornerWeb = buildCornerWebPath(
+                        origin = Offset(0f, 0f),
+                        startAngleDeg = 4f,
+                        endAngleDeg = 86f,
+                        maxRadius = minOf(w, h) * 0.48f,
+                        rings = 5,
+                        spokes = 6
+                    )
+                    onDrawBehind {
+                        drawPath(primaryVeins, color = Color(0xFFE8EDF2).copy(alpha = 0.058f), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round))
+                        drawPath(subtleCornerWeb, color = Color(0xFF8B95A1).copy(alpha = 0.046f), style = Stroke(0.95.dp.toPx()))
+                    }
+                }
+        )
+        return
+    }
+
     val doodleColor = if (isDark) {
         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     } else {
@@ -339,7 +422,15 @@ fun WhatsAppMetaInlineRow(
     failedDesc: String,
     modifier: Modifier = Modifier
 ) {
-    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
+    val themePreset = LocalAmorThemePreset.current
+    val mutedColor = when {
+        themePreset == AmorThemePreset.SPIDER_VERSE_RED && isMine ->
+            Color(0xFFF8F4F5).copy(alpha = 0.78f)
+        themePreset == AmorThemePreset.SYMBIOTE_BLACK ->
+            Color(0xFF8D96A0).copy(alpha = 0.92f)
+        isDarkSurface() -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
+    }
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -378,9 +469,11 @@ fun WhatsAppMetaInlineRow(
                     ChatDeliveryState.SEEN -> seenDesc
                     else -> sentDesc
                 },
-                tint = when (deliveryState) {
-                    ChatDeliveryState.FAILED -> MaterialTheme.colorScheme.error
-                    ChatDeliveryState.SEEN -> MaterialTheme.colorScheme.primary
+                tint = when {
+                    deliveryState == ChatDeliveryState.FAILED -> MaterialTheme.colorScheme.error
+                    deliveryState == ChatDeliveryState.SEEN && themePreset == AmorThemePreset.SPIDER_VERSE_RED ->
+                        Color(0xFF6AA8FF)
+                    deliveryState == ChatDeliveryState.SEEN -> MaterialTheme.colorScheme.primary
                     else -> mutedColor
                 },
                 modifier = Modifier.size(14.dp)
@@ -454,12 +547,17 @@ fun WhatsAppAnimalSoundNote(
             .clickable(onClick = onTogglePlay)
             .padding(vertical = 2.dp)
     ) {
+        val buttonFg = if (hasError) {
+            MaterialTheme.colorScheme.onError
+        } else {
+            MaterialTheme.colorScheme.onPrimary
+        }
         FilledIconButton(
             onClick = onTogglePlay,
             shape = CircleShape,
             colors = IconButtonDefaults.filledIconButtonColors(
                 containerColor = if (hasError) MaterialTheme.colorScheme.error else accentColor,
-                contentColor = if (hasError) MaterialTheme.colorScheme.onError else Color.White
+                contentColor = buttonFg
             ),
             modifier = Modifier
                 .size(48.dp)
@@ -468,7 +566,7 @@ fun WhatsAppAnimalSoundNote(
             when {
                 isLoading -> CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
-                    color = Color.White,
+                    color = buttonFg,
                     strokeWidth = 2.dp
                 )
                 hasError -> Icon(Icons.Default.Replay, contentDescription = "Reintentar sonido")

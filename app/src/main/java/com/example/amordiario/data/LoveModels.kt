@@ -51,6 +51,7 @@ object BondModeHelper {
 }
 
 enum class ThemeCategory(val title: String, val emoji: String) {
+    SPECIAL("Especiales", "🕷️"),
     COUPLE("Pareja", "💞"),
     SCENIC("Paisajes", "🏞️"),
     GAMING("Videojuegos", "🎮"),
@@ -65,6 +66,10 @@ enum class AmorThemePreset(
     val isDark: Boolean,
     val category: ThemeCategory
 ) {
+    // 2 Especiales de Spider-Man
+    SPIDER_VERSE_RED("spider_verse_red", "Spider-Verse Rojo", "🕷️", "Telaraña carmesí y azul urbano", true, ThemeCategory.SPECIAL),
+    SYMBIOTE_BLACK("symbiote_black", "Symbiote Negro", "🖤", "Venas oscuras y borde plateado OLED", true, ThemeCategory.SPECIAL),
+
     // 5 Clásicos originales
     ROSE_CLASSIC("rose_classic", "Rosa Clásico", "🌹", "Romántico luminoso", false, ThemeCategory.COUPLE),
     STARRY_NIGHT("starry_night", "Noche Estrellada", "🌌", "Oscuro con estrellas", true, ThemeCategory.SCENIC),
@@ -93,9 +98,14 @@ enum class AmorThemePreset(
     AURORA_BOREALIS("aurora_borealis", "Aurora Boreal", "🏔️", "Noche ártica con luces esmeralda", true, ThemeCategory.SCENIC),
     CHERRY_GARDEN("cherry_garden", "Jardín Sakura", "🌸", "Pétalos de cerezo y cielo claro", false, ThemeCategory.SCENIC),
     MOUNTAIN_CABIN("mountain_cabin", "Cabaña Nocturna", "🪵", "Bosque nocturno y luz de fogata", true, ThemeCategory.SCENIC),
-    LIQUID_GLASS("liquid_glass", "Liquid Glass", "💧", "Cristal líquido translúcido y reflejos iris", false, ThemeCategory.SCENIC);
+    LIQUID_GLASS("liquid_glass", "Liquid Glass", "💧", "Cristal líquido translúcido y reflejos iris", false, ThemeCategory.SCENIC),
+    RAINY_NIGHT("rainy_night", "Noche de Lluvia", "🌧️", "Azul sereno y acento turquesa", true, ThemeCategory.SCENIC),
+    WARM_SUNSET_DARK("warm_sunset_dark", "Atardecer Cálido", "🌇", "Terracota íntima y carbón suave", true, ThemeCategory.SCENIC),
+    NIGHT_FOREST("night_forest", "Bosque Nocturno", "🌲", "Pino profundo y salvia luminosa", true, ThemeCategory.SCENIC);
 
     companion object {
+        val specialPresets: List<AmorThemePreset> = listOf(SPIDER_VERSE_RED, SYMBIOTE_BLACK)
+
         fun fromKey(raw: String?): AmorThemePreset? =
             entries.firstOrNull { it.key == raw }
 

@@ -5,6 +5,8 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import com.example.amordiario.R
 import kotlinx.coroutines.CoroutineScope
@@ -86,6 +88,29 @@ class PetSfxPlayer(context: Context? = null) {
 
     @Volatile
     private var activeMediaPlayer: MediaPlayer? = null
+
+    @Volatile
+    private var activePlayingType: PetSfxType? = null
+
+    @Volatile
+    var onPlaybackChanged: ((PetSfxType?) -> Unit)? = null
+
+    private fun notifyPlayback(type: PetSfxType?) {
+        activePlayingType = type
+        val callback = onPlaybackChanged ?: return
+        val dispatched = runCatching {
+            val mainLooper = Looper.getMainLooper()
+            if (Looper.myLooper() == mainLooper) {
+                callback(type)
+            } else {
+                Handler(mainLooper).post { callback(type) }
+            }
+            true
+        }.getOrDefault(false)
+        if (!dispatched) {
+            runCatching { callback(type) }
+        }
+    }
 
     fun playSpecies(speciesKey: String?) {
         play(speciesSfxType(speciesKey))
@@ -193,10 +218,11 @@ class PetSfxPlayer(context: Context? = null) {
         PetSfxType.SPECIES_TIGER -> R.raw.animal_tigre
         PetSfxType.SPECIES_BEAR, PetSfxType.SPECIES_GRAY_BEAR -> R.raw.animal_oso
         PetSfxType.SPECIES_EAGLE -> R.raw.animal_aguila
+        PetSfxType.SPECIES_SEAL -> R.raw.pet_seal
         else -> 0
     }
 
-    private fun playRawClip(ctx: Context, resId: Int): Boolean {
+    private fun playRawClip(ctx: Context, type: PetSfxType, resId: Int): Boolean {
         return try {
             stopCurrent()
             val player = MediaPlayer()
@@ -220,16 +246,19 @@ class PetSfxPlayer(context: Context? = null) {
             val durationMs = runCatching { player.duration.toLong() }.getOrDefault(1500L)
                 .coerceIn(250L, 6000L)
             player.start()
+            notifyPlayback(type)
             try {
                 doneLatch.await(durationMs + 250L, java.util.concurrent.TimeUnit.MILLISECONDS)
             } catch (_: InterruptedException) {
             }
             if (activeMediaPlayer === player) {
                 activeMediaPlayer = null
+                notifyPlayback(null)
             }
             runCatching { player.release() }
             true
         } catch (_: Exception) {
+            notifyPlayback(null)
             false
         }
     }
@@ -238,7 +267,7 @@ class PetSfxPlayer(context: Context? = null) {
         if (released || isMuted || globalMuted) return
         val ctx = appContext
         val rawResId = if (ctx != null) rawResIdFor(type) else 0
-        if (ctx != null && rawResId != 0 && playRawClip(ctx, rawResId)) {
+        if (ctx != null && rawResId != 0 && playRawClip(ctx, type, rawResId)) {
             return
         }
         val sampleRate = 22_050
@@ -289,18 +318,22 @@ class PetSfxPlayer(context: Context? = null) {
             activeTrack = track
             track.write(pcm, 0, pcm.size)
             track.play()
+            notifyPlayback(type)
             val sleepMs = (totalSamples * 1000L / sampleRate) + 40L
             Thread.sleep(sleepMs)
             if (activeTrack === track) {
                 activeTrack = null
+                notifyPlayback(null)
             }
             track.release()
         } catch (_: Exception) {
+            notifyPlayback(null)
             // Audio device unavailable or released during playback
         }
     }
 
     fun stopCurrent() {
+        val hadActive = activeTrack != null || activeMediaPlayer != null || activePlayingType != null
         val t = activeTrack
         activeTrack = null
         try {
@@ -319,11 +352,15 @@ class PetSfxPlayer(context: Context? = null) {
             mp?.release()
         } catch (_: Exception) {
         }
+        if (hadActive) {
+            notifyPlayback(null)
+        }
     }
 
     fun release() {
         released = true
         stopCurrent()
+        onPlaybackChanged = null
         scope.cancel()
     }
 

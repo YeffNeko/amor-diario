@@ -10,6 +10,7 @@ import com.example.amordiario.call.CallType
 import com.example.amordiario.call.CoupleCallDoc
 import com.example.amordiario.wear.PhoneWearSyncManager
 import com.example.amordiario.wear.WearSummaryPayload
+import com.example.amordiario.widget.AmorWidgetProvider
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
@@ -3379,6 +3380,138 @@ class LoveRepository(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Wear background sync failed: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Reads latest user + couple member statuses from Firestore and updates the shared widget cache
+     * so home-screen Glance widgets stay current even when the app is closed.
+     */
+    suspend fun refreshPartnerMoodAndAnniversaryCacheInBackground(
+        context: Context
+    ): Result<Boolean> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return Result.success(false)
+        val appCtx = context.applicationContext
+        return try {
+            val userSnap = db.collection("users").document(uid).get().await()
+            val coupleId = userSnap.getString("coupleId").orEmpty().trim()
+            val myName = userSnap.getString("boyfriendName")
+                ?.trim()?.take(60)?.ifBlank { null }
+                ?: auth.currentUser?.displayName?.trim()?.take(60)?.ifBlank { null }
+                ?: "Tú"
+            val fallbackPartnerName = userSnap.getString("girlfriendNickname").orEmpty()
+                .ifBlank { userSnap.getString("girlfriendName").orEmpty() }
+                .ifBlank { "Mi Amor" }
+            val annivMillis = userSnap.getLong("anniversaryMillis") ?: 0L
+            val prefs = appCtx.getSharedPreferences(AmorWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
+
+            if (coupleId.isBlank()) {
+                prefs.edit()
+                    .putBoolean(AmorWidgetProvider.KEY_IS_LOGGED_IN, true)
+                    .putBoolean(AmorWidgetProvider.KEY_HAS_COUPLE, false)
+                    .putString(AmorWidgetProvider.KEY_SELF_NAME, myName)
+                    .putLong(AmorWidgetProvider.KEY_ANNIVERSARY_MILLIS, annivMillis)
+                    .commit()
+                return Result.success(true)
+            }
+
+            val roomSnap = db.collection("couples").document(coupleId).get().await()
+            if (!roomSnap.exists()) {
+                return Result.success(false)
+            }
+            val reunionMillis = roomSnap.getLong("reunionMillis") ?: userSnap.getLong("reunionMillis") ?: 0L
+            val members = db.collection("couples").document(coupleId)
+                .collection("members")
+                .whereArrayContains("memberUids", uid)
+                .get().await()
+                .toObjects(CoupleMemberStatusDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+
+            val selfStatus = members.firstOrNull { it.userId == uid }
+            val partnerStatus = members.firstOrNull { it.userId != uid }
+            val partnerName = partnerStatus?.displayName?.trim()?.take(40)?.ifBlank { null }
+                ?: fallbackPartnerName
+            val editor = prefs.edit()
+                .putBoolean(AmorWidgetProvider.KEY_IS_LOGGED_IN, true)
+                .putBoolean(AmorWidgetProvider.KEY_HAS_COUPLE, true)
+                .putString(AmorWidgetProvider.KEY_SELF_NAME, myName)
+                .putString(AmorWidgetProvider.KEY_PARTNER_NAME, partnerName)
+                .putLong(AmorWidgetProvider.KEY_ANNIVERSARY_MILLIS, annivMillis)
+                .putLong(AmorWidgetProvider.KEY_REUNION_MILLIS, reunionMillis)
+
+            if (selfStatus != null) {
+                editor
+                    .putString(AmorWidgetProvider.KEY_SELF_MOOD_EMOJI, selfStatus.moodEmoji.ifBlank { "🥰" })
+                    .putString(AmorWidgetProvider.KEY_SELF_MOOD_LABEL, selfStatus.moodLabel.ifBlank { "Feliz" })
+                    .putString(AmorWidgetProvider.KEY_SELF_MOOD_NOTE, selfStatus.moodNote.orEmpty())
+                    .putLong(AmorWidgetProvider.KEY_SELF_MOOD_AT, selfStatus.updatedAt?.toDate()?.time ?: 0L)
+            }
+            if (partnerStatus != null) {
+                val pEmoji = partnerStatus.moodEmoji.ifBlank { "💌" }
+                val pLabel = partnerStatus.moodLabel.ifBlank { "Pensando en ti" }
+                editor
+                    .putString(AmorWidgetProvider.KEY_PARTNER_MOOD_EMOJI, pEmoji)
+                    .putString(AmorWidgetProvider.KEY_PARTNER_MOOD_LABEL, pLabel)
+                    .putString(AmorWidgetProvider.KEY_PARTNER_MOOD_NOTE, partnerStatus.moodNote.orEmpty())
+                    .putLong(AmorWidgetProvider.KEY_PARTNER_MOOD_AT, partnerStatus.updatedAt?.toDate()?.time ?: 0L)
+                    .putString(AmorWidgetProvider.KEY_MOOD, "$pEmoji $pLabel")
+                if (!partnerStatus.avatarBase64.isNullOrBlank()) {
+                    editor.putString(AmorWidgetProvider.KEY_PARTNER_AVATAR_B64, partnerStatus.avatarBase64)
+                }
+            }
+            editor.commit()
+            Result.success(true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Widget mood/anniversary background refresh failed: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Sends a quick hug/affection reaction directly from a home-screen widget.
+     */
+    suspend fun sendWidgetQuickReactionInBackground(
+        emoji: String = "🫂",
+        messageText: String
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("Sin sesión"))
+        return try {
+            val userSnap = db.collection("users").document(uid).get().await()
+            val displayName = userSnap.getString("boyfriendName")
+                ?.trim()?.take(60)?.ifBlank { null }
+                ?: auth.currentUser?.displayName?.trim()?.take(60)?.ifBlank { null }
+                ?: "Tú"
+            val coupleId = userSnap.getString("coupleId").orEmpty().trim()
+            if (coupleId.isBlank()) {
+                return Result.failure(IllegalStateException("Sin sala vinculada"))
+            }
+            val roomSnap = db.collection("couples").document(coupleId).get().await()
+            if (!roomSnap.exists()) {
+                return Result.failure(IllegalStateException("Sala no encontrada"))
+            }
+            val memberUids = (roomSnap.get("memberUids") as? List<*>)
+                ?.mapNotNull { it as? String }
+                ?.take(2)
+                .orEmpty()
+                .ifEmpty { listOf(uid) }
+
+            sendVirtualHug(coupleId)
+            sendChatMessage(
+                coupleId = coupleId,
+                memberUids = memberUids,
+                senderName = displayName,
+                messageText = messageText.take(240),
+                stickerEmoji = emoji.ifBlank { "🫂" }.take(32),
+                msgType = "hug"
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Widget quick reaction failed: ${e.message}")
             Result.failure(e)
         }
     }

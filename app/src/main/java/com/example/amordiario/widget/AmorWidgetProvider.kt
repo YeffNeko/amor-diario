@@ -67,6 +67,17 @@ class AmorWidgetProvider : AppWidgetProvider() {
         const val KEY_HEARTBEAT_SENT_AT = "heartbeat_sent_at"
         const val KEY_THEME_KEY = "theme_key"
         const val KEY_BOND_MODE = "bond_mode"
+        const val KEY_SELF_NAME = "self_name"
+        const val KEY_SELF_MOOD_EMOJI = "self_mood_emoji"
+        const val KEY_SELF_MOOD_LABEL = "self_mood_label"
+        const val KEY_SELF_MOOD_NOTE = "self_mood_note"
+        const val KEY_SELF_MOOD_AT = "self_mood_at"
+        const val KEY_PARTNER_MOOD_EMOJI = "partner_mood_emoji"
+        const val KEY_PARTNER_MOOD_LABEL = "partner_mood_label"
+        const val KEY_PARTNER_MOOD_NOTE = "partner_mood_note"
+        const val KEY_PARTNER_MOOD_AT = "partner_mood_at"
+        const val KEY_MOOD_WIDGET_FEEDBACK = "mood_widget_feedback"
+        const val KEY_MOOD_WIDGET_FEEDBACK_AT = "mood_widget_feedback_at"
 
         private val glanceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -102,6 +113,11 @@ class AmorWidgetProvider : AppWidgetProvider() {
                     if (preset.isDark) {
                         val accent = when (preset) {
                             AmorThemePreset.POKEDEX_TRAINER -> Color.parseColor("#FF3B4E")
+                            AmorThemePreset.SPIDER_VERSE_RED -> Color.parseColor("#E62429")
+                            AmorThemePreset.SYMBIOTE_BLACK -> Color.parseColor("#E8EDF2")
+                            AmorThemePreset.RAINY_NIGHT -> Color.parseColor("#4FD1C5")
+                            AmorThemePreset.WARM_SUNSET_DARK -> Color.parseColor("#E07A5F")
+                            AmorThemePreset.NIGHT_FOREST -> Color.parseColor("#52B788")
                             AmorThemePreset.FALLOUT_VAULT4 -> Color.parseColor("#F6C62A")
                             AmorThemePreset.MINECRAFT_CRAFT -> Color.parseColor("#5EC95E")
                             AmorThemePreset.FORTNITE_PULSE -> Color.parseColor("#FF49B8")
@@ -163,7 +179,16 @@ class AmorWidgetProvider : AppWidgetProvider() {
             lastMessagePreview: String = "",
             lastMessageAtMillis: Long = 0L,
             themeKey: String = "rose_classic",
-            bondMode: String = "couple"
+            bondMode: String = "couple",
+            selfName: String = "Tú",
+            selfMoodEmoji: String = "🥰",
+            selfMoodLabel: String = "Feliz",
+            selfMoodNote: String = "",
+            selfMoodAtMillis: Long = 0L,
+            partnerMoodEmoji: String = "💌",
+            partnerMoodLabel: String = "Pensando en ti",
+            partnerMoodNote: String = "",
+            partnerMoodAtMillis: Long = 0L
         ) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit()
@@ -198,6 +223,15 @@ class AmorWidgetProvider : AppWidgetProvider() {
                 .putLong(KEY_LAST_MSG_AT, lastMessageAtMillis)
                 .putString(KEY_THEME_KEY, themeKey)
                 .putString(KEY_BOND_MODE, bondMode)
+                .putString(KEY_SELF_NAME, selfName)
+                .putString(KEY_SELF_MOOD_EMOJI, selfMoodEmoji)
+                .putString(KEY_SELF_MOOD_LABEL, selfMoodLabel)
+                .putString(KEY_SELF_MOOD_NOTE, selfMoodNote)
+                .putLong(KEY_SELF_MOOD_AT, selfMoodAtMillis)
+                .putString(KEY_PARTNER_MOOD_EMOJI, partnerMoodEmoji)
+                .putString(KEY_PARTNER_MOOD_LABEL, partnerMoodLabel)
+                .putString(KEY_PARTNER_MOOD_NOTE, partnerMoodNote)
+                .putLong(KEY_PARTNER_MOOD_AT, partnerMoodAtMillis)
                 .commit()
 
             if (!latestNoteItBase64.isNullOrBlank()) {
@@ -239,6 +273,17 @@ class AmorWidgetProvider : AppWidgetProvider() {
                 .putLong(KEY_LAST_MSG_AT, 0L)
                 .putString(KEY_HEARTBEAT_FEEDBACK, "")
                 .putLong(KEY_HEARTBEAT_SENT_AT, 0L)
+                .putString(KEY_SELF_NAME, "Tú")
+                .putString(KEY_SELF_MOOD_EMOJI, "🔒")
+                .putString(KEY_SELF_MOOD_LABEL, "Sin sesión activa")
+                .putString(KEY_SELF_MOOD_NOTE, "")
+                .putLong(KEY_SELF_MOOD_AT, 0L)
+                .putString(KEY_PARTNER_MOOD_EMOJI, "🔒")
+                .putString(KEY_PARTNER_MOOD_LABEL, "Sin sesión activa")
+                .putString(KEY_PARTNER_MOOD_NOTE, "")
+                .putLong(KEY_PARTNER_MOOD_AT, 0L)
+                .putString(KEY_MOOD_WIDGET_FEEDBACK, "")
+                .putLong(KEY_MOOD_WIDGET_FEEDBACK_AT, 0L)
                 .commit()
             refreshAllWidgets(context)
         }
@@ -259,6 +304,9 @@ class AmorWidgetProvider : AppWidgetProvider() {
                     CoupleDaysGlanceWidget().updateAll(appCtx)
                     DistanceMessageGlanceWidget().updateAll(appCtx)
                     QuickHeartbeatGlanceWidget().updateAll(appCtx)
+                    AnniversaryCountdownGlanceWidget().updateAll(appCtx)
+                    LatestMoodGlanceWidget().updateAll(appCtx)
+                    FavoriteAnimalSoundsGlanceWidget().updateAll(appCtx)
                 } catch (_: Throwable) {
                     // Ignore when launcher host is not ready
                 }

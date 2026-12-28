@@ -3,6 +3,7 @@ package com.example.amordiario.notifications
 import android.util.Log
 import com.example.amordiario.data.LovePreferences
 import com.example.amordiario.data.LoveRepository
+import com.example.amordiario.widget.WidgetSyncWorker
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -97,6 +98,7 @@ class AmorFirebaseMessagingService : FirebaseMessagingService() {
                     ?: data["body"]
                     ?: "Tienes una nueva actualización en Amor Diario."
                 notifManager.showDailyOrTestNotification(title = title, body = body)
+                runCatching { WidgetSyncWorker.enqueueOneShot(applicationContext) }
             }
         }
     }

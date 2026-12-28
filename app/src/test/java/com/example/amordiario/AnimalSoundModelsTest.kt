@@ -18,16 +18,17 @@ import java.io.File
 class AnimalSoundModelsTest {
 
     @Test
-    fun catalog_containsOfficial20AnimalsWithUniqueIdsAnd3dKeys() {
+    fun catalog_containsOfficial21AnimalsWithUniqueIdsAnd3dKeys() {
         val expectedIds = setOf(
             "perro", "gato", "leon", "lobo", "elefante",
             "mono", "pajaro", "buho", "vaca", "caballo",
             "oveja", "cerdo", "pato", "rana", "delfin",
-            "grillo", "zorro", "tigre", "oso", "aguila"
+            "grillo", "zorro", "tigre", "oso", "aguila",
+            "foca"
         )
         val all = AnimalSoundCatalog.all
-        assertEquals(20, all.size)
-        assertEquals(20, all.map { it.id }.toSet().size)
+        assertEquals(21, all.size)
+        assertEquals(21, all.map { it.id }.toSet().size)
         assertEquals(expectedIds, all.map { it.id }.toSet())
         assertTrue(all.all { it.asset3dKey.isNotBlank() && it.previewRes.isNotBlank() })
         assertTrue(all.all { it.emoji.isNotBlank() && it.category.isNotBlank() })
@@ -41,6 +42,8 @@ class AnimalSoundModelsTest {
         assertEquals("zorro", AnimalSoundCatalog.normalizeId("fox"))
         assertEquals("delfin", AnimalSoundCatalog.normalizeId("DOLPHIN"))
         assertEquals("aguila", AnimalSoundCatalog.normalizeId("eagle"))
+        assertEquals("foca", AnimalSoundCatalog.normalizeId("seal"))
+        assertNotNull(AnimalSoundCatalog.findById("foca"))
         assertNull(AnimalSoundCatalog.normalizeId("   "))
     }
 
@@ -70,7 +73,7 @@ class AnimalSoundModelsTest {
             filter = AnimalSoundFilter.AQUATIC,
             favorites = favs
         )
-        assertEquals(setOf("rana", "delfin"), aquatic.map { it.id }.toSet())
+        assertEquals(setOf("rana", "delfin", "foca"), aquatic.map { it.id }.toSet())
     }
 
     @Test
@@ -109,9 +112,9 @@ class AnimalSoundModelsTest {
     }
 
     @Test
-    fun chatAudioPicker_exposesFullOfficial20AnimalCatalog() {
+    fun chatAudioPicker_exposesFullOfficial21AnimalCatalog() {
         val pickerCatalog = AnimalSoundPickerPolicy.catalog()
-        assertEquals(20, pickerCatalog.size)
+        assertEquals(21, pickerCatalog.size)
         assertEquals(AnimalSoundCatalog.all.map { it.id }, pickerCatalog.map { it.id })
         assertTrue(pickerCatalog.all { it.asset3dKey.isNotBlank() && it.name.isNotBlank() })
     }
@@ -201,16 +204,18 @@ class AnimalSoundModelsTest {
         val rawDir = File(baseDir, "src/main/res/raw")
 
         for (item in AnimalSoundCatalog.all) {
-            val mp3 = File(rawDir, "animal_${item.id}.mp3")
-            assertTrue("Missing bundled audio for ${item.id}: ${mp3.path}", mp3.exists())
-            assertTrue("Empty bundled audio for ${item.id}", mp3.length() > 1024L)
+            val fileName = if (item.id == "foca") "pet_seal.wav" else "animal_${item.id}.mp3"
+            val audioFile = File(rawDir, fileName)
+            assertTrue("Missing bundled audio for ${item.id}: ${audioFile.path}", audioFile.exists())
+            assertTrue("Empty bundled audio for ${item.id}", audioFile.length() > 1024L)
         }
 
         val expectedActions = listOf(
             "accion_alimentar.wav",
             "accion_banar.wav",
             "accion_dormir.wav",
-            "accion_jugar.wav"
+            "accion_jugar.wav",
+            "pet_seal.wav"
         )
         for (fileName in expectedActions) {
             val wav = File(rawDir, fileName)

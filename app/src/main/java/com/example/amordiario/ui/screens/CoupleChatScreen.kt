@@ -180,6 +180,8 @@ import com.example.amordiario.ui.components.isDarkSurface
 import com.example.amordiario.ui.components.isLiquidGlassTheme
 import com.example.amordiario.ui.components.isPipBoyTerminalTheme
 import com.example.amordiario.ui.components.isPokedexTheme
+import com.example.amordiario.ui.components.isSpiderVerseTheme
+import com.example.amordiario.ui.components.isSymbioteTheme
 import com.example.amordiario.ui.components.liquidGlassChrome
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
 import com.example.amordiario.ui.components.rememberPlaySound
@@ -2018,7 +2020,7 @@ fun CoupleChatScreen(
                 OutlinedTextField(
                     value = editingDraft,
                     onValueChange = { if (it.length <= 4000) editingDraft = it },
-                    placeholder = { Text("Escribe el nuevo texto…") },
+                    placeholder = { Text(stringResource(R.string.chat_edit_message_placeholder)) },
                     singleLine = false,
                     minLines = 2,
                     maxLines = 6,
@@ -2470,6 +2472,8 @@ private fun ChatMessageBubble(
                 else -> null
             }
 
+            val isSpiderVerse = isSpiderVerseTheme()
+            val isSymbiote = isSymbioteTheme()
             Card(
                 shape = bubbleShape,
                 colors = CardDefaults.cardColors(containerColor = bubbleContainer),
@@ -2477,6 +2481,32 @@ private fun ChatMessageBubble(
                     isGlass -> liquidGlassSpecularBorder(0.85f)
                     isPipBoy -> amorCardBorder()
                     isFailedOutbox -> androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.62f))
+                    isSpiderVerse && isMine -> androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        Brush.linearGradient(
+                            listOf(
+                                Color(0xFFE62429).copy(alpha = 0.72f),
+                                Color(0xFF2F6FE4).copy(alpha = 0.56f)
+                            )
+                        )
+                    )
+                    isSpiderVerse -> androidx.compose.foundation.BorderStroke(
+                        0.9.dp,
+                        Brush.linearGradient(
+                            listOf(
+                                Color(0xFF2F6FE4).copy(alpha = 0.42f),
+                                Color(0xFFE62429).copy(alpha = 0.30f)
+                            )
+                        )
+                    )
+                    isSymbiote && isMine -> androidx.compose.foundation.BorderStroke(
+                        0.9.dp,
+                        Color(0xFFE8EDF2).copy(alpha = 0.28f)
+                    )
+                    isSymbiote -> androidx.compose.foundation.BorderStroke(
+                        0.85.dp,
+                        Color(0xFF8B95A1).copy(alpha = 0.22f)
+                    )
                     isHug -> androidx.compose.foundation.BorderStroke(0.9.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.26f))
                     isNoteIt -> androidx.compose.foundation.BorderStroke(0.9.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
                     isSpecialLetter || isQuizDuel || isVideoCall || isVoiceCall -> androidx.compose.foundation.BorderStroke(0.9.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.34f))

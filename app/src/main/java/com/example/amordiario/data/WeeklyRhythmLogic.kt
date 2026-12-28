@@ -374,7 +374,11 @@ object WeeklyRhythmLogic {
         val memberMoodCount = memberMoodUpdatedAtMillis.count { it in weekStartMs until weekEndMs }
         val moodsSharedCount = ephemeralMoodMemoriesCount + memberMoodCount
 
-        val allCapsules = memories.filter { it.memoryType == "capsule" && !ChristmasLogic.isChristmasGiftMemory(it) }
+        val allCapsules = memories.filter {
+            it.memoryType == "capsule" &&
+                !ChristmasLogic.isChristmasGiftMemory(it) &&
+                !SurpriseEnvelopeLogic.isSurpriseEnvelope(it)
+        }
         val unlockedCapsulesCount = allCapsules.count { it.openedAtMillis != null }
         val pendingTimedCapsulesCount = allCapsules.count { isCapsuleTimeLocked(it, nowMillis) }
 
@@ -458,7 +462,12 @@ object WeeklyRhythmLogic {
 
     fun encodeCapsulesCache(capsules: List<CoupleMemoryDoc>): String {
         return capsules
-            .filter { it.memoryType == "capsule" && !ChristmasLogic.isChristmasGiftMemory(it) && it.id.isNotBlank() }
+            .filter {
+                it.memoryType == "capsule" &&
+                    !ChristmasLogic.isChristmasGiftMemory(it) &&
+                    !SurpriseEnvelopeLogic.isSurpriseEnvelope(it) &&
+                    it.id.isNotBlank()
+            }
             .take(40)
             .joinToString("\u001E") { mem ->
                 val cleanTitle = mem.title.replace("\u001F", " ").replace("\u001E", " ").take(160)
@@ -509,12 +518,16 @@ object WeeklyRhythmLogic {
         cachedCapsules: List<CoupleMemoryDoc>
     ): List<CoupleMemoryDoc> {
         val liveCapsules = liveMemories.filter {
-            it.memoryType == "capsule" && !ChristmasLogic.isChristmasGiftMemory(it)
+            it.memoryType == "capsule" &&
+                !ChristmasLogic.isChristmasGiftMemory(it) &&
+                !SurpriseEnvelopeLogic.isSurpriseEnvelope(it)
         }
         val liveIds = liveCapsules.map { it.id }.toSet()
         val offlineOnly = cachedCapsules.filter { it.id !in liveIds }
         val nonCapsules = liveMemories.filter {
-            it.memoryType != "capsule" || ChristmasLogic.isChristmasGiftMemory(it)
+            it.memoryType != "capsule" ||
+                ChristmasLogic.isChristmasGiftMemory(it) ||
+                SurpriseEnvelopeLogic.isSurpriseEnvelope(it)
         }
         return nonCapsules + liveCapsules + offlineOnly
     }

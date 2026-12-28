@@ -110,6 +110,8 @@ import com.example.amordiario.util.PetSfxPlayer
 import com.example.amordiario.util.PetSfxType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.sin
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -174,12 +176,17 @@ fun CouplePetCard(
     val petSfxContext = LocalContext.current
     val sfxPlayer = remember(petSfxContext) { PetSfxPlayer(petSfxContext) }
     var sfxMuted by remember { mutableStateOf(false) }
+    var playingSfxType by remember(sfxPlayer) { mutableStateOf<PetSfxType?>(null) }
     val globalSoundEnabled = globalSoundManager?.soundEnabled ?: true
     LaunchedEffect(globalSoundEnabled) {
         sfxPlayer.globalMuted = !globalSoundEnabled
     }
-    DisposableEffect(Unit) {
-        onDispose { sfxPlayer.release() }
+    DisposableEffect(sfxPlayer) {
+        sfxPlayer.onPlaybackChanged = { playingSfxType = it }
+        onDispose {
+            sfxPlayer.onPlaybackChanged = null
+            sfxPlayer.release()
+        }
     }
 
     val remotePet91Doc = remember(memories) {
@@ -375,6 +382,33 @@ fun CouplePetCard(
         ),
         label = "pet_bob"
     )
+    val isSealPlaying = animationsEnabled && playingSfxType == PetSfxType.SPECIES_SEAL
+    val isSpeciesPlaying = animationsEnabled && playingSfxType in PetSfxPlayer.ALL_SPECIES_SFX
+    val sfxPulsePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (isSealPlaying) 640 else 780),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "pet_sfx_pulse"
+    )
+    val sfxWave = if (isSpeciesPlaying) sin(sfxPulsePhase * 2f * PI.toFloat()) else 0f
+    val sfxBounceOffset = when {
+        isSealPlaying -> -6.5f * kotlin.math.abs(sfxWave)
+        isSpeciesPlaying -> -3.5f * kotlin.math.abs(sfxWave)
+        else -> 0f
+    }
+    val sfxTilt = when {
+        isSealPlaying -> 9.5f * sfxWave
+        isSpeciesPlaying -> 4.5f * sfxWave
+        else -> 0f
+    }
+    val sfxScale = when {
+        isSealPlaying -> 1f + 0.08f * kotlin.math.abs(sfxWave)
+        isSpeciesPlaying -> 1f + 0.04f * kotlin.math.abs(sfxWave)
+        else -> 1f
+    }
     val idleBob = if (animationsEnabled) rawIdleBob else 0f
     val scaleAnim by animateFloatAsState(
         targetValue = when {
@@ -501,53 +535,72 @@ fun CouplePetCard(
                         }
                         .testTag("pet_avatar_tap")
                 ) {
+                    val sfxRingColor = if (isSealPlaying) Color(0xFF38BDF8) else MaterialTheme.colorScheme.primary
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(96.dp)
-                            .shadow(
-                                elevation = 8.dp,
-                                shape = CircleShape,
-                                ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-                                spotColor = Color.Black.copy(alpha = 0.28f)
-                            )
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.56f)
-                                    )
-                                )
-                            )
-                            .border(
-                                width = 1.6.dp,
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = 0.55f),
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.36f)
-                                    )
-                                ),
-                                shape = CircleShape
-                            )
+                        modifier = Modifier.size(104.dp)
                     ) {
+                        if (isSpeciesPlaying) {
+                            Box(
+                                modifier = Modifier
+                                    .size(96.dp)
+                                    .scale(1f + sfxPulsePhase * if (isSealPlaying) 0.28f else 0.18f)
+                                    .border(
+                                        width = if (isSealPlaying) 2.5.dp else 1.8.dp,
+                                        color = sfxRingColor.copy(alpha = (1f - sfxPulsePhase) * if (isSealPlaying) 0.85f else 0.55f),
+                                        shape = CircleShape
+                                    )
+                            )
+                        }
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .offset(y = if (computed.status == "deceased") 0.dp else idleBob.dp)
-                                .scale(scaleAnim)
-                                .rotate(tiltAnim)
+                                .size(96.dp)
+                                .shadow(
+                                    elevation = 8.dp,
+                                    shape = CircleShape,
+                                    ambientColor = (if (isSealPlaying) Color(0xFF38BDF8) else MaterialTheme.colorScheme.primary).copy(alpha = 0.28f),
+                                    spotColor = Color.Black.copy(alpha = 0.28f)
+                                )
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                                            if (isSealPlaying) Color(0xFF38BDF8).copy(alpha = 0.28f)
+                                            else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.56f)
+                                        )
+                                    )
+                                )
+                                .border(
+                                    width = if (isSealPlaying) 2.2.dp else 1.6.dp,
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.White.copy(alpha = 0.55f),
+                                            (if (isSealPlaying) Color(0xFF38BDF8) else MaterialTheme.colorScheme.primary).copy(alpha = if (isSealPlaying) 0.82f else 0.36f)
+                                        )
+                                    ),
+                                    shape = CircleShape
+                                )
                         ) {
-                            CustomPetCanvas(
-                                species = species,
-                                outfit = outfit,
-                                stage = computed.stage,
-                                status = computed.status,
-                                activeAction = effectiveAction.key,
-                                isSick = pet91.isSick,
-                                animPhase = animPhase,
-                                sizeDp = 82.dp
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .offset(y = (if (computed.status == "deceased") 0f else idleBob + sfxBounceOffset).dp)
+                                    .scale(scaleAnim * sfxScale)
+                                    .rotate(tiltAnim + sfxTilt)
+                            ) {
+                                CustomPetCanvas(
+                                    species = species,
+                                    outfit = outfit,
+                                    stage = computed.stage,
+                                    status = computed.status,
+                                    activeAction = effectiveAction.key,
+                                    isSick = pet91.isSick,
+                                    animPhase = animPhase,
+                                    sizeDp = 82.dp
+                                )
+                            }
                         }
                     }
 

@@ -51,6 +51,8 @@ fun RomanticBackground(
         quietMode && resolvedPreset.isDark ->
             Triple(Color(0xFF0E121B), Color(0xFF151B28), Color(0xFF101520))
         else -> when (resolvedPreset) {
+            AmorThemePreset.SPIDER_VERSE_RED -> Triple(Color(0xFF12060A), Color(0xFF1A0B12), Color(0xFF12060A))
+            AmorThemePreset.SYMBIOTE_BLACK -> Triple(Color(0xFF050507), Color(0xFF0A0A0F), Color(0xFF050507))
             AmorThemePreset.STARRY_NIGHT -> Triple(Color(0xFF0E081F), Color(0xFF1F0C36), Color(0xFF140B24))
             AmorThemePreset.LAVENDER -> Triple(Color(0xFFF6EEFF), Color(0xFFECE0FF), Color(0xFFFDF9FF))
             AmorThemePreset.SUNSET -> Triple(Color(0xFFFFEFE6), Color(0xFFFFDDD0), Color(0xFFFFF8F2))
@@ -71,6 +73,9 @@ fun RomanticBackground(
             AmorThemePreset.CHERRY_GARDEN -> Triple(Color(0xFFFFEDF4), Color(0xFFFCE5EE), Color(0xFFFFF9FB))
             AmorThemePreset.MOUNTAIN_CABIN -> Triple(Color(0xFF120F0D), Color(0xFF241B15), Color(0xFF14110F))
             AmorThemePreset.LIQUID_GLASS -> Triple(Color(0xFF1648B8), Color(0xFF0284C7), Color(0xFF5B21B6))
+            AmorThemePreset.RAINY_NIGHT -> Triple(Color(0xFF0B1018), Color(0xFF101A26), Color(0xFF0B1018))
+            AmorThemePreset.WARM_SUNSET_DARK -> Triple(Color(0xFF120E0D), Color(0xFF1E1412), Color(0xFF120E0D))
+            AmorThemePreset.NIGHT_FOREST -> Triple(Color(0xFF0A120F), Color(0xFF101E19), Color(0xFF0A120F))
         }
     }
 
@@ -79,6 +84,8 @@ fun RomanticBackground(
     val bottomColor by animateColorAsState(targetValue = targetBottom, animationSpec = tween(450), label = "bg_bottom")
 
     val orbColorPrimary = when (resolvedPreset) {
+        AmorThemePreset.SPIDER_VERSE_RED -> Color(0xFFE62429).copy(alpha = 0.09f)
+        AmorThemePreset.SYMBIOTE_BLACK -> Color(0xFFE8EDF2).copy(alpha = 0.035f)
         AmorThemePreset.STARRY_NIGHT -> Color(0xFFFF4081).copy(alpha = 0.14f)
         AmorThemePreset.LAVENDER -> Color(0xFF9C4DCC).copy(alpha = 0.15f)
         AmorThemePreset.SUNSET -> Color(0xFFFF7043).copy(alpha = 0.16f)
@@ -99,9 +106,14 @@ fun RomanticBackground(
         AmorThemePreset.CHERRY_GARDEN -> Color(0xFFFF80AB).copy(alpha = 0.16f)
         AmorThemePreset.MOUNTAIN_CABIN -> Color(0xFFFF8F3F).copy(alpha = 0.15f)
         AmorThemePreset.LIQUID_GLASS -> Color(0xFF38BDF8).copy(alpha = 0.48f)
+        AmorThemePreset.RAINY_NIGHT -> Color(0xFF4FD1C5).copy(alpha = 0.08f)
+        AmorThemePreset.WARM_SUNSET_DARK -> Color(0xFFE07A5F).copy(alpha = 0.09f)
+        AmorThemePreset.NIGHT_FOREST -> Color(0xFF52B788).copy(alpha = 0.09f)
     }
 
     val orbColorSecondary = when (resolvedPreset) {
+        AmorThemePreset.SPIDER_VERSE_RED -> Color(0xFF2F6FE4).copy(alpha = 0.08f)
+        AmorThemePreset.SYMBIOTE_BLACK -> Color(0xFF8B95A1).copy(alpha = 0.03f)
         AmorThemePreset.STARRY_NIGHT -> Color(0xFFFFD54F).copy(alpha = 0.12f)
         AmorThemePreset.LAVENDER -> Color(0xFFF48FB1).copy(alpha = 0.14f)
         AmorThemePreset.SUNSET -> Color(0xFFFFB74D).copy(alpha = 0.16f)
@@ -122,6 +134,9 @@ fun RomanticBackground(
         AmorThemePreset.CHERRY_GARDEN -> Color(0xFF81C784).copy(alpha = 0.14f)
         AmorThemePreset.MOUNTAIN_CABIN -> Color(0xFF66BB8A).copy(alpha = 0.12f)
         AmorThemePreset.LIQUID_GLASS -> Color(0xFFC084FC).copy(alpha = 0.42f)
+        AmorThemePreset.RAINY_NIGHT -> Color(0xFF63B3ED).copy(alpha = 0.07f)
+        AmorThemePreset.WARM_SUNSET_DARK -> Color(0xFFF2CC8F).copy(alpha = 0.06f)
+        AmorThemePreset.NIGHT_FOREST -> Color(0xFF74C69D).copy(alpha = 0.07f)
     }
 
     val drift: Float = if (animationsEnabled) {
@@ -174,6 +189,37 @@ fun RomanticBackground(
                         onDrawBehind {
                             drawPath(scanlinePath, color = Color(0xFF39FF14).copy(alpha = 0.085f), style = Stroke(1f))
                             drawPath(gridPath, color = Color(0xFF39FF14).copy(alpha = 0.05f), style = Stroke(1f))
+                        }
+                    }
+            )
+        } else if (resolvedPreset == AmorThemePreset.SPIDER_VERSE_RED) {
+            // Static lightweight vector spiderweb corner accents (4%-7% opacity)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val w = size.width
+                        val h = size.height
+                        val maxR = minOf(w, h) * 0.56f
+                        val redWebPath = buildCornerWebPath(origin = Offset(w, 0f), startAngleDeg = 95f, endAngleDeg = 175f, maxRadius = maxR)
+                        val blueWebPath = buildCornerWebPath(origin = Offset(0f, h), startAngleDeg = -85f, endAngleDeg = -5f, maxRadius = maxR * 0.88f)
+                        onDrawBehind {
+                            drawPath(redWebPath, color = Color(0xFFE62429).copy(alpha = 0.065f), style = Stroke(width = 1.2f))
+                            drawPath(blueWebPath, color = Color(0xFF2F6FE4).copy(alpha = 0.055f), style = Stroke(width = 1.1f))
+                        }
+                    }
+            )
+        } else if (resolvedPreset == AmorThemePreset.SYMBIOTE_BLACK) {
+            // Static minimalist OLED symbiote vein tendrils (4%-6% opacity)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val w = size.width
+                        val h = size.height
+                        val veinPath = buildSymbioteVeinPath(w, h)
+                        onDrawBehind {
+                            drawPath(veinPath, color = Color(0xFFE8EDF2).copy(alpha = 0.048f), style = Stroke(width = 1.25f))
                         }
                     }
             )
@@ -337,3 +383,111 @@ fun RomanticBackground(
         content()
     }
 }
+
+internal fun buildCornerWebPath(
+    origin: Offset,
+    startAngleDeg: Float,
+    endAngleDeg: Float,
+    maxRadius: Float,
+    rings: Int = 5,
+    spokes: Int = 6
+): Path = Path().apply {
+    val safeSpokes = spokes.coerceAtLeast(3)
+    val safeRings = rings.coerceAtLeast(2)
+    val spokeAngles = FloatArray(safeSpokes) { i ->
+        val t = i.toFloat() / (safeSpokes - 1)
+        Math.toRadians((startAngleDeg + (endAngleDeg - startAngleDeg) * t).toDouble()).toFloat()
+    }
+    // Radial spokes
+    for (angle in spokeAngles) {
+        moveTo(origin.x, origin.y)
+        lineTo(
+            origin.x + cos(angle) * maxRadius,
+            origin.y + sin(angle) * maxRadius
+        )
+    }
+    // Scalloped concentric rings
+    for (r in 1..safeRings) {
+        val radius = maxRadius * (r.toFloat() / safeRings)
+        for (i in 0 until safeSpokes - 1) {
+            val a1 = spokeAngles[i]
+            val a2 = spokeAngles[i + 1]
+            val x1 = origin.x + cos(a1) * radius
+            val y1 = origin.y + sin(a1) * radius
+            val x2 = origin.x + cos(a2) * radius
+            val y2 = origin.y + sin(a2) * radius
+            val midAngle = (a1 + a2) * 0.5f
+            val sag = radius * 0.86f
+            val cx = origin.x + cos(midAngle) * sag
+            val cy = origin.y + sin(midAngle) * sag
+            moveTo(x1, y1)
+            quadraticTo(cx, cy, x2, y2)
+        }
+    }
+}
+
+internal fun buildFullSpiderWebPath(
+    center: Offset,
+    maxRadius: Float,
+    rings: Int = 4,
+    spokes: Int = 10
+): Path = Path().apply {
+    val safeSpokes = spokes.coerceAtLeast(6)
+    val safeRings = rings.coerceAtLeast(2)
+    val angles = FloatArray(safeSpokes) { i ->
+        (2.0 * Math.PI * i / safeSpokes).toFloat()
+    }
+    for (angle in angles) {
+        moveTo(center.x, center.y)
+        lineTo(
+            center.x + cos(angle) * maxRadius,
+            center.y + sin(angle) * maxRadius
+        )
+    }
+    for (r in 1..safeRings) {
+        val radius = maxRadius * (r.toFloat() / safeRings)
+        for (i in 0 until safeSpokes) {
+            val a1 = angles[i]
+            val a2 = angles[(i + 1) % safeSpokes]
+            val x1 = center.x + cos(a1) * radius
+            val y1 = center.y + sin(a1) * radius
+            val x2 = center.x + cos(a2) * radius
+            val y2 = center.y + sin(a2) * radius
+            val midAngle = a1 + (Math.PI.toFloat() / safeSpokes)
+            val sag = radius * 0.84f
+            moveTo(x1, y1)
+            quadraticTo(
+                center.x + cos(midAngle) * sag,
+                center.y + sin(midAngle) * sag,
+                x2,
+                y2
+            )
+        }
+    }
+}
+
+internal fun buildSymbioteVeinPath(w: Float, h: Float): Path = Path().apply {
+    // Minimalist organic symbiote tendrils from top-left, top-right, and lower edges
+    moveTo(0f, h * 0.08f)
+    cubicTo(w * 0.18f, h * 0.14f, w * 0.12f, h * 0.28f, w * 0.30f, h * 0.34f)
+    moveTo(w * 0.14f, h * 0.18f)
+    quadraticTo(w * 0.28f, h * 0.12f, w * 0.38f, h * 0.22f)
+    moveTo(w * 0.18f, h * 0.26f)
+    quadraticTo(w * 0.14f, h * 0.39f, w * 0.22f, h * 0.46f)
+
+    moveTo(w, h * 0.16f)
+    cubicTo(w * 0.82f, h * 0.24f, w * 0.90f, h * 0.40f, w * 0.72f, h * 0.48f)
+    moveTo(w * 0.86f, h * 0.28f)
+    quadraticTo(w * 0.74f, h * 0.20f, w * 0.66f, h * 0.29f)
+
+    moveTo(w * 0.04f, h * 0.84f)
+    cubicTo(w * 0.22f, h * 0.72f, w * 0.36f, h * 0.80f, w * 0.50f, h * 0.66f)
+    moveTo(w * 0.24f, h * 0.76f)
+    quadraticTo(w * 0.28f, h * 0.88f, w * 0.42f, h * 0.92f)
+
+    moveTo(w, h * 0.74f)
+    cubicTo(w * 0.80f, h * 0.68f, w * 0.76f, h * 0.86f, w * 0.58f, h * 0.88f)
+    moveTo(w * 0.82f, h * 0.76f)
+    quadraticTo(w * 0.88f, h * 0.88f, w * 0.78f, h * 0.96f)
+}
+

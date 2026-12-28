@@ -1171,6 +1171,39 @@ function renderPetTab(ctx) {
     })
   ]);
 
+  const syncAvatarSfxClasses = (playingKind) => {
+    const k = String(playingKind || "").trim().toLowerCase();
+    const isSeal = (k === "seal" || k === "foca") && pet.species.id === "seal";
+    const isActiveSpecies = Boolean(
+      k && (k === pet.species.id || isSeal)
+    );
+    avatarBtn.classList.toggle("is-sfx-playing", isActiveSpecies);
+    avatarBtn.classList.toggle("is-seal-playing", isSeal);
+  };
+  try {
+    if (typeof window.__amorCouplePetSfxUnsub === "function") {
+      window.__amorCouplePetSfxUnsub();
+      window.__amorCouplePetSfxUnsub = null;
+    }
+    const initialKind = window.__amorPetBridge?.sfx?.getPlayingKind?.() || null;
+    syncAvatarSfxClasses(initialKind);
+    const onSfxChange = (ev) => {
+      if (!avatarBtn.isConnected && !document.body.contains(avatarBtn)) {
+        if (window.__amorCouplePetSfxUnsub === cleanup) {
+          cleanup();
+        }
+        return;
+      }
+      syncAvatarSfxClasses(ev?.detail?.kind || null);
+    };
+    const cleanup = () => {
+      window.removeEventListener("amor-pet-sfx-change", onSfxChange);
+      if (window.__amorCouplePetSfxUnsub === cleanup) window.__amorCouplePetSfxUnsub = null;
+    };
+    window.addEventListener("amor-pet-sfx-change", onSfxChange);
+    window.__amorCouplePetSfxUnsub = cleanup;
+  } catch { /* ignore */ }
+
   const mainCard = el("div", { class: "card couple-pet-stage" }, [
     el("div", { class: "couple-card-head" }, [
       el("div", {}, [

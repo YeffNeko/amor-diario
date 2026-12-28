@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.amordiario.R
+import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.data.BondMode
 import com.example.amordiario.data.NavCapsuleAccentPreset
 import com.example.amordiario.data.NavCapsuleConfig
@@ -181,6 +182,9 @@ fun AmorNavCapsule3D(
     onSelectTab: (NavDestination) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val currentPreset = LocalAmorThemePreset.current
+    val isSpiderVerse = currentPreset == AmorThemePreset.SPIDER_VERSE_RED
+    val isSymbiote = currentPreset == AmorThemePreset.SYMBIOTE_BLACK
     val style = config.style
     val isFlatGlass = style == NavCapsuleStyle.FLAT_GLASS
     val isCompact = style == NavCapsuleStyle.COMPACT
@@ -199,6 +203,8 @@ fun AmorNavCapsule3D(
         isFlatGlass -> Color.Transparent
         isPipBoyTheme -> activeAccent.copy(alpha = 0.55f)
         isPokedexTheme -> Color(0xFF0A1729).copy(alpha = 0.92f)
+        isSpiderVerse -> Color(0xFF0B0306).copy(alpha = 0.92f)
+        isSymbiote -> Color(0xFF000000).copy(alpha = 0.95f)
         isDarkTheme -> Color.Black.copy(alpha = if (isCompact) 0.42f else 0.62f)
         else -> lerp(
             activeAccent,
@@ -218,6 +224,18 @@ fun AmorNavCapsule3D(
             listOf(
                 Color(0xFF1A2942).copy(alpha = 0.96f),
                 Color(0xFF0F1A2C).copy(alpha = 0.98f)
+            )
+        )
+        isSpiderVerse -> Brush.verticalGradient(
+            listOf(
+                Color(0xFF23111B).copy(alpha = 0.97f),
+                Color(0xFF14090F).copy(alpha = 0.98f)
+            )
+        )
+        isSymbiote -> Brush.verticalGradient(
+            listOf(
+                Color(0xFF121218).copy(alpha = 0.98f),
+                Color(0xFF08080B).copy(alpha = 0.99f)
             )
         )
         isFlatGlass -> Brush.verticalGradient(
@@ -250,8 +268,12 @@ fun AmorNavCapsule3D(
     }
 
     val rimBorder = BorderStroke(
-        width = if (isFlatGlass) 1.dp else 1.4.dp,
-        brush = Brush.verticalGradient(
+        width = when {
+            isSymbiote -> 1.dp
+            isFlatGlass -> 1.dp
+            else -> 1.4.dp
+        },
+        brush = Brush.linearGradient(
             colors = when {
                 isPipBoyTheme -> listOf(
                     activeAccent.copy(alpha = 0.95f),
@@ -260,6 +282,15 @@ fun AmorNavCapsule3D(
                 isPokedexTheme -> listOf(
                     Color(0xFF00E5FF).copy(alpha = 0.85f),
                     Color(0xFFFF3B4E).copy(alpha = 0.55f)
+                )
+                isSpiderVerse -> listOf(
+                    Color(0xFFE62429).copy(alpha = 0.86f),
+                    Color(0xFF2F6FE4).copy(alpha = 0.72f)
+                )
+                isSymbiote -> listOf(
+                    Color(0xFFE8EDF2).copy(alpha = 0.42f),
+                    Color(0xFF8B95A1).copy(alpha = 0.22f),
+                    Color(0xFFE8EDF2).copy(alpha = 0.14f)
                 )
                 isFlatGlass -> listOf(
                     Color.White.copy(alpha = if (isDarkTheme) 0.28f else 0.88f),
@@ -292,6 +323,17 @@ fun AmorNavCapsule3D(
                 Color(0xFF00E5FF).copy(alpha = 0.9f),
                 Color.Transparent
             )
+            isSpiderVerse -> listOf(
+                Color.Transparent,
+                Color(0xFFE62429).copy(alpha = 0.85f),
+                Color(0xFF2F6FE4).copy(alpha = 0.82f),
+                Color.Transparent
+            )
+            isSymbiote -> listOf(
+                Color.Transparent,
+                Color(0xFFE8EDF2).copy(alpha = 0.58f),
+                Color.Transparent
+            )
             else -> listOf(
                 Color.Transparent,
                 Color.White.copy(alpha = if (isDarkTheme) 0.55f else 0.96f),
@@ -303,6 +345,8 @@ fun AmorNavCapsule3D(
     val shadowColor = when {
         isFlatGlass -> Color.Black.copy(alpha = if (isDarkTheme) 0.28f else 0.08f)
         isPokedexTheme -> Color(0xFF00E5FF).copy(alpha = 0.28f)
+        isSpiderVerse -> Color(0xFFE62429).copy(alpha = 0.24f)
+        isSymbiote -> Color.Black.copy(alpha = 0.85f)
         isPipBoyTheme -> activeAccent.copy(alpha = 0.30f)
         isDarkTheme -> Color.Black.copy(alpha = 0.65f)
         else -> activeAccent.copy(alpha = 0.26f)
@@ -432,6 +476,9 @@ private fun AmorNavCapsuleItem3D(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val currentPreset = LocalAmorThemePreset.current
+    val isSpiderVerse = currentPreset == AmorThemePreset.SPIDER_VERSE_RED
+    val isSymbiote = currentPreset == AmorThemePreset.SYMBIOTE_BLACK
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val isFlatGlass = style == NavCapsuleStyle.FLAT_GLASS
@@ -476,11 +523,15 @@ private fun AmorNavCapsuleItem3D(
         targetValue = when {
             selected && isPipBoyTheme -> MaterialTheme.colorScheme.onPrimary
             selected && isPokedexTheme -> Color(0xFF00E5FF)
+            selected && isSpiderVerse -> Color(0xFFF8F4F5)
+            selected && isSymbiote -> Color(0xFFF5F7FA)
             selected && accentOverride != null -> accentOverride
             selected && isDarkTheme -> MaterialTheme.colorScheme.onPrimaryContainer
             selected -> MaterialTheme.colorScheme.primary
             isPipBoyTheme -> activeAccent.copy(alpha = 0.86f)
             isPokedexTheme -> Color(0xFFCDE0F7)
+            isSpiderVerse -> Color(0xFFB8A3AA)
+            isSymbiote -> Color(0xFF8D96A0)
             isDarkTheme -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
             else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)
         },
@@ -492,6 +543,8 @@ private fun AmorNavCapsuleItem3D(
         isFlatGlass -> Color.Transparent
         isPipBoyTheme -> activeAccent.copy(alpha = 0.65f)
         isPokedexTheme -> Color(0xFF00E5FF).copy(alpha = 0.38f)
+        isSpiderVerse -> Color(0xFFE62429).copy(alpha = 0.42f)
+        isSymbiote -> Color(0xFF2B3038).copy(alpha = 0.65f)
         isDarkTheme -> activeAccent.copy(alpha = 0.45f)
         else -> activeAccent.copy(alpha = 0.28f)
     }
@@ -504,6 +557,18 @@ private fun AmorNavCapsuleItem3D(
             listOf(
                 Color(0xFFFF3B4E).copy(alpha = 0.42f),
                 Color(0xFF00E5FF).copy(alpha = 0.20f)
+            )
+        )
+        isSpiderVerse -> Brush.linearGradient(
+            listOf(
+                Color(0xFF8E1126).copy(alpha = 0.78f),
+                Color(0xFF193568).copy(alpha = 0.46f)
+            )
+        )
+        isSymbiote -> Brush.verticalGradient(
+            listOf(
+                Color(0xFF23252E).copy(alpha = 0.94f),
+                Color(0xFF13141A).copy(alpha = 0.96f)
             )
         )
         isFlatGlass -> Brush.verticalGradient(
@@ -533,16 +598,30 @@ private fun AmorNavCapsuleItem3D(
     }
 
     val activeBorder = BorderStroke(
-        width = 1.dp,
-        brush = Brush.verticalGradient(
-            colors = listOf(
-                when {
-                    isPokedexTheme -> Color(0xFF00E5FF).copy(alpha = 0.9f)
-                    isFlatGlass -> activeAccent.copy(alpha = if (isDarkTheme) 0.55f else 0.36f)
-                    else -> Color.White.copy(alpha = if (isDarkTheme) 0.48f else 1f)
-                },
-                activeAccent.copy(alpha = if (isDarkTheme) 0.45f else 0.34f)
-            )
+        width = if (isSpiderVerse) 1.25.dp else 1.dp,
+        brush = Brush.linearGradient(
+            colors = when {
+                isPokedexTheme -> listOf(
+                    Color(0xFF00E5FF).copy(alpha = 0.9f),
+                    activeAccent.copy(alpha = 0.45f)
+                )
+                isSpiderVerse -> listOf(
+                    Color(0xFFE62429).copy(alpha = 0.95f),
+                    Color(0xFF2F6FE4).copy(alpha = 0.85f)
+                )
+                isSymbiote -> listOf(
+                    Color(0xFFE8EDF2).copy(alpha = 0.56f),
+                    Color(0xFF8B95A1).copy(alpha = 0.28f)
+                )
+                isFlatGlass -> listOf(
+                    activeAccent.copy(alpha = if (isDarkTheme) 0.55f else 0.36f),
+                    activeAccent.copy(alpha = if (isDarkTheme) 0.45f else 0.34f)
+                )
+                else -> listOf(
+                    Color.White.copy(alpha = if (isDarkTheme) 0.48f else 1f),
+                    activeAccent.copy(alpha = if (isDarkTheme) 0.45f else 0.34f)
+                )
+            }
         )
     )
 
@@ -662,6 +741,9 @@ fun AmorNavRail3D(
     onSelectTab: (NavDestination) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val currentPreset = LocalAmorThemePreset.current
+    val isSpiderVerse = currentPreset == AmorThemePreset.SPIDER_VERSE_RED
+    val isSymbiote = currentPreset == AmorThemePreset.SYMBIOTE_BLACK
     val accentOverride = config.accentPreset.colorArgb?.let { Color(it) }
     val activeAccent = accentOverride ?: MaterialTheme.colorScheme.primary
     val isFlatGlass = config.style == NavCapsuleStyle.FLAT_GLASS
@@ -675,6 +757,8 @@ fun AmorNavRail3D(
     val railSurface = when {
         isPipBoyTheme -> MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
         isPokedexTheme -> Color(0xFF132238).copy(alpha = 0.96f)
+        isSpiderVerse -> Color(0xFF1A0C14).copy(alpha = 0.97f)
+        isSymbiote -> Color(0xFF0B0B10).copy(alpha = 0.98f)
         isFlatGlass -> if (isDarkTheme) MaterialTheme.colorScheme.surface.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.74f)
         isGlassTheme -> Color.White.copy(alpha = 0.62f)
         isDarkTheme -> MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
@@ -682,13 +766,26 @@ fun AmorNavRail3D(
     }
 
     val rimBorder = BorderStroke(
-        width = if (isFlatGlass) 1.dp else 1.3.dp,
-        brush = Brush.verticalGradient(
-            listOf(
-                if (isPokedexTheme) Color(0xFF00E5FF).copy(alpha = 0.85f)
-                else Color.White.copy(alpha = if (isDarkTheme) 0.34f else 0.96f),
-                activeAccent.copy(alpha = 0.25f)
-            )
+        width = if (isFlatGlass || isSymbiote) 1.dp else 1.3.dp,
+        brush = Brush.linearGradient(
+            when {
+                isPokedexTheme -> listOf(
+                    Color(0xFF00E5FF).copy(alpha = 0.85f),
+                    activeAccent.copy(alpha = 0.25f)
+                )
+                isSpiderVerse -> listOf(
+                    Color(0xFFE62429).copy(alpha = 0.86f),
+                    Color(0xFF2F6FE4).copy(alpha = 0.72f)
+                )
+                isSymbiote -> listOf(
+                    Color(0xFFE8EDF2).copy(alpha = 0.42f),
+                    Color(0xFF8B95A1).copy(alpha = 0.20f)
+                )
+                else -> listOf(
+                    Color.White.copy(alpha = if (isDarkTheme) 0.34f else 0.96f),
+                    activeAccent.copy(alpha = 0.25f)
+                )
+            }
         )
     )
 

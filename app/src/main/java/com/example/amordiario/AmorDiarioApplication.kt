@@ -5,6 +5,7 @@ import com.example.amordiario.data.AnimalSoundCacheRepository
 import com.example.amordiario.data.AnimalSoundPreferences
 import com.example.amordiario.data.LovePreferences
 import com.example.amordiario.sleep.AutoSleepMonitor
+import com.example.amordiario.widget.WidgetSyncWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,6 +18,7 @@ class AmorDiarioApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AutoSleepMonitor.ensureInitialized(this)
+        runCatching { WidgetSyncWorker.schedulePeriodic(this) }
         appScope.launch {
             runCatching {
                 LovePreferences(this@AmorDiarioApplication)

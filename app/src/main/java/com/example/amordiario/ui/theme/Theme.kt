@@ -464,7 +464,124 @@ private val LiquidGlassColorScheme = lightColorScheme(
     outline = Color(0xFF93C5FD)
 )
 
+// Spider-Verse Rojo (Especial)
+private val SpiderVerseRedColorScheme = darkColorScheme(
+    primary = Color(0xFFE62429),
+    onPrimary = Color(0xFFF8F4F5),
+    primaryContainer = Color(0xFF8E1126),
+    onPrimaryContainer = Color(0xFFF8F4F5),
+    secondary = Color(0xFF2F6FE4),
+    onSecondary = Color(0xFFF8F4F5),
+    secondaryContainer = Color(0xFF15284D),
+    onSecondaryContainer = Color(0xFFDCE8FF),
+    tertiary = Color(0xFF4F8BFF),
+    onTertiary = Color(0xFF061633),
+    tertiaryContainer = Color(0xFF19243A),
+    onTertiaryContainer = Color(0xFFE6EEFF),
+    background = Color(0xFF12060A),
+    onBackground = Color(0xFFF8F4F5),
+    surface = Color(0xFF1E131B),
+    onSurface = Color(0xFFF8F4F5),
+    surfaceVariant = Color(0xFF1E131B),
+    onSurfaceVariant = Color(0xFFB8A3AA),
+    outline = Color(0xFF5E3947)
+)
+
+// Symbiote Negro (Especial — Alto contraste OLED)
+private val SymbioteBlackColorScheme = darkColorScheme(
+    primary = Color(0xFFE8EDF2),
+    onPrimary = Color(0xFF090A0E),
+    primaryContainer = Color(0xFF15151B),
+    onPrimaryContainer = Color(0xFFF5F7FA),
+    secondary = Color(0xFF8B95A1),
+    onSecondary = Color(0xFF0B0D11),
+    secondaryContainer = Color(0xFF1A1C24),
+    onSecondaryContainer = Color(0xFFE4E9EE),
+    tertiary = Color(0xFFCBD4DF),
+    onTertiary = Color(0xFF0A0C10),
+    tertiaryContainer = Color(0xFF181A22),
+    onTertiaryContainer = Color(0xFFF0F4F8),
+    background = Color(0xFF050507),
+    onBackground = Color(0xFFF5F7FA),
+    surface = Color(0xFF101016),
+    onSurface = Color(0xFFF5F7FA),
+    surfaceVariant = Color(0xFF0E0E13),
+    onSurfaceVariant = Color(0xFF8D96A0),
+    outline = Color(0xFF404854)
+)
+
+// Noche de Lluvia
+private val RainyNightColorScheme = darkColorScheme(
+    primary = Color(0xFF4FD1C5),
+    onPrimary = Color(0xFF042220),
+    primaryContainer = Color(0xFF163042),
+    onPrimaryContainer = Color(0xFFE6F4F8),
+    secondary = Color(0xFF63B3ED),
+    onSecondary = Color(0xFF061E33),
+    secondaryContainer = Color(0xFF162B40),
+    onSecondaryContainer = Color(0xFFD9EEFF),
+    tertiary = Color(0xFF81E6D9),
+    onTertiary = Color(0xFF062624),
+    tertiaryContainer = Color(0xFF123035),
+    onTertiaryContainer = Color(0xFFD5F9F5),
+    background = Color(0xFF0B1018),
+    onBackground = Color(0xFFEDF2F7),
+    surface = Color(0xFF141C27),
+    onSurface = Color(0xFFEDF2F7),
+    surfaceVariant = Color(0xFF141C27),
+    onSurfaceVariant = Color(0xFF9FB0C4),
+    outline = Color(0xFF35475E)
+)
+
+// Atardecer Cálido
+private val WarmSunsetDarkColorScheme = darkColorScheme(
+    primary = Color(0xFFE07A5F),
+    onPrimary = Color(0xFF280C05),
+    primaryContainer = Color(0xFF3B1E17),
+    onPrimaryContainer = Color(0xFFFBF0EC),
+    secondary = Color(0xFFF2CC8F),
+    onSecondary = Color(0xFF2C1E05),
+    secondaryContainer = Color(0xFF3A2918),
+    onSecondaryContainer = Color(0xFFFFEBD0),
+    tertiary = Color(0xFFD98A73),
+    onTertiary = Color(0xFF2A0F08),
+    tertiaryContainer = Color(0xFF321E1A),
+    onTertiaryContainer = Color(0xFFF8E5DF),
+    background = Color(0xFF120E0D),
+    onBackground = Color(0xFFF7EFEC),
+    surface = Color(0xFF1F1715),
+    onSurface = Color(0xFFF7EFEC),
+    surfaceVariant = Color(0xFF1F1715),
+    onSurfaceVariant = Color(0xFFBBA39C),
+    outline = Color(0xFF57423C)
+)
+
+// Bosque Nocturno
+private val NightForestColorScheme = darkColorScheme(
+    primary = Color(0xFF52B788),
+    onPrimary = Color(0xFF052116),
+    primaryContainer = Color(0xFF19382C),
+    onPrimaryContainer = Color(0xFFE6F6EE),
+    secondary = Color(0xFF74C69D),
+    onSecondary = Color(0xFF082417),
+    secondaryContainer = Color(0xFF173327),
+    onSecondaryContainer = Color(0xFFD6F2E4),
+    tertiary = Color(0xFF95D5B2),
+    onTertiary = Color(0xFF0A2418),
+    tertiaryContainer = Color(0xFF162D23),
+    onTertiaryContainer = Color(0xFFDCF6E8),
+    background = Color(0xFF0A120F),
+    onBackground = Color(0xFFECF4F0),
+    surface = Color(0xFF13201B),
+    onSurface = Color(0xFFECF4F0),
+    surfaceVariant = Color(0xFF13201B),
+    onSurfaceVariant = Color(0xFF9AB5A8),
+    outline = Color(0xFF2F4A3E)
+)
+
 fun colorSchemeForPreset(preset: AmorThemePreset): ColorScheme = when (preset) {
+    AmorThemePreset.SPIDER_VERSE_RED -> SpiderVerseRedColorScheme
+    AmorThemePreset.SYMBIOTE_BLACK -> SymbioteBlackColorScheme
     AmorThemePreset.ROSE_CLASSIC -> RoseLightColorScheme
     AmorThemePreset.STARRY_NIGHT -> StarryDarkColorScheme
     AmorThemePreset.LAVENDER -> LavenderColorScheme
@@ -485,6 +602,9 @@ fun colorSchemeForPreset(preset: AmorThemePreset): ColorScheme = when (preset) {
     AmorThemePreset.CHERRY_GARDEN -> CherryGardenColorScheme
     AmorThemePreset.MOUNTAIN_CABIN -> MountainCabinColorScheme
     AmorThemePreset.LIQUID_GLASS -> LiquidGlassColorScheme
+    AmorThemePreset.RAINY_NIGHT -> RainyNightColorScheme
+    AmorThemePreset.WARM_SUNSET_DARK -> WarmSunsetDarkColorScheme
+    AmorThemePreset.NIGHT_FOREST -> NightForestColorScheme
 }
 
 fun applyAccentAndQuietMode(

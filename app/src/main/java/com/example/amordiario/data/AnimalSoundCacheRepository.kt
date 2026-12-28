@@ -1,6 +1,7 @@
 package com.example.amordiario.data
 
 import android.content.Context
+import com.example.amordiario.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +65,7 @@ class AnimalSoundCacheRepository(context: Context) {
     private fun bundledRawResId(soundId: String): Int {
         val safe = soundId.trim().lowercase().replace(Regex("[^a-z0-9_]"), "")
         if (safe.isBlank()) return 0
+        if (safe == "foca") return R.raw.pet_seal
         return appContext.resources.getIdentifier("animal_$safe", "raw", appContext.packageName)
     }
 
@@ -128,7 +130,8 @@ class AnimalSoundCacheRepository(context: Context) {
         return runCatching {
             if (!cacheDir.exists()) cacheDir.mkdirs()
             val tempFile = File(cacheDir, "$soundId.tmp")
-            val targetFile = fileFor(soundId, extension = "mp3")
+            val ext = if (soundId == "foca") "wav" else "mp3"
+            val targetFile = fileFor(soundId, extension = ext)
             appContext.resources.openRawResource(rawResId).use { input ->
                 FileOutputStream(tempFile).use { output ->
                     input.copyTo(output)

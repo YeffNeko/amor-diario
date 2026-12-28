@@ -73,6 +73,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.res.stringResource
+import com.example.amordiario.R
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -306,7 +308,7 @@ fun SendInvasionDialog(
                     value = reaction,
                     onValueChange = { reaction = it.take(60) },
                     label = { Text("Reacción corta (opcional)") },
-                    placeholder = { Text("Ej: ¡Llegué a saludar!") },
+                    placeholder = { Text(stringResource(R.string.invasion_message_placeholder)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()

@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.LocalContext
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
@@ -37,6 +38,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.example.amordiario.MainActivity
+import com.example.amordiario.R
 import com.example.amordiario.data.AnimalSoundCatalog
 import com.example.amordiario.data.AnimalSoundItem
 import com.example.amordiario.data.AnimalSoundPreferences
@@ -135,7 +137,7 @@ class FavoriteAnimalSoundsGlanceWidget : GlanceAppWidget() {
                 AnimalSoundsWidgetContent(
                     favorites = topFavorites,
                     palette = palette,
-                    statusText = if (showFeedback) feedback else "Toca para reproducir",
+                    statusText = if (showFeedback) feedback else appContext.getString(R.string.widget_glance_animal_sounds_tap_play),
                     hasHighlightStatus = showFeedback,
                     openAppIntent = openAppIntent
                 )
@@ -172,8 +174,9 @@ class FavoriteAnimalSoundsGlanceWidget : GlanceAppWidget() {
                         .clickable(actionStartActivity(openAppIntent)),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val context = LocalContext.current
                     Text(
-                        text = "🐾 Sonidos Favoritos",
+                        text = context.getString(R.string.widget_glance_animal_sounds_header),
                         style = TextStyle(
                             color = ColorProvider(palette.titleColor),
                             fontSize = 12.sp,

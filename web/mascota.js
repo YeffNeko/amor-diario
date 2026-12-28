@@ -223,11 +223,81 @@ const SPECIES_SFX_PROFILES = {
   ]
 };
 
+const REAL_PET_SFX_CLIPS = {
+  eat: "./sounds/accion_alimentar.wav",
+  bath: "./sounds/accion_banar.wav",
+  sleep: "./sounds/accion_dormir.wav",
+  play: "./sounds/accion_jugar.wav",
+  puppy: "./sounds/animal_perro.mp3",
+  perro: "./sounds/animal_perro.mp3",
+  kitty: "./sounds/animal_gato.mp3",
+  gato: "./sounds/animal_gato.mp3",
+  lion: "./sounds/animal_leon.mp3",
+  leon: "./sounds/animal_leon.mp3",
+  wolf: "./sounds/animal_lobo.mp3",
+  lobo: "./sounds/animal_lobo.mp3",
+  elephant: "./sounds/animal_elefante.mp3",
+  elefante: "./sounds/animal_elefante.mp3",
+  monkey: "./sounds/animal_mono.mp3",
+  mono: "./sounds/animal_mono.mp3",
+  bird: "./sounds/animal_pajaro.mp3",
+  pajaro: "./sounds/animal_pajaro.mp3",
+  owl: "./sounds/animal_buho.mp3",
+  buho: "./sounds/animal_buho.mp3",
+  cow: "./sounds/animal_vaca.mp3",
+  vaca: "./sounds/animal_vaca.mp3",
+  horse: "./sounds/animal_caballo.mp3",
+  caballo: "./sounds/animal_caballo.mp3",
+  sheep: "./sounds/animal_oveja.mp3",
+  oveja: "./sounds/animal_oveja.mp3",
+  pig: "./sounds/animal_cerdo.mp3",
+  cerdo: "./sounds/animal_cerdo.mp3",
+  duck: "./sounds/animal_pato.mp3",
+  pato: "./sounds/animal_pato.mp3",
+  frog: "./sounds/animal_rana.mp3",
+  rana: "./sounds/animal_rana.mp3",
+  dolphin: "./sounds/animal_delfin.mp3",
+  delfin: "./sounds/animal_delfin.mp3",
+  cricket: "./sounds/animal_grillo.mp3",
+  grillo: "./sounds/animal_grillo.mp3",
+  fox: "./sounds/animal_zorro.mp3",
+  zorro: "./sounds/animal_zorro.mp3",
+  tiger: "./sounds/animal_tigre.mp3",
+  tigre: "./sounds/animal_tigre.mp3",
+  bear: "./sounds/animal_oso.mp3",
+  gray_bear: "./sounds/animal_oso.mp3",
+  oso: "./sounds/animal_oso.mp3",
+  eagle: "./sounds/animal_aguila.mp3",
+  aguila: "./sounds/animal_aguila.mp3",
+  seal: "./sounds/pet_seal.wav",
+  foca: "./sounds/pet_seal.wav"
+};
+
 const petSfx = (() => {
   let ctx = null;
   let muted = false;
+  let activeAudio = null;
+  let activePlayingKind = null;
+  let fallbackEndTimer = null;
+  let sequenceTimer = null;
+  const audioPool = new Map();
+  const playbackListeners = new Set();
   const lastMs = {};
   try { muted = localStorage.getItem(PET91_MUTE_KEY) === "1"; } catch { /* ignore */ }
+
+  function emitPlayback(kind) {
+    const normalized = kind ? String(kind).trim().toLowerCase() : null;
+    if (activePlayingKind === normalized) return;
+    activePlayingKind = normalized;
+    playbackListeners.forEach((fn) => {
+      try { fn(activePlayingKind); } catch { /* ignore */ }
+    });
+    try {
+      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+        window.dispatchEvent(new CustomEvent("amor-pet-sfx-change", { detail: { kind: activePlayingKind } }));
+      }
+    } catch { /* ignore */ }
+  }
 
   function ensureCtx() {
     if (ctx) return ctx;
@@ -240,6 +310,78 @@ const petSfx = (() => {
   function isGloballyMuted() {
     try { return typeof isSoundEnabled === "function" ? !isSoundEnabled() : false; }
     catch { return false; }
+  }
+
+  function stopRealAudio() {
+    if (sequenceTimer) {
+      clearTimeout(sequenceTimer);
+      sequenceTimer = null;
+    }
+    if (fallbackEndTimer) {
+      clearTimeout(fallbackEndTimer);
+      fallbackEndTimer = null;
+    }
+    if (activeAudio) {
+      try {
+        activeAudio.pause();
+        activeAudio.currentTime = 0;
+      } catch { /* ignore */ }
+      activeAudio = null;
+    }
+    if (activePlayingKind) emitPlayback(null);
+  }
+
+  function getRealAudio(src) {
+    let audio = audioPool.get(src);
+    if (!audio) {
+      audio = new Audio(src);
+      audio.preload = "auto";
+      audioPool.set(src, audio);
+    }
+    return audio;
+  }
+
+  function playRealClip(kind, onEnded = null) {
+    const src = REAL_PET_SFX_CLIPS[kind];
+    if (!src || typeof Audio !== "function") return false;
+    try {
+      stopRealAudio();
+      const audio = getRealAudio(src);
+      audio.volume = ["eat", "bath", "sleep", "play"].includes(kind) ? 0.72 : 0.78;
+      audio.currentTime = 0;
+      activeAudio = audio;
+      audio.onplay = () => {
+        if (activeAudio === audio) emitPlayback(kind);
+      };
+      audio.onended = () => {
+        if (activeAudio === audio) {
+          activeAudio = null;
+          emitPlayback(null);
+        }
+        if (typeof onEnded === "function") onEnded();
+      };
+      audio.onerror = () => {
+        if (activeAudio === audio) {
+          activeAudio = null;
+          emitPlayback(null);
+        }
+        if (typeof onEnded === "function") onEnded();
+      };
+      emitPlayback(kind);
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(() => {
+          if (activeAudio === audio) {
+            activeAudio = null;
+            emitPlayback(null);
+          }
+        });
+      }
+      return true;
+    } catch {
+      emitPlayback(null);
+      return false;
+    }
   }
 
   function toneGlide(f0, f1, durSec, type = "sine", delay = 0, vol = 0.14) {
@@ -266,15 +408,23 @@ const petSfx = (() => {
   return {
     isMuted: () => muted,
     isEffectivelyMuted: () => muted || isGloballyMuted(),
+    getPlayingKind: () => activePlayingKind,
+    isPlaying: () => Boolean(activePlayingKind),
+    onPlaybackChange: (fn) => {
+      if (typeof fn !== "function") return () => {};
+      playbackListeners.add(fn);
+      return () => playbackListeners.delete(fn);
+    },
     toggleMute: () => {
       muted = !muted;
+      if (muted) stopRealAudio();
       try { localStorage.setItem(PET91_MUTE_KEY, muted ? "1" : "0"); } catch { /* ignore */ }
       if (!muted && !isGloballyMuted()) toneGlide(620, 680, 0.08, "sine", 0, 0.1);
       return muted;
     },
     playSpecies: (speciesKey) => {
       const k = String(speciesKey || "").trim().toLowerCase();
-      if (SPECIES_SFX_PROFILES[k]) {
+      if (REAL_PET_SFX_CLIPS[k] || SPECIES_SFX_PROFILES[k]) {
         petSfx.play(k);
       } else {
         petSfx.play("tap");
@@ -282,34 +432,74 @@ const petSfx = (() => {
     },
     play: (kind) => {
       if (muted || isGloballyMuted()) return;
+      const k = String(kind || "").trim().toLowerCase();
       const now = Date.now();
-      const isHeavySpecies = ["seal", "gray_bear", "lion", "dino"].includes(kind);
-      const isSpecies = Boolean(SPECIES_SFX_PROFILES[kind]);
-      const cd = kind === "tap" ? 90 : isHeavySpecies ? 680 : isSpecies ? 560 : 200;
-      if (lastMs[kind] && now - lastMs[kind] < cd) return;
-      lastMs[kind] = now;
+      const isHeavySpecies = ["seal", "foca", "gray_bear", "lion", "leon", "dino"].includes(k);
+      const isSpecies = Boolean(REAL_PET_SFX_CLIPS[k] && !["eat", "bath", "sleep", "play"].includes(k)) || Boolean(SPECIES_SFX_PROFILES[k]);
+      const cd = k === "tap" ? 90 : isHeavySpecies ? 680 : isSpecies ? 560 : 200;
+      if (lastMs[k] && now - lastMs[k] < cd) return;
+      lastMs[k] = now;
 
-      const spNotes = SPECIES_SFX_PROFILES[kind];
-      if (spNotes) {
-        for (const n of spNotes) {
-          toneGlide(n.f0, n.f1, n.dur, n.type, n.delay, n.vol);
-        }
+      if (REAL_PET_SFX_CLIPS[k] && playRealClip(k)) {
         return;
       }
-      if (kind === "eat") { toneGlide(420, 420, 0.08, "triangle", 0, 0.16); toneGlide(320, 320, 0.08, "triangle", 0.09, 0.14); toneGlide(510, 560, 0.1, "sine", 0.18, 0.16); }
-      else if (kind === "bath") { toneGlide(680, 740, 0.07, "sine", 0, 0.12); toneGlide(920, 990, 0.08, "sine", 0.08, 0.12); toneGlide(1220, 1280, 0.1, "sine", 0.16, 0.11); }
-      else if (kind === "sleep") { toneGlide(392, 370, 0.16, "sine", 0, 0.1); toneGlide(330, 310, 0.2, "sine", 0.17, 0.08); toneGlide(262, 246, 0.26, "sine", 0.36, 0.06); }
-      else if (kind === "play") { toneGlide(523, 540, 0.08, "triangle", 0, 0.14); toneGlide(659, 680, 0.08, "triangle", 0.09, 0.15); toneGlide(784, 840, 0.12, "sine", 0.18, 0.16); }
-      else if (kind === "sick") { toneGlide(310, 270, 0.14, "sawtooth", 0, 0.08); toneGlide(230, 196, 0.2, "sawtooth", 0.15, 0.07); }
-      else if (kind === "cure") { toneGlide(523, 523, 0.09, "sine", 0, 0.14); toneGlide(659, 659, 0.09, "sine", 0.1, 0.14); toneGlide(784, 784, 0.1, "sine", 0.2, 0.15); toneGlide(1046, 1080, 0.22, "sine", 0.3, 0.16); }
-      else if (kind === "win") { toneGlide(523, 523, 0.09, "triangle", 0, 0.15); toneGlide(659, 659, 0.09, "triangle", 0.09, 0.16); toneGlide(784, 784, 0.1, "triangle", 0.18, 0.16); toneGlide(1046, 1060, 0.25, "sine", 0.28, 0.18); }
+
+      const spNotes = SPECIES_SFX_PROFILES[k];
+      if (spNotes) {
+        let maxEndSec = 0;
+        for (const n of spNotes) {
+          toneGlide(n.f0, n.f1, n.dur, n.type, n.delay, n.vol);
+          maxEndSec = Math.max(maxEndSec, (n.delay || 0) + (n.dur || 0));
+        }
+        emitPlayback(k);
+        if (fallbackEndTimer) clearTimeout(fallbackEndTimer);
+        fallbackEndTimer = setTimeout(() => {
+          fallbackEndTimer = null;
+          if (activePlayingKind === k && !activeAudio) emitPlayback(null);
+        }, Math.max(220, Math.round(maxEndSec * 1000) + 60));
+        return;
+      }
+      if (k === "eat") { toneGlide(420, 420, 0.08, "triangle", 0, 0.16); toneGlide(320, 320, 0.08, "triangle", 0.09, 0.14); toneGlide(510, 560, 0.1, "sine", 0.18, 0.16); }
+      else if (k === "bath") { toneGlide(680, 740, 0.07, "sine", 0, 0.12); toneGlide(920, 990, 0.08, "sine", 0.08, 0.12); toneGlide(1220, 1280, 0.1, "sine", 0.16, 0.11); }
+      else if (k === "sleep") { toneGlide(392, 370, 0.16, "sine", 0, 0.1); toneGlide(330, 310, 0.2, "sine", 0.17, 0.08); toneGlide(262, 246, 0.26, "sine", 0.36, 0.06); }
+      else if (k === "play") { toneGlide(523, 540, 0.08, "triangle", 0, 0.14); toneGlide(659, 680, 0.08, "triangle", 0.09, 0.15); toneGlide(784, 840, 0.12, "sine", 0.18, 0.16); }
+      else if (k === "sick") { toneGlide(310, 270, 0.14, "sawtooth", 0, 0.08); toneGlide(230, 196, 0.2, "sawtooth", 0.15, 0.07); }
+      else if (k === "cure") { toneGlide(523, 523, 0.09, "sine", 0, 0.14); toneGlide(659, 659, 0.09, "sine", 0.1, 0.14); toneGlide(784, 784, 0.1, "sine", 0.2, 0.15); toneGlide(1046, 1080, 0.22, "sine", 0.3, 0.16); }
+      else if (k === "win") { toneGlide(523, 523, 0.09, "triangle", 0, 0.15); toneGlide(659, 659, 0.09, "triangle", 0.09, 0.16); toneGlide(784, 784, 0.1, "triangle", 0.18, 0.16); toneGlide(1046, 1060, 0.25, "sine", 0.28, 0.18); }
       else { toneGlide(580, 600, 0.06, "sine", 0, 0.1); }
     },
     playActionThenSpecies: (actionKind, speciesKey, gapSec = 0.14) => {
       if (muted || isGloballyMuted()) return;
       const now = Date.now();
+      const act = String(actionKind || "").trim().toLowerCase();
       const k = String(speciesKey || "").trim().toLowerCase();
+      const hasRealAction = Boolean(REAL_PET_SFX_CLIPS[act]);
+      const hasRealSpecies = Boolean(REAL_PET_SFX_CLIPS[k] && !["eat", "bath", "sleep", "play"].includes(k));
       const spNotes = SPECIES_SFX_PROFILES[k];
+
+      if (hasRealAction) {
+        const actCd = 200;
+        const canPlayAction = !lastMs[act] || now - lastMs[act] >= actCd;
+        if (canPlayAction) {
+          lastMs[act] = now;
+          const played = playRealClip(act, () => {
+            if (muted || isGloballyMuted()) return;
+            if (hasRealSpecies || spNotes) {
+              sequenceTimer = setTimeout(() => {
+                sequenceTimer = null;
+                if (!muted && !isGloballyMuted()) {
+                  petSfx.play(k);
+                }
+              }, Math.max(0, Math.round(gapSec * 1000)));
+            }
+          });
+          if (played) return;
+        } else if (hasRealSpecies || spNotes) {
+          petSfx.play(k);
+          return;
+        }
+      }
+
       const actionMap = {
         eat: [
           { f0: 420, f1: 400, dur: 0.075, delay: 0, type: "triangle", vol: 0.15 },
@@ -337,15 +527,24 @@ const petSfx = (() => {
           { f0: 784, f1: 820, dur: 0.11, delay: 0.18, type: "sine", vol: 0.14 }
         ]
       };
-      const actNotes = actionMap[actionKind];
+      const actNotes = actionMap[act];
       let endOffset = 0;
       const actCd = 200;
-      if (actNotes && (!lastMs[actionKind] || now - lastMs[actionKind] >= actCd)) {
-        lastMs[actionKind] = now;
+      if (actNotes && (!lastMs[act] || now - lastMs[act] >= actCd)) {
+        lastMs[act] = now;
         for (const n of actNotes) {
           toneGlide(n.f0, n.f1, n.dur, n.type, n.delay, n.vol);
           endOffset = Math.max(endOffset, n.delay + n.dur);
         }
+      }
+      if (hasRealSpecies) {
+        sequenceTimer = setTimeout(() => {
+          sequenceTimer = null;
+          if (!muted && !isGloballyMuted()) {
+            petSfx.play(k);
+          }
+        }, Math.max(0, Math.round(((endOffset > 0 ? endOffset + gapSec : 0)) * 1000)));
+        return;
       }
       if (spNotes) {
         const isHeavy = ["seal", "gray_bear", "lion", "dino"].includes(k);

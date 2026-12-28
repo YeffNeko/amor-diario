@@ -101,6 +101,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -580,6 +581,105 @@ fun SettingsScreen(
                             }
                         }
 
+                        // Highlighted "Especiales" section for Spider-Man inspired themes
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_specials_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_specials_count_fmt, AmorThemePreset.specialPresets.size),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                AmorThemePreset.specialPresets.forEach { preset ->
+                                    val selected = preset == themePreset
+                                    val isSpider = preset == AmorThemePreset.SPIDER_VERSE_RED
+                                    val cardBg = if (isSpider) Color(0xFF1E131B) else Color(0xFF101016)
+                                    val accentBrush = if (isSpider) {
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFFE62429), Color(0xFF2F6FE4))
+                                        )
+                                    } else {
+                                        Brush.linearGradient(
+                                            listOf(
+                                                Color(0xFFE8EDF2).copy(alpha = if (selected) 0.92f else 0.45f),
+                                                Color(0xFF8B95A1).copy(alpha = if (selected) 0.65f else 0.25f)
+                                            )
+                                        )
+                                    }
+                                    val swatchBrush = if (isSpider) {
+                                        Brush.linearGradient(listOf(Color(0xFFE62429), Color(0xFF2F6FE4)))
+                                    } else {
+                                        Brush.linearGradient(listOf(Color(0xFFE8EDF2), Color(0xFF15151B)))
+                                    }
+                                    Surface(
+                                        onClick = { onSelectThemePreset(preset) },
+                                        shape = amorSubcardShape(),
+                                        color = cardBg,
+                                        border = BorderStroke(if (selected) 2.dp else 1.2.dp, accentBrush),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .heightIn(min = 64.dp)
+                                            .testTag("theme_special_${preset.key}")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(20.dp)
+                                                        .clip(CircleShape)
+                                                        .background(swatchBrush)
+                                                        .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                                )
+                                                Text(
+                                                    text = preset.displayName,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = if (isSpider) Color(0xFFF8F4F5) else Color(0xFFF5F7FA),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            Text(
+                                                text = if (selected) stringResource(R.string.settings_special_active) else preset.subtitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isSpider) Color(0xFFB8A3AA) else Color(0xFF8D96A0),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -619,6 +719,8 @@ fun SettingsScreen(
                                         val selected = preset == themePreset
                                         val swatchColor = themePreviewSwatchColor(preset)
                                         val toneTag = when (preset) {
+                                            AmorThemePreset.SPIDER_VERSE_RED,
+                                            AmorThemePreset.SYMBIOTE_BLACK -> stringResource(R.string.settings_tone_special)
                                             AmorThemePreset.LIQUID_GLASS -> stringResource(R.string.settings_tone_glass)
                                             AmorThemePreset.POKEDEX_TRAINER -> stringResource(R.string.settings_tone_pokedex)
                                             else -> if (preset.isDark) stringResource(R.string.settings_tone_dark) else stringResource(R.string.settings_tone_light)
@@ -633,6 +735,14 @@ fun SettingsScreen(
                                                 else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
                                             },
                                             border = when {
+                                                preset == AmorThemePreset.SPIDER_VERSE_RED -> BorderStroke(
+                                                    if (selected) 2.dp else 1.2.dp,
+                                                    Brush.linearGradient(listOf(Color(0xFFE62429), Color(0xFF2F6FE4)))
+                                                )
+                                                preset == AmorThemePreset.SYMBIOTE_BLACK -> BorderStroke(
+                                                    if (selected) 2.dp else 1.dp,
+                                                    Color(0xFFE8EDF2).copy(alpha = if (selected) 0.85f else 0.34f)
+                                                )
                                                 selected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
                                                 isGlass -> liquidGlassSpecularBorder(0.85f)
                                                 else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))

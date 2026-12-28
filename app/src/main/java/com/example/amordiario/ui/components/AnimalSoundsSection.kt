@@ -73,6 +73,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
+import androidx.compose.ui.res.stringResource
+import com.example.amordiario.R
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
@@ -266,11 +268,11 @@ private fun AnimalSoundCatalogPanel(
             trailingIcon = {
                 if (uiState.query.isNotEmpty()) {
                     IconButton(onClick = { onQueryChange("") }) {
-                        Icon(Icons.Default.Close, contentDescription = "Limpiar búsqueda")
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.animal_search_clear))
                     }
                 }
             },
-            placeholder = { Text("Buscar animal, familia o sonido…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            placeholder = { Text(stringResource(R.string.animal_search_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("animal_sounds_search_input")
@@ -409,11 +411,35 @@ private fun AnimalSoundRowCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val isSealPlaying = item.id == "foca" && isPlaying
+                val sealPulse = if (isSealPlaying) {
+                    val sealTransition = rememberInfiniteTransition(label = "seal_sound_card")
+                    sealTransition.animateFloat(
+                        initialValue = -1f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "seal_card_sway"
+                    ).value
+                } else 0f
+
                 Depth3DAnimalBadge(
                     emoji = item.emoji,
                     accentColor = accentColor,
                     isActive = isPlaying,
-                    size = 50.dp
+                    size = 50.dp,
+                    modifier = if (isSealPlaying) {
+                        Modifier.graphicsLayer {
+                            rotationZ = sealPulse * 11f
+                            translationY = -kotlin.math.abs(sealPulse) * 4.dp.toPx()
+                            scaleX = 1f + kotlin.math.abs(sealPulse) * 0.06f
+                            scaleY = 1f + kotlin.math.abs(sealPulse) * 0.06f
+                        }
+                    } else {
+                        Modifier
+                    }
                 )
 
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -448,7 +474,10 @@ private fun AnimalSoundRowCard(
                 }
 
                 if (isPlaying) {
-                    SoundWaveBars(color = MaterialTheme.colorScheme.primary, barCount = 4)
+                    SoundWaveBars(
+                        color = if (item.id == "foca") accentColor else MaterialTheme.colorScheme.primary,
+                        barCount = 4
+                    )
                 }
 
                 IconButton(
@@ -917,7 +946,7 @@ fun AnimalSoundPickerBottomSheet(
                 singleLine = true,
                 shape = RoundedCornerShape(28.dp),
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                placeholder = { Text("Buscar animal…", maxLines = 1) },
+                placeholder = { Text(stringResource(R.string.animal_search_short_placeholder), maxLines = 1) },
                 modifier = Modifier.fillMaxWidth()
             )
 
