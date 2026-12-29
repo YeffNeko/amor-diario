@@ -1,7 +1,7 @@
 {
-  "name": "Amor Diario — Navidad 8.0",
+  "name": "Amor Diario — 9.4",
   "short_name": "Amor Diario",
-  "description": "Versión web progresiva (PWA) de Amor Diario Edición Navideña 8.0 para parejas: Árbol compartido, regalos con bloqueo por fecha, preguntas de diciembre, cápsulas y marcador semanal.",
+  "description": "Versión web progresiva (PWA) de Amor Diario 9.4 para parejas: Inicio, Árbol compartido, Regalos, Preguntas, Cápsulas del tiempo, Juegos y Chat.",
   "lang": "es",
   "start_url": "./index.html",
   "scope": "./",

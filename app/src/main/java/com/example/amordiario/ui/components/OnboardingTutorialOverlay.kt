@@ -197,7 +197,7 @@ fun OnboardingTutorialOverlay(
                 ) {
                     Surface(
                         shape = amorControlShape(),
-                        color = if (isGlass) Color.White.copy(alpha = 0.18f) else MaterialTheme.colorScheme.primaryContainer,
+                        color = if (isGlass) Color.White.copy(alpha = 0.72f) else MaterialTheme.colorScheme.primaryContainer,
                         border = amorCardBorder()
                     ) {
                         Text(
@@ -205,7 +205,7 @@ fun OnboardingTutorialOverlay(
                             style = MaterialTheme.typography.labelLarge,
                             fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.Bold,
-                            color = if (isGlass) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                         )
                     }
@@ -223,7 +223,7 @@ fun OnboardingTutorialOverlay(
                             text = stringResource(if (isPipBoy) R.string.onboarding_skip_pipboy else R.string.onboarding_skip),
                             fontFamily = AmorMetaSnasmFont,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -239,7 +239,7 @@ fun OnboardingTutorialOverlay(
                     val step = steps[page]
                     val cardBg = when {
                         isPipBoy -> MaterialTheme.colorScheme.surface
-                        isGlass -> Color.White.copy(alpha = 0.14f)
+                        isGlass -> Color.White.copy(alpha = 0.72f)
                         else -> MaterialTheme.colorScheme.surface
                     }
                     val cardBorder = when {
@@ -247,8 +247,8 @@ fun OnboardingTutorialOverlay(
                         isGlass -> liquidGlassSpecularBorder(0.95f)
                         else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                     }
-                    val primaryInk = if (isGlass) Color.White else MaterialTheme.colorScheme.onSurface
-                    val secondaryInk = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
+                    val primaryInk = MaterialTheme.colorScheme.onSurface
+                    val secondaryInk = MaterialTheme.colorScheme.onSurfaceVariant
 
                     Box(
                         modifier = Modifier
@@ -272,14 +272,14 @@ fun OnboardingTutorialOverlay(
                             ) {
                                 Surface(
                                     shape = amorControlShape(),
-                                    color = if (isGlass) Color.White.copy(alpha = 0.18f) else MaterialTheme.colorScheme.secondaryContainer
+                                    color = if (isGlass) Color.White.copy(alpha = 0.76f) else MaterialTheme.colorScheme.secondaryContainer
                                 ) {
                                     Text(
                                         text = step.badge,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontFamily = AmorMetaSnasmFont,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isGlass) Color.White else MaterialTheme.colorScheme.onSecondaryContainer,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                     )
                                 }
@@ -309,7 +309,7 @@ fun OnboardingTutorialOverlay(
                                         Icon(
                                             imageVector = step.icon,
                                             contentDescription = step.title,
-                                            tint = if (isGlass) Color.White else MaterialTheme.colorScheme.primary,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(if (isPipBoy) 40.dp else 24.dp)
                                         )
                                     }
@@ -333,7 +333,7 @@ fun OnboardingTutorialOverlay(
 
                                 Surface(
                                     shape = amorSubcardShape(),
-                                    color = if (isGlass) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                    color = if (isGlass) Color.White.copy(alpha = 0.64f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                                     border = amorCardBorder(),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -345,7 +345,7 @@ fun OnboardingTutorialOverlay(
                                         Icon(
                                             imageVector = Icons.Default.AutoAwesome,
                                             contentDescription = null,
-                                            tint = if (isGlass) Color.White else MaterialTheme.colorScheme.primary,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
@@ -381,10 +381,9 @@ fun OnboardingTutorialOverlay(
                             )
                             val dotColor by animateColorAsState(
                                 targetValue = if (isSelected) {
-                                    if (isGlass) Color.White else MaterialTheme.colorScheme.primary
+                                    MaterialTheme.colorScheme.primary
                                 } else {
-                                    if (isGlass) Color.White.copy(alpha = 0.35f)
-                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
                                 },
                                 label = "onboarding_dot_color"
                             )

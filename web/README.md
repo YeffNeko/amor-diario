@@ -1,43 +1,27 @@
-# Amor Diario Web (PWA — Edición Navideña 8.0)
+# Amor Diario Web (PWA — Versión 9.4)
 
-Versión web progresiva (sin paso de compilación, HTML/CSS/JS modular) conectada al mismo proyecto de Firebase que la app Android `com.example.amordiario` (`gen-lang-client-0587162846`).
+Sitio estático modular (sin paso de compilación) listo para desplegar en **Cloudflare Pages / Workers Assets**, conectado al mismo proyecto de Firebase que la app Android `com.example.amordiario` (`gen-lang-client-0587162846`).
 
-## Estructura
+## Contenido limpio del paquete de subida
 
-- `index.html` — Estructura principal responsive (PC y móvil).
-- `styles.css` — Paleta festiva, diseño adaptable, animación de árbol y apertura de regalos.
-- `app.js` — Estado, sincronización con Firebase Auth/Firestore, caché offline (`localStorage`), nieve en canvas, 12 preguntas de diciembre, cápsulas y regalos.
-- `i18n.js` — Traducciones completas en **5 idiomas** (`es`, `en`, `ja`, `ko`, `hi`).
-- `firebase-config.js` — Configuración del proyecto Firebase (`gen-lang-client-0587162846`).
-- `manifest.json` y `sw.js` — Manifiesto e instalación PWA con soporte offline.
-- `icons/` — Íconos navideños (`192`, `512`, `maskable`, `apple-touch-icon`).
-- `firebase.json` y `vercel.json` — Listos para desplegar.
+- `index.html` — Estructura principal con rutas relativas limpias (`?v=9.4.0`).
+- `manifest.json` — Manifiesto PWA (9.4) e íconos relativos.
+- `firebase-config.js` — Configuración única de Firebase Web (`apiKey`, `authDomain`, `projectId`, `appId`) con soporte para guardado desde **Ajustes** o inyección global (`window.__AMOR_DIARIO_FIREBASE_CONFIG__`).
+- `sw.js` — Service Worker `v9.4.0` con estrategia *cache-first* para recursos estáticos (`fonts/`, `icons/`, `sounds/`, CSS, JS y tokens de temas) y *network-only* para Auth y sincronización en tiempo real.
+- `styles.css`, `tema.css`, `themes.js`, `app.js`, `i18n.js`, `effects.js`, `couple.js`, `games.js`, `chat-extras.js`, `pair-code.js`, `dibujo.js`, `mascota.js`.
+- `fonts/`, `icons/`, `sounds/` (incluyendo los 20 sonidos `animal_*`).
 
-## Conectar con Firebase Web
+*(Sin archivos duplicados `-1`, sin `.firebase/` ni `firebase.json`.)*
 
-1. Abre **Firebase Console** → proyecto `gen-lang-client-0587162846`.
-2. Ve a **Configuración del proyecto → Tus apps → Agregar app Web (`</>`)**.
-3. Copia los valores de `apiKey` y `appId`.
-4. Pégalos en `web/firebase-config.js` (o introdúcelos directamente desde la pestaña **Ajustes → Firebase Web** en la propia app).
-5. En **Authentication → Sign-in method**, asegúrate de tener **Google** habilitado y agrega tu dominio de despliegue en **Dominios autorizados** (`localhost`, `*.web.app`, `*.vercel.app`, etc.).
+## Desplegar en Cloudflare Pages / Workers
 
-> Mientras no se completen `apiKey` y `appId`, la PWA funciona en **modo vista previa local** para probar el diseño, la nieve, el árbol, los regalos animados, las preguntas y las cápsulas.
+1. Sube el contenido de esta carpeta `web/` como activos estáticos (Build command vacío, Output directory `.` si conectas el repo con root `web`).
+2. En **Firebase Console → Configuración del proyecto → Tus apps → Web (`</>`)**, copia `apiKey`, `authDomain`, `projectId` y `appId`.
+3. Colócalos en `firebase-config.js` o ingrésalos directamente desde **Ajustes → Conexión Firebase Web**.
+4. En **Firebase Console → Authentication → Settings → Authorized domains**, agrega tu dominio de Cloudflare (ej. `tu-app.pages.dev`, `tu-app.workers.dev` o dominio propio).
+5. Asegúrate de tener **Google** habilitado en **Authentication → Sign-in method**.
 
-## Desplegar en Firebase Hosting
+## Inicio de sesión con Google
 
-```bash
-cd web
-firebase deploy --only hosting
-```
-
-*(En Firebase Hosting, `/__/firebase/init.json` se detecta automáticamente.)*
-
-## Desplegar en Vercel
-
-1. Importa el repositorio y define **`web`** como *Root Directory*.
-2. Deja *Build Command* vacío y *Output Directory* en `.`.
-3. Despliega y agrega el dominio `.vercel.app` en Firebase Authentication → Dominios autorizados.
-
-## Nota sobre compatibilidad
-
-Las funciones exclusivas de Android / Wear OS (**Health Connect** y **Carátula del reloj**) no están disponibles en navegadores web y quedan gestionadas desde las apps nativas.
+- Usa `signInWithPopup` en escritorio/móviles estándar con *fallback* automático a `signInWithRedirect` cuando el navegador bloquea ventanas emergentes (o en PWA de iPhone).
+- Si falta autorizar el dominio, la app muestra el dominio exacto que debes añadir en Firebase Console.

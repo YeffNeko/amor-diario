@@ -74,17 +74,21 @@ object PetEconomyHelper {
         // Bosque
         PetCatalogMeta("bear", PetFamily.FOREST, 45),
         PetCatalogMeta("fox", PetFamily.FOREST, 55),
-        PetCatalogMeta("gray_bear", PetFamily.FOREST, 65),
+        PetCatalogMeta("wolf", PetFamily.FOREST, 65),
         PetCatalogMeta("owl", PetFamily.FOREST, 70),
         // Acuáticos
+        PetCatalogMeta("frog", PetFamily.AQUATIC, 55),
         PetCatalogMeta("penguin", PetFamily.AQUATIC, 60),
         PetCatalogMeta("otter", PetFamily.AQUATIC, 70),
+        PetCatalogMeta("dolphin", PetFamily.AQUATIC, 80),
         PetCatalogMeta("seal", PetFamily.AQUATIC, 85),
         // Salvajes & Tiernos
         PetCatalogMeta("hamster", PetFamily.WILD, 50),
         PetCatalogMeta("koala", PetFamily.WILD, 60),
         PetCatalogMeta("panda", PetFamily.WILD, 75),
         PetCatalogMeta("lion", PetFamily.WILD, 90),
+        PetCatalogMeta("tiger", PetFamily.WILD, 95),
+        PetCatalogMeta("elephant", PetFamily.WILD, 100),
         PetCatalogMeta("dino", PetFamily.WILD, 110)
     ).associateBy { it.speciesKey }
 

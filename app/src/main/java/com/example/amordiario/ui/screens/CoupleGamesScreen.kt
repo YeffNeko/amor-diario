@@ -229,12 +229,12 @@ fun CoupleGamesScreen(
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontFamily = AmorDisplayLetterFont,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
+                                color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
                                 text = stringResource(R.string.games_subtitle),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         FilledTonalIconButton(

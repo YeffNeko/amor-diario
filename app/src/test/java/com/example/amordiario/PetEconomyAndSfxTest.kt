@@ -19,13 +19,13 @@ import org.junit.Test
 class PetEconomyAndSfxTest {
 
     @Test
-    fun allSixteenSpeciesHaveCatalogMetadataAndUniqueNonGenericSound() {
+    fun allTwentySpeciesHaveCatalogMetadataAndUniqueNonGenericSound() {
         val keys = PetSpecies.entries.map { it.key }
-        assertEquals(16, keys.size)
+        assertEquals(20, keys.size)
         assertEquals(keys.toSet(), PetEconomyHelper.catalog.keys)
 
         val mappedSfx = keys.map { PetSfxPlayer.speciesSfxType(it) }
-        assertEquals("Every species must have its own distinct SFX type", 16, mappedSfx.toSet().size)
+        assertEquals("Every species must have its own distinct SFX type", 20, mappedSfx.toSet().size)
         for (sfx in mappedSfx) {
             assertNotEquals("No valid species may fall back to generic TAP", PetSfxType.TAP, sfx)
             val notes = PetSfxPlayer.notesFor(sfx)
@@ -87,10 +87,10 @@ class PetEconomyAndSfxTest {
 
     @Test
     fun existingActiveLockedPetIsPreservedAsUnlocked() {
-        val unlocked = PetEconomyHelper.effectiveUnlockedPets(emptySet(), "gray_bear")
-        assertTrue("gray_bear" in unlocked)
+        val unlocked = PetEconomyHelper.effectiveUnlockedPets(emptySet(), "wolf")
+        assertTrue("wolf" in unlocked)
         assertTrue("chick" in unlocked)
-        assertEquals(PetSelectionStatus.ACTIVE, PetEconomyHelper.evaluateSelection("gray_bear", 0, emptySet(), "gray_bear"))
+        assertEquals(PetSelectionStatus.ACTIVE, PetEconomyHelper.evaluateSelection("wolf", 0, emptySet(), "wolf"))
     }
 
     @Test
@@ -138,11 +138,15 @@ class PetEconomyAndSfxTest {
         assertTrue("otter" in state.unlockedPets)
         assertTrue("seal" in state.unlockedPets)
         assertEquals(listOf("op_1", "op_2"), state.processedOpIds)
-        assertEquals(16, PetEconomyHelper.catalog.size)
+        assertEquals(20, PetEconomyHelper.catalog.size)
         assertEquals(0, PetEconomyHelper.priceOf("chick"))
         assertEquals(0, PetEconomyHelper.priceOf("kitty"))
         assertEquals(0, PetEconomyHelper.priceOf("puppy"))
         assertTrue(PetEconomyHelper.priceOf("seal") > 0)
-        assertTrue(PetEconomyHelper.priceOf("gray_bear") > 0)
+        assertTrue(PetEconomyHelper.priceOf("wolf") > 0)
+        assertTrue(PetEconomyHelper.priceOf("frog") > 0)
+        assertTrue(PetEconomyHelper.priceOf("dolphin") > 0)
+        assertTrue(PetEconomyHelper.priceOf("tiger") > 0)
+        assertTrue(PetEconomyHelper.priceOf("elephant") > 0)
     }
 }

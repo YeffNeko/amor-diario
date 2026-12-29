@@ -2,15 +2,15 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#faf4f7">
-  <meta name="description" content="Amor Diario — Edición Navideña 9.1 (PWA): Inicio, Árbol compartido, Regalos, Preguntas, Cápsulas del tiempo y Chat de pareja.">
+  <meta name="description" content="Amor Diario — Versión 9.4 (PWA): Inicio, Árbol compartido, Regalos, Preguntas, Cápsulas del tiempo, Juegos y Chat de pareja.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Amor Diario">
   <meta name="format-detection" content="telephone=no">
-  <title>Amor Diario — 9.1</title>
+  <title>Amor Diario — 9.4</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
@@ -29,24 +29,31 @@
         if (preset === "rose_classic" && isDarkPref === "true" && accent !== "night_tranquil") {
           preset = "starry_night";
         }
+        var retroPresets = {
+          fallout_vault3: 1, pokedex_trainer: 1, minecraft_craft: 1,
+          spider_verse_red: 1, symbiote_black: 1
+        };
         var isDark = Boolean(darkPresets[preset]) || accent === "night_tranquil";
         var isGlass = preset === "liquid_glass" && accent !== "night_tranquil" && !quiet;
+        var isUniversalGlass = !retroPresets[preset];
         var r = document.documentElement;
         r.dataset.theme = preset;
         r.dataset.themeDark = isDark ? "true" : "false";
         r.dataset.themeGlass = isGlass ? "true" : "false";
+        r.dataset.universalGlass = isUniversalGlass ? "true" : "false";
         r.dataset.quietMode = quiet ? "true" : "false";
         r.style.colorScheme = isDark ? "dark" : "light";
-        if (preset === "fallout_vault3") {
-          r.style.backgroundColor = "#030A05";
-        } else if (isDark) {
-          r.style.backgroundColor = "#0F141E";
-        }
+        var bgHex = preset === "fallout_vault3" ? "#030A05" : (isGlass ? "#E3EDFC" : (isDark ? "#0B0A14" : "#F5F3FA"));
+        r.style.backgroundColor = bgHex;
+        var metaTheme = document.querySelector('meta[name="theme-color"]');
+        if (metaTheme) metaTheme.setAttribute("content", bgHex);
+        var metaApple = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+        if (metaApple) metaApple.setAttribute("content", isDark ? "black-translucent" : "default");
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=9.1.4">
-  <link rel="stylesheet" href="./tema.css?v=9.1.4">
+  <link rel="stylesheet" href="./styles.css?v=9.4.0">
+  <link rel="stylesheet" href="./tema.css?v=9.4.0">
 </head>
 <body>
   <canvas id="ambient-bg-canvas" aria-hidden="true"></canvas>
@@ -70,10 +77,9 @@
 
   <div id="dock"><details><summary aria-label="Abrir menú">💞</summary><div id="dock-items"></div></details></div>
 
-  <script type="module" src="./app.js?v=9.1.4"></script>
-  <script type="module" src="./call.js"></script>
-  <script type="module" src="./dibujo.js?v=9.1.2"></script>
-  <script type="module" src="./mascota.js?v=9.1.4"></script>
+  <script type="module" src="./app.js?v=9.4.0"></script>
+  <script type="module" src="./dibujo.js?v=9.4.0"></script>
+  <script type="module" src="./mascota.js?v=9.4.0"></script>
   <script>
     const dockItems = document.getElementById("dock-items");
     if (dockItems) {

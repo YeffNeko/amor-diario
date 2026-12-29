@@ -7,6 +7,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -47,11 +49,15 @@ fun AmorChatScreen92(
     bondMode: BondMode,
     isWideLayout: Boolean,
     isLandscape: Boolean,
+    topInsetPadding: Dp = 0.dp,
+    bottomInsetPadding: Dp = 0.dp,
     onPinNoteItWidget: (String) -> Unit,
     onOpenCupidoAi: () -> Unit,
     onOpenNoteItStudio: () -> Unit,
     onOpenVideoCall: () -> Unit,
     onStartCall: (audioOnly: Boolean) -> Unit,
+    easterEggEnabled: Boolean = false,
+    easterEggKeyword: String = com.example.amordiario.ui.components.EASTER_EGG_DEFAULT_KEYWORD,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -144,6 +150,10 @@ fun AmorChatScreen92(
         bondMode = bondMode,
         isWideLayout = isWideLayout,
         isLandscape = isLandscape,
+        topInsetPadding = topInsetPadding,
+        bottomInsetPadding = bottomInsetPadding,
+        easterEggEnabled = easterEggEnabled,
+        easterEggKeyword = easterEggKeyword,
         modifier = modifier
     )
 }

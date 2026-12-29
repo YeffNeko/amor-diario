@@ -369,9 +369,9 @@ fun HomeScreen(
         isPokedex -> RoundedCornerShape(topStart = 12.dp, topEnd = 4.dp, bottomEnd = 12.dp, bottomStart = 4.dp)
         else -> RoundedCornerShape(topStart = 14.dp, topEnd = 4.dp, bottomEnd = 14.dp, bottomStart = 4.dp)
     }
-    val headerPrimaryInk = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
+    val headerPrimaryInk = MaterialTheme.colorScheme.onBackground
     val headerSubInk = when {
-        isGlass -> Color(0xFFE0F2FE)
+        isGlass -> MaterialTheme.colorScheme.onSurfaceVariant
         isPipBoy -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -1800,7 +1800,7 @@ fun HomeScreen(
                                 Text(
                                     text = "$timeGreeting, $myName",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = AmorMetaSnasmFont),
-                                    color = if (isGlass) Color(0xFFE0F2FE).copy(alpha = 0.90f) else MaterialTheme.colorScheme.primary,
+                                    color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis

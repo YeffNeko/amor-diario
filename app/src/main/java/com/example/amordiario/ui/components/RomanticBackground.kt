@@ -53,11 +53,11 @@ fun RomanticBackground(
         else -> when (resolvedPreset) {
             AmorThemePreset.SPIDER_VERSE_RED -> Triple(Color(0xFF12060A), Color(0xFF1A0B12), Color(0xFF12060A))
             AmorThemePreset.SYMBIOTE_BLACK -> Triple(Color(0xFF050507), Color(0xFF0A0A0F), Color(0xFF050507))
-            AmorThemePreset.STARRY_NIGHT -> Triple(Color(0xFF0E081F), Color(0xFF1F0C36), Color(0xFF140B24))
+            AmorThemePreset.STARRY_NIGHT -> Triple(Color(0xFF0B0A14), Color(0xFF151026), Color(0xFF0D0B18))
             AmorThemePreset.LAVENDER -> Triple(Color(0xFFF6EEFF), Color(0xFFECE0FF), Color(0xFFFDF9FF))
             AmorThemePreset.SUNSET -> Triple(Color(0xFFFFEFE6), Color(0xFFFFDDD0), Color(0xFFFFF8F2))
             AmorThemePreset.MINT -> Triple(Color(0xFFE7F9F2), Color(0xFFD6F4EB), Color(0xFFF5FCFA))
-            AmorThemePreset.ROSE_CLASSIC -> Triple(Color(0xFFFAF6F8), Color(0xFFF5EEF2), Color(0xFFFAF7F9))
+            AmorThemePreset.ROSE_CLASSIC -> Triple(Color(0xFFF5F3FA), Color(0xFFF2ECF5), Color(0xFFEEF2FA))
             AmorThemePreset.FALLOUT_VAULT3 -> Triple(Color(0xFF020904), Color(0xFF041408), Color(0xFF020904))
             AmorThemePreset.POKEDEX_TRAINER -> Triple(Color(0xFF1E0A12), Color(0xFF0F1626), Color(0xFF090E18))
             AmorThemePreset.FALLOUT_VAULT4 -> Triple(Color(0xFF0B1422), Color(0xFF14253D), Color(0xFF0D1726))
@@ -72,7 +72,7 @@ fun RomanticBackground(
             AmorThemePreset.AURORA_BOREALIS -> Triple(Color(0xFF05131F), Color(0xFF0B2536), Color(0xFF081421))
             AmorThemePreset.CHERRY_GARDEN -> Triple(Color(0xFFFFEDF4), Color(0xFFFCE5EE), Color(0xFFFFF9FB))
             AmorThemePreset.MOUNTAIN_CABIN -> Triple(Color(0xFF120F0D), Color(0xFF241B15), Color(0xFF14110F))
-            AmorThemePreset.LIQUID_GLASS -> Triple(Color(0xFF1648B8), Color(0xFF0284C7), Color(0xFF5B21B6))
+            AmorThemePreset.LIQUID_GLASS -> Triple(Color(0xFFE3EDFC), Color(0xFFECE6FB), Color(0xFFF6E8F2))
             AmorThemePreset.RAINY_NIGHT -> Triple(Color(0xFF0B1018), Color(0xFF101A26), Color(0xFF0B1018))
             AmorThemePreset.WARM_SUNSET_DARK -> Triple(Color(0xFF120E0D), Color(0xFF1E1412), Color(0xFF120E0D))
             AmorThemePreset.NIGHT_FOREST -> Triple(Color(0xFF0A120F), Color(0xFF101E19), Color(0xFF0A120F))
@@ -86,11 +86,11 @@ fun RomanticBackground(
     val orbColorPrimary = when (resolvedPreset) {
         AmorThemePreset.SPIDER_VERSE_RED -> Color(0xFFE62429).copy(alpha = 0.09f)
         AmorThemePreset.SYMBIOTE_BLACK -> Color(0xFFE8EDF2).copy(alpha = 0.035f)
-        AmorThemePreset.STARRY_NIGHT -> Color(0xFFFF4081).copy(alpha = 0.14f)
+        AmorThemePreset.STARRY_NIGHT -> Color(0xFFAD245E).copy(alpha = 0.20f)
         AmorThemePreset.LAVENDER -> Color(0xFF9C4DCC).copy(alpha = 0.15f)
         AmorThemePreset.SUNSET -> Color(0xFFFF7043).copy(alpha = 0.16f)
         AmorThemePreset.MINT -> Color(0xFF00BFA5).copy(alpha = 0.15f)
-        AmorThemePreset.ROSE_CLASSIC -> Color(0xFFE11D48).copy(alpha = 0.055f)
+        AmorThemePreset.ROSE_CLASSIC -> Color(0xFFE11D48).copy(alpha = 0.11f)
         AmorThemePreset.FALLOUT_VAULT3 -> Color(0xFF39FF14).copy(alpha = 0.06f)
         AmorThemePreset.POKEDEX_TRAINER -> Color(0xFFFF3B4E).copy(alpha = 0.16f)
         AmorThemePreset.FALLOUT_VAULT4 -> Color(0xFF3A8BFF).copy(alpha = 0.16f)
@@ -105,7 +105,7 @@ fun RomanticBackground(
         AmorThemePreset.AURORA_BOREALIS -> Color(0xFF2EE59D).copy(alpha = 0.18f)
         AmorThemePreset.CHERRY_GARDEN -> Color(0xFFFF80AB).copy(alpha = 0.16f)
         AmorThemePreset.MOUNTAIN_CABIN -> Color(0xFFFF8F3F).copy(alpha = 0.15f)
-        AmorThemePreset.LIQUID_GLASS -> Color(0xFF38BDF8).copy(alpha = 0.48f)
+        AmorThemePreset.LIQUID_GLASS -> Color(0xFF60A5FA).copy(alpha = 0.34f)
         AmorThemePreset.RAINY_NIGHT -> Color(0xFF4FD1C5).copy(alpha = 0.08f)
         AmorThemePreset.WARM_SUNSET_DARK -> Color(0xFFE07A5F).copy(alpha = 0.09f)
         AmorThemePreset.NIGHT_FOREST -> Color(0xFF52B788).copy(alpha = 0.09f)
@@ -114,7 +114,7 @@ fun RomanticBackground(
     val orbColorSecondary = when (resolvedPreset) {
         AmorThemePreset.SPIDER_VERSE_RED -> Color(0xFF2F6FE4).copy(alpha = 0.08f)
         AmorThemePreset.SYMBIOTE_BLACK -> Color(0xFF8B95A1).copy(alpha = 0.03f)
-        AmorThemePreset.STARRY_NIGHT -> Color(0xFFFFD54F).copy(alpha = 0.12f)
+        AmorThemePreset.STARRY_NIGHT -> Color(0xFF7C3AED).copy(alpha = 0.18f)
         AmorThemePreset.LAVENDER -> Color(0xFFF48FB1).copy(alpha = 0.14f)
         AmorThemePreset.SUNSET -> Color(0xFFFFB74D).copy(alpha = 0.16f)
         AmorThemePreset.MINT -> Color(0xFFFF80AB).copy(alpha = 0.12f)
@@ -133,7 +133,7 @@ fun RomanticBackground(
         AmorThemePreset.AURORA_BOREALIS -> Color(0xFF9C7CFF).copy(alpha = 0.16f)
         AmorThemePreset.CHERRY_GARDEN -> Color(0xFF81C784).copy(alpha = 0.14f)
         AmorThemePreset.MOUNTAIN_CABIN -> Color(0xFF66BB8A).copy(alpha = 0.12f)
-        AmorThemePreset.LIQUID_GLASS -> Color(0xFFC084FC).copy(alpha = 0.42f)
+        AmorThemePreset.LIQUID_GLASS -> Color(0xFFA78BFA).copy(alpha = 0.30f)
         AmorThemePreset.RAINY_NIGHT -> Color(0xFF63B3ED).copy(alpha = 0.07f)
         AmorThemePreset.WARM_SUNSET_DARK -> Color(0xFFF2CC8F).copy(alpha = 0.06f)
         AmorThemePreset.NIGHT_FOREST -> Color(0xFF74C69D).copy(alpha = 0.07f)
@@ -227,16 +227,35 @@ fun RomanticBackground(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            drawCircle(
-                color = orbColorPrimary,
-                radius = w * 0.45f,
-                center = Offset(w * 0.15f + sin(drift) * 28f, h * 0.2f)
+            val c1 = Offset(w * 0.14f + sin(drift) * 28f, h * 0.16f)
+            val r1 = w * 0.78f
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(orbColorPrimary, orbColorPrimary.copy(alpha = 0f)),
+                    center = c1,
+                    radius = r1
+                )
             )
-            drawCircle(
-                color = orbColorSecondary,
-                radius = w * 0.4f,
-                center = Offset(w * 0.85f - sin(drift) * 24f, h * 0.72f)
+            val c2 = Offset(w * 0.88f - sin(drift) * 24f, h * 0.72f)
+            val r2 = w * 0.74f
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(orbColorSecondary, orbColorSecondary.copy(alpha = 0f)),
+                    center = c2,
+                    radius = r2
+                )
             )
+            if (resolvedPreset.isDark && resolvedPreset != AmorThemePreset.FALLOUT_VAULT3 && resolvedPreset != AmorThemePreset.SYMBIOTE_BLACK) {
+                val c3 = Offset(w * 0.52f + cos(drift) * 18f, h * 0.46f)
+                val r3 = w * 0.62f
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFF38BDF8).copy(alpha = 0.055f), Color.Transparent),
+                        center = c3,
+                        radius = r3
+                    )
+                )
+            }
 
             when (resolvedPreset) {
                 AmorThemePreset.FALLOUT_VAULT3 -> {
@@ -321,42 +340,23 @@ fun RomanticBackground(
                     }
                 }
                 AmorThemePreset.LIQUID_GLASS -> {
-                    // Luminous refractive aurora caustics + glass specular streaks
-                    drawCircle(
-                        color = Color(0xFFF472B6).copy(alpha = 0.34f),
-                        radius = w * 0.36f,
-                        center = Offset(w * 0.80f + cos(drift) * 18f, h * 0.28f)
-                    )
-                    drawCircle(
-                        color = Color(0xFF67E8F9).copy(alpha = 0.28f),
-                        radius = w * 0.30f,
-                        center = Offset(w * 0.24f - cos(drift) * 14f, h * 0.84f)
-                    )
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.22f),
-                        start = Offset(w * 0.08f + sin(drift) * 14f, -40f),
-                        end = Offset(w * 0.78f + sin(drift) * 14f, h * 0.58f),
-                        strokeWidth = w * 0.14f
-                    )
-                    drawLine(
-                        color = Color(0xFFE0F2FE).copy(alpha = 0.20f),
-                        start = Offset(w * 0.32f - cos(drift) * 12f, h * 0.38f),
-                        end = Offset(w * 1.08f - cos(drift) * 12f, h + 40f),
-                        strokeWidth = w * 0.10f
-                    )
-                    for (i in 0..5) {
-                        val gx = ((i * 73 + 18) % 86 + 7) / 100f * w + sin(drift + i * 0.9f) * 12f
-                        val gy = ((i * 61 + 14) % 84 + 8) / 100f * h + cos(drift + i * 0.7f) * 10f
-                        val radius = 26f + (i % 3) * 16f
-                        val tint = if (i % 2 == 0) Color(0xFF7DD3FC).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.22f)
-                        drawCircle(color = tint, radius = radius, center = Offset(gx, gy))
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.72f),
-                            radius = radius,
-                            center = Offset(gx, gy),
-                            style = Stroke(width = 2.0f)
+                    // Airy iOS-style diffused pearl aurora washes (zero hard edges)
+                    val topRoseCenter = Offset(w * 0.84f + cos(drift) * 18f, h * 0.22f)
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFFF472B6).copy(alpha = 0.20f), Color.Transparent),
+                            center = topRoseCenter,
+                            radius = w * 0.68f
                         )
-                    }
+                    )
+                    val bottomSkyCenter = Offset(w * 0.22f - cos(drift) * 14f, h * 0.86f)
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFF38BDF8).copy(alpha = 0.22f), Color.Transparent),
+                            center = bottomSkyCenter,
+                            radius = w * 0.66f
+                        )
+                    )
                 }
                 else -> {
                     if (resolvedPreset.isDark) {

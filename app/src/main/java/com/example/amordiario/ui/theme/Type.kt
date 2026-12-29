@@ -54,9 +54,9 @@ val SnasmFontFamily = FontFamily(
     Font(DeviceFontFamilyName("sans-serif"), FontWeight.SemiBold)
 )
 
-// Semantic typography role aliases for expressive headers, metadata tags, and readable long copy
-val AmorDisplayLetterFont: FontFamily = MidnightLettersFontFamily
-val AmorMetaSnasmFont: FontFamily = SnasmFontFamily
+// Semantic typography role aliases — clean modern sans for Cristal Moderno (Glass)
+val AmorDisplayLetterFont: FontFamily = MultilingualFallbackSans
+val AmorMetaSnasmFont: FontFamily = MultilingualFallbackSans
 val AmorReadableBodyFont: FontFamily = MultilingualFallbackSans
 
 @OptIn(ExperimentalTextApi::class)
@@ -294,38 +294,40 @@ private fun buildTypography(
     )
 )
 
-// Tema Base / Pareja y estilos cálidos:
-// Midnight Letters para títulos/encabezados expresivos, Snasm para etiquetas/botones/badges,
-// y Plus Jakarta Sans + fallback multilingüe (ES, EN, JA, KO, HI) para lectura larga.
+// Cristal Moderno (Glass) — tipografía moderna limpia con Plus Jakarta Sans + fallback multilingüe
 val CoreCleanSansTypography = buildTypography(
-    displayFont = MidnightLettersFontFamily,
+    displayFont = MultilingualFallbackSans,
     bodyFont = MultilingualFallbackSans,
-    labelFont = SnasmFontFamily,
-    displaySizeBoostSp = 2f,
-    bodySizeOffsetSp = 0.25f,
-    displayTrackingOffset = 0.1f,
-    labelTrackingOffset = 0.2f
+    labelFont = MultilingualFallbackSans,
+    displaySizeBoostSp = -2f,
+    bodySizeOffsetSp = 0f,
+    labelSizeOffsetSp = 0f,
+    displayTrackingOffset = -0.3f,
+    bodyTrackingOffset = -0.1f,
+    labelTrackingOffset = 0.05f
 )
 
 // Temas editoriales clásicos (Cartas Vintage / Champán Dorado)
 val EditorialRomanticTypography = buildTypography(
     displayFont = MidnightLettersFontFamily,
     bodyFont = MultilingualFallbackSans,
-    labelFont = SnasmFontFamily,
-    displaySizeBoostSp = 2f,
-    displayTrackingOffset = 0.15f,
-    labelTrackingOffset = 0.2f
+    labelFont = MultilingualFallbackSans,
+    displaySizeBoostSp = 1.5f,
+    displayTrackingOffset = 0.1f,
+    labelTrackingOffset = 0.08f
 )
 
-// Liquid Glass (estilo iPhone): cristal limpio, trazos compactos y aire moderno
+// Liquid Glass (estilo iOS): cristal limpio, trazos compactos y aire moderno
 val LiquidGlassTypography = buildTypography(
-    displayFont = MidnightLettersFontFamily,
+    displayFont = MultilingualFallbackSans,
     bodyFont = MultilingualFallbackSans,
-    labelFont = SnasmFontFamily,
-    displaySizeBoostSp = 1.5f,
-    displayTrackingOffset = 0.05f,
-    bodyTrackingOffset = -0.1f,
-    labelTrackingOffset = 0.18f
+    labelFont = MultilingualFallbackSans,
+    displaySizeBoostSp = -2f,
+    bodySizeOffsetSp = 0f,
+    labelSizeOffsetSp = 0f,
+    displayTrackingOffset = -0.35f,
+    bodyTrackingOffset = -0.12f,
+    labelTrackingOffset = 0.05f
 )
 
 // Pip-Boy / Terminal Fósforo: tipografía monoespaciada marcada en toda la app (sin personaje)

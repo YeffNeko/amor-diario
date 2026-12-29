@@ -1,7 +1,21 @@
-const CACHE_NAME = "amor-diario-web-v8-0-9-chat";
+// Service Worker — Amor Diario Web 9.4
+// Estrategia de bajo consumo de datos para despliegue estático (Cloudflare Pages / Workers):
+// - Shell estático ligero precargado en install.
+// - Cache-first para recursos estáticos (fonts/, icons/, sounds/, CSS, JS y tokens de temas).
+// - Network-first con respaldo en caché para navegación HTML (evita quedarse pegado en 9.1).
+// - Network-only (sin cachear) para Auth y sincronización en tiempo real.
+
+const CACHE_VERSION = "9.4.0";
+const SHELL_CACHE = `amor-diario-shell-v${CACHE_VERSION}`;
+const MEDIA_CACHE = `amor-diario-media-v${CACHE_VERSION}`;
+const VALID_CACHES = new Set([SHELL_CACHE, MEDIA_CACHE]);
+
 const APP_SHELL = [
   "./",
   "./index.html",
+  "./manifest.json",
+  "./styles.css?v=9.4.0",
+  "./tema.css?v=9.4.0",
   "./styles.css",
   "./tema.css",
   "./themes.js",
@@ -10,70 +24,64 @@ const APP_SHELL = [
   "./chat-extras.js",
   "./games.js",
   "./couple.js",
+  "./app.js?v=9.4.0",
   "./app.js",
   "./i18n.js",
   "./firebase-config.js",
+  "./dibujo.js?v=9.4.0",
   "./dibujo.js",
+  "./mascota.js?v=9.4.0",
   "./mascota.js",
-  "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",
-  "./icons/apple-touch-icon.png",
-  "./sounds/sfx_ai_ready.wav",
-  "./sounds/sfx_ai_start.wav",
-  "./sounds/sfx_alert.wav",
-  "./sounds/sfx_card.wav",
-  "./sounds/sfx_chip.wav",
-  "./sounds/sfx_copy_link.wav",
-  "./sounds/sfx_error.wav",
-  "./sounds/sfx_flip.wav",
-  "./sounds/sfx_friend_accept.wav",
-  "./sounds/sfx_friend_reject.wav",
-  "./sounds/sfx_handle_saved.wav",
-  "./sounds/sfx_heartbeat.wav",
-  "./sounds/sfx_kiss.wav",
-  "./sounds/sfx_msg_recv.wav",
-  "./sounds/sfx_msg_sent.wav",
-  "./sounds/sfx_nav.wav",
-  "./sounds/sfx_open_link.wav",
-  "./sounds/sfx_sleep_log.wav",
-  "./sounds/sfx_spin.wav",
-  "./sounds/sfx_success.wav",
-  "./sounds/sfx_switch.wav",
-  "./sounds/sfx_tap.wav",
-  "./sounds/sfx_welcome.wav",
-  "./sounds/sfx_whisper.wav",
-  "./sounds/accion_alimentar.wav",
-  "./sounds/accion_banar.wav",
-  "./sounds/accion_dormir.wav",
-  "./sounds/accion_jugar.wav",
-  "./sounds/animal_aguila.mp3",
-  "./sounds/animal_buho.mp3",
-  "./sounds/animal_caballo.mp3",
-  "./sounds/animal_cerdo.mp3",
-  "./sounds/animal_delfin.mp3",
-  "./sounds/animal_elefante.mp3",
-  "./sounds/animal_gato.mp3",
-  "./sounds/animal_grillo.mp3",
-  "./sounds/animal_leon.mp3",
-  "./sounds/animal_lobo.mp3",
-  "./sounds/animal_mono.mp3",
-  "./sounds/animal_oso.mp3",
-  "./sounds/animal_oveja.mp3",
-  "./sounds/animal_pajaro.mp3",
-  "./sounds/animal_pato.mp3",
-  "./sounds/animal_perro.mp3",
-  "./sounds/animal_rana.mp3",
-  "./sounds/animal_tigre.mp3",
-  "./sounds/animal_vaca.mp3",
-  "./sounds/animal_zorro.mp3",
-  "./sounds/pet_seal.wav"
+  "./icons/apple-touch-icon.png"
 ];
+
+const STATIC_PREFIXES = ["/fonts/", "/icons/", "/sounds/"];
+const STATIC_EXTENSIONS = /\.(?:css|js|mjs|json|ttf|otf|woff|woff2|png|jpg|jpeg|webp|svg|ico|mp3|wav|ogg)$/i;
+
+function isAuthOrRealtimeEndpoint(url) {
+  const host = url.hostname.toLowerCase();
+  const path = url.pathname.toLowerCase();
+
+  return (
+    host.includes("firestore.googleapis.com") ||
+    host.includes("identitytoolkit.googleapis.com") ||
+    host.includes("securetoken.googleapis.com") ||
+    host.includes("accounts.google.com") ||
+    host.includes("apis.google.com") ||
+    host.includes("oauth2.googleapis.com") ||
+    host.includes("www.googleapis.com") ||
+    host.includes("firebaseinstallations.googleapis.com") ||
+    host.includes("firebaseremoteconfig.googleapis.com") ||
+    host.includes("firebasestorage.googleapis.com") ||
+    host.includes("firebaseio.com") ||
+    host.includes("firebasedatabase.app") ||
+    path.startsWith("/__/firebase/") ||
+    path.startsWith("/__/auth/") ||
+    path.startsWith("/cdn-cgi/")
+  );
+}
+
+function isStaticMediaAsset(url) {
+  return (
+    STATIC_PREFIXES.some((prefix) => url.pathname.includes(prefix)) ||
+    /\.(?:ttf|otf|woff|woff2|png|jpg|jpeg|webp|svg|ico|mp3|wav|ogg)$/i.test(url.pathname)
+  );
+}
+
+function isSameOriginStaticAsset(url) {
+  return (
+    url.origin === self.location.origin &&
+    (STATIC_PREFIXES.some((prefix) => url.pathname.includes(prefix)) ||
+      STATIC_EXTENSIONS.test(url.pathname))
+  );
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME)
+    caches.open(SHELL_CACHE)
       .then((cache) =>
         Promise.allSettled(
           APP_SHELL.map((u) => cache.add(new Request(u, { cache: "reload" })))
@@ -86,7 +94,13 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => !VALID_CACHES.has(k))
+            .map((k) => caches.delete(k))
+        )
+      )
       .then(() => self.clients.claim())
   );
 });
@@ -96,23 +110,20 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  const isFirebaseOrAuth =
-    url.hostname.includes("firestore.googleapis.com") ||
-    url.hostname.includes("identitytoolkit.googleapis.com") ||
-    url.hostname.includes("securetoken.googleapis.com") ||
-    url.hostname.includes("accounts.google.com") ||
-    url.hostname.includes("firebaseinstallations.googleapis.com") ||
-    url.pathname.startsWith("/__/firebase/");
 
-  if (isFirebaseOrAuth) return;
+  // Nunca cachear sw.js ni endpoints de Auth / Firestore / tiempo real
+  if (url.pathname.endsWith("/sw.js") || isAuthOrRealtimeEndpoint(url)) {
+    return;
+  }
 
+  // Navegación HTML: network-first para asegurar que 9.4 siempre reemplace 9.1
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: "no-cache" })
         .then((response) => {
           if (response && response.ok) {
             const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", clone)).catch(() => {});
+            caches.open(SHELL_CACHE).then((cache) => cache.put("./index.html", clone)).catch(() => {});
           }
           return response;
         })
@@ -121,18 +132,27 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Same-origin static assets: network first so iPhone Safari always receives fresh updates
-  if (url.origin === self.location.origin) {
+  // Recursos estáticos del mismo origen (fonts/, icons/, sounds/, CSS, JS, tokens): cache-first
+  if (isSameOriginStaticAsset(url)) {
+    const targetCache = isStaticMediaAsset(url) ? MEDIA_CACHE : SHELL_CACHE;
     event.respondWith(
-      fetch(request, { cache: "no-cache" })
-        .then((response) => {
+      caches.open(targetCache).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+
+        try {
+          const response = await fetch(request);
           if (response && response.ok) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => {});
+            cache.put(request, response.clone()).catch(() => {});
           }
           return response;
-        })
-        .catch(() => caches.match(request))
+        } catch (err) {
+          // Respaldo sin query string si no hay conexión
+          const fallback = await cache.match(url.pathname);
+          if (fallback) return fallback;
+          throw err;
+        }
+      })
     );
   }
 });

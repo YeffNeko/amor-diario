@@ -49,6 +49,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -305,10 +306,26 @@ fun WhatsAppDoodleBackground(
         MaterialTheme.colorScheme.outline.copy(alpha = 0.08f)
     }
 
+    val bgBrush = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(
+                androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.surface, 0.25f),
+                androidx.compose.ui.graphics.lerp(baseColor, MaterialTheme.colorScheme.surfaceVariant, 0.18f),
+                androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.background, baseColor, 0.55f)
+            )
+        } else {
+            listOf(
+                baseColor,
+                androidx.compose.ui.graphics.lerp(baseColor, MaterialTheme.colorScheme.surface, 0.35f),
+                baseColor
+            )
+        }
+    )
+
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .background(baseColor)
+            .background(bgBrush)
     ) {
         val cell = 66.dp.toPx()
         val stroke = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round)
@@ -384,14 +401,21 @@ fun WhatsAppDatePill(
             .padding(top = 12.dp, bottom = 8.dp),
         contentAlignment = Alignment.Center
     ) {
+        val isDark = isDarkSurface()
+        val useGlass = isUniversalGlassTheme()
         Surface(
             shape = if (isPipBoy) RoundedCornerShape(4.dp) else RoundedCornerShape(999.dp),
             color = when {
                 isGlass -> Color.White.copy(alpha = 0.72f)
+                useGlass && isDark -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f)
+                useGlass -> Color.White.copy(alpha = 0.68f)
                 else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f)
             },
-            shadowElevation = if (isGlass) 0.dp else 1.dp,
-            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+            shadowElevation = if (isGlass || useGlass) 0.dp else 1.dp,
+            border = when {
+                useGlass -> liquidGlassSpecularBorder(alphaScale = 0.72f)
+                else -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+            }
         ) {
             Text(
                 text = label,
@@ -497,12 +521,19 @@ fun WhatsAppQuickReactionPill(
         exit = scaleOut() + fadeOut(),
         modifier = modifier
     ) {
+        val useGlass = isUniversalGlassTheme()
+        val isDark = isDarkSurface()
         Surface(
             onClick = onClick,
             shape = RoundedCornerShape(999.dp),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 2.dp,
-            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.20f))
+            color = when {
+                useGlass && isDark -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
+                useGlass -> Color.White.copy(alpha = 0.84f)
+                else -> MaterialTheme.colorScheme.surface
+            },
+            shadowElevation = if (useGlass) 1.dp else 2.dp,
+            border = if (useGlass) liquidGlassSpecularBorder(alphaScale = 0.78f)
+            else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.20f))
         ) {
             Text(
                 text = emoji,

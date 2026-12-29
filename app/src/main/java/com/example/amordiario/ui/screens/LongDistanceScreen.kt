@@ -241,7 +241,7 @@ fun LongDistanceScreen(
                         style = MaterialTheme.typography.headlineMedium,
                         fontFamily = AmorDisplayLetterFont,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
                         text = stringResource(
@@ -249,7 +249,7 @@ fun LongDistanceScreen(
                             else R.string.distance_header_sub_couple
                         ),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

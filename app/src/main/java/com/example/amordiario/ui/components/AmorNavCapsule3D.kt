@@ -71,6 +71,7 @@ import com.example.amordiario.data.NavCapsuleAccentPreset
 import com.example.amordiario.data.NavCapsuleConfig
 import com.example.amordiario.data.NavCapsuleStyle
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
+import com.example.amordiario.ui.theme.AmorReadableBodyFont
 
 /**
  * Canonical navigation destinations for Amor Diario 9.2 (Android).
@@ -254,15 +255,15 @@ fun AmorNavCapsule3D(
         )
         isDarkTheme -> Brush.verticalGradient(
             listOf(
-                lerp(MaterialTheme.colorScheme.surfaceVariant, Color.White, 0.08f).copy(alpha = 0.96f),
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.80f)
             )
         )
         else -> Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = 0.97f),
-                lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primaryContainer, 0.26f)
-                    .copy(alpha = 0.96f)
+                Color.White.copy(alpha = 0.82f),
+                lerp(Color.White, MaterialTheme.colorScheme.surfaceVariant, 0.35f)
+                    .copy(alpha = 0.74f)
             )
         )
     }
@@ -297,14 +298,14 @@ fun AmorNavCapsule3D(
                     activeAccent.copy(alpha = if (isDarkTheme) 0.26f else 0.20f)
                 )
                 isDarkTheme -> listOf(
-                    Color.White.copy(alpha = 0.36f),
-                    activeAccent.copy(alpha = 0.24f),
+                    Color.White.copy(alpha = 0.24f),
+                    activeAccent.copy(alpha = 0.28f),
                     Color.White.copy(alpha = 0.08f)
                 )
                 else -> listOf(
-                    Color.White,
-                    Color.White.copy(alpha = 0.78f),
-                    activeAccent.copy(alpha = 0.22f)
+                    Color.White.copy(alpha = 0.96f),
+                    activeAccent.copy(alpha = 0.20f),
+                    Color.White.copy(alpha = 0.56f)
                 )
             }
         )
@@ -336,7 +337,7 @@ fun AmorNavCapsule3D(
             )
             else -> listOf(
                 Color.Transparent,
-                Color.White.copy(alpha = if (isDarkTheme) 0.55f else 0.96f),
+                Color.White.copy(alpha = if (isDarkTheme) 0.28f else 0.92f),
                 Color.Transparent
             )
         }
@@ -526,7 +527,7 @@ private fun AmorNavCapsuleItem3D(
             selected && isSpiderVerse -> Color(0xFFF8F4F5)
             selected && isSymbiote -> Color(0xFFF5F7FA)
             selected && accentOverride != null -> accentOverride
-            selected && isDarkTheme -> MaterialTheme.colorScheme.onPrimaryContainer
+            selected && isDarkTheme -> MaterialTheme.colorScheme.onPrimary
             selected -> MaterialTheme.colorScheme.primary
             isPipBoyTheme -> activeAccent.copy(alpha = 0.86f)
             isPokedexTheme -> Color(0xFFCDE0F7)
@@ -545,7 +546,7 @@ private fun AmorNavCapsuleItem3D(
         isPokedexTheme -> Color(0xFF00E5FF).copy(alpha = 0.38f)
         isSpiderVerse -> Color(0xFFE62429).copy(alpha = 0.42f)
         isSymbiote -> Color(0xFF2B3038).copy(alpha = 0.65f)
-        isDarkTheme -> activeAccent.copy(alpha = 0.45f)
+        isDarkTheme -> Color.Black.copy(alpha = 0.55f)
         else -> activeAccent.copy(alpha = 0.28f)
     }
 
@@ -585,13 +586,13 @@ private fun AmorNavCapsuleItem3D(
         )
         isDarkTheme -> Brush.verticalGradient(
             listOf(
-                lerp(activeAccent.copy(alpha = 0.30f), Color.White, 0.10f),
-                activeAccent.copy(alpha = 0.22f)
+                activeAccent.copy(alpha = 0.86f),
+                lerp(activeAccent, MaterialTheme.colorScheme.background, 0.34f).copy(alpha = 0.88f)
             )
         )
         else -> Brush.verticalGradient(
             listOf(
-                Color.White,
+                Color.White.copy(alpha = 0.92f),
                 activeAccent.copy(alpha = 0.14f)
             )
         )
@@ -618,8 +619,8 @@ private fun AmorNavCapsuleItem3D(
                     activeAccent.copy(alpha = if (isDarkTheme) 0.45f else 0.34f)
                 )
                 else -> listOf(
-                    Color.White.copy(alpha = if (isDarkTheme) 0.48f else 1f),
-                    activeAccent.copy(alpha = if (isDarkTheme) 0.45f else 0.34f)
+                    if (isDarkTheme) activeAccent.copy(alpha = 0.52f) else Color.White,
+                    activeAccent.copy(alpha = if (isDarkTheme) 0.28f else 0.34f)
                 )
             }
         )
@@ -700,12 +701,12 @@ private fun AmorNavCapsuleItem3D(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = AmorMetaSnasmFont,
+                        fontFamily = if (isPipBoyTheme) AmorMetaSnasmFont else AmorReadableBodyFont,
                         fontSize = labelFontSize,
                         lineHeight = 11.sp,
-                        letterSpacing = (-0.25).sp
+                        letterSpacing = if (isPipBoyTheme) (-0.25).sp else 0.sp
                     ),
-                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = contentColor,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
@@ -761,8 +762,8 @@ fun AmorNavRail3D(
         isSymbiote -> Color(0xFF0B0B10).copy(alpha = 0.98f)
         isFlatGlass -> if (isDarkTheme) MaterialTheme.colorScheme.surface.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.74f)
         isGlassTheme -> Color.White.copy(alpha = 0.62f)
-        isDarkTheme -> MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
-        else -> Color.White.copy(alpha = 0.94f)
+        isDarkTheme -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+        else -> Color.White.copy(alpha = 0.78f)
     }
 
     val rimBorder = BorderStroke(

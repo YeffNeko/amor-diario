@@ -173,7 +173,7 @@ const lastPlayAtMs = new Map();
 const variantCounters = new Map();
 const PENDING_TTL_MS = 4500;
 const PENDING_MAX = 16;
-const SFX_CACHE_VER = "9.1.0";
+const SFX_CACHE_VER = "9.4.0";
 
 function prefersReducedMotion() {
   try {
@@ -627,7 +627,7 @@ export function stopAllAudio() {
 // RomanticBackground.kt — Exact Android orb colors, drift math & theme canvas art
 // ---------------------------------------------------------------------------
 const ORB_COLORS = {
-  starry_night: ["rgba(255,64,129,0.14)", "rgba(255,213,79,0.12)"],
+  starry_night: ["rgba(173,36,94,0.20)", "rgba(124,58,237,0.18)"],
   lavender: ["rgba(156,77,204,0.15)", "rgba(244,143,177,0.14)"],
   sunset: ["rgba(255,112,67,0.16)", "rgba(255,183,77,0.16)"],
   mint: ["rgba(0,191,165,0.15)", "rgba(255,128,171,0.12)"],
@@ -646,7 +646,7 @@ const ORB_COLORS = {
   aurora_borealis: ["rgba(46,229,157,0.18)", "rgba(156,124,255,0.16)"],
   cherry_garden: ["rgba(255,128,171,0.16)", "rgba(129,199,132,0.14)"],
   mountain_cabin: ["rgba(255,143,63,0.15)", "rgba(102,187,138,0.12)"],
-  liquid_glass: ["rgba(56,189,248,0.48)", "rgba(192,132,252,0.42)"]
+  liquid_glass: ["rgba(96,165,250,0.34)", "rgba(167,139,250,0.30)"]
 };
 
 function starRgbForTheme(key) {
@@ -728,16 +728,35 @@ function createAmbientBackground() {
 
     ctx.clearRect(0, 0, w, h);
 
-    // Primary & secondary drifting orbs (exact RomanticBackground.kt math)
-    ctx.fillStyle = orbPrimary;
-    ctx.beginPath();
-    ctx.arc(w * 0.15 + Math.sin(drift) * 28, h * 0.2, w * 0.45, 0, Math.PI * 2);
-    ctx.fill();
+    // Silky diffused radial aurora glows (zero hard-edged circle silhouettes)
+    const c1x = w * 0.14 + Math.sin(drift) * 28;
+    const c1y = h * 0.16;
+    const r1 = w * 0.78;
+    const grad1 = ctx.createRadialGradient(c1x, c1y, 0, c1x, c1y, r1);
+    grad1.addColorStop(0, orbPrimary);
+    grad1.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = grad1;
+    ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = orbSecondary;
-    ctx.beginPath();
-    ctx.arc(w * 0.85 - Math.sin(drift) * 24, h * 0.72, w * 0.4, 0, Math.PI * 2);
-    ctx.fill();
+    const c2x = w * 0.88 - Math.sin(drift) * 24;
+    const c2y = h * 0.72;
+    const r2 = w * 0.74;
+    const grad2 = ctx.createRadialGradient(c2x, c2y, 0, c2x, c2y, r2);
+    grad2.addColorStop(0, orbSecondary);
+    grad2.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = grad2;
+    ctx.fillRect(0, 0, w, h);
+
+    if (preset.isDark && preset.key !== "fallout_vault3" && preset.key !== "symbiote_black") {
+      const c3x = w * 0.52 + Math.cos(drift) * 18;
+      const c3y = h * 0.46;
+      const r3 = w * 0.62;
+      const grad3 = ctx.createRadialGradient(c3x, c3y, 0, c3x, c3y, r3);
+      grad3.addColorStop(0, "rgba(56,189,248,0.055)");
+      grad3.addColorStop(1, "rgba(56,189,248,0)");
+      ctx.fillStyle = grad3;
+      ctx.fillRect(0, 0, w, h);
+    }
 
     if (preset.key === "fallout_vault3") {
       // Subtle CRT scanlines + vertical grid + calibration radar rings
@@ -825,40 +844,21 @@ function createAmbientBackground() {
         ctx.fill();
       }
     } else if (preset.key === "liquid_glass") {
-      ctx.fillStyle = "rgba(244,114,182,0.34)";
-      ctx.beginPath();
-      ctx.arc(w * 0.80 + Math.cos(drift) * 18, h * 0.28, w * 0.36, 0, Math.PI * 2);
-      ctx.fill();
+      const rg1x = w * 0.78 + Math.cos(drift) * 18;
+      const rg1y = h * 0.28;
+      const rg1 = ctx.createRadialGradient(rg1x, rg1y, 0, rg1x, rg1y, w * 0.62);
+      rg1.addColorStop(0, "rgba(244,114,182,0.22)");
+      rg1.addColorStop(1, "rgba(244,114,182,0)");
+      ctx.fillStyle = rg1;
+      ctx.fillRect(0, 0, w, h);
 
-      ctx.fillStyle = "rgba(103,232,249,0.28)";
-      ctx.beginPath();
-      ctx.arc(w * 0.24 - Math.cos(drift) * 14, h * 0.84, w * 0.30, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = "rgba(255,255,255,0.22)";
-      ctx.lineWidth = w * 0.14;
-      ctx.beginPath();
-      ctx.moveTo(w * 0.08 + Math.sin(drift) * 14, -40);
-      ctx.lineTo(w * 0.78 + Math.sin(drift) * 14, h * 0.58);
-      ctx.stroke();
-
-      ctx.strokeStyle = "rgba(224,242,254,0.20)";
-      ctx.lineWidth = w * 0.10;
-      ctx.beginPath();
-      ctx.moveTo(w * 0.32 - Math.cos(drift) * 12, h * 0.38);
-      ctx.lineTo(w * 1.08 - Math.cos(drift) * 12, h + 40);
-      ctx.stroke();
-
-      for (let i = 0; i <= 5; i++) {
-        const gx = ((i * 73 + 18) % 86 + 7) / 100 * w + Math.sin(drift + i * 0.9) * 12;
-        const gy = ((i * 61 + 14) % 84 + 8) / 100 * h + Math.cos(drift + i * 0.7) * 10;
-        const r = 26 + (i % 3) * 16;
-        ctx.fillStyle = i % 2 === 0 ? "rgba(125,211,252,0.24)" : "rgba(255,255,255,0.22)";
-        ctx.beginPath(); ctx.arc(gx, gy, r, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = "rgba(255,255,255,0.72)";
-        ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(gx, gy, r, 0, Math.PI * 2); ctx.stroke();
-      }
+      const rg2x = w * 0.24 - Math.cos(drift) * 14;
+      const rg2y = h * 0.82;
+      const rg2 = ctx.createRadialGradient(rg2x, rg2y, 0, rg2x, rg2y, w * 0.56);
+      rg2.addColorStop(0, "rgba(103,232,249,0.20)");
+      rg2.addColorStop(1, "rgba(103,232,249,0)");
+      ctx.fillStyle = rg2;
+      ctx.fillRect(0, 0, w, h);
     } else if (preset.isDark) {
       const rgb = starRgbForTheme(preset.key);
       for (let i = 0; i <= 20; i++) {
@@ -931,7 +931,7 @@ export function triggerHeartPulse() {
 // ---------------------------------------------------------------------------
 // AmorEntrySplashOverlay.kt — Exact animated entry splash
 // ---------------------------------------------------------------------------
-export function runEntrySplash(themeKey = "rose_classic", versionLabel = "v9.1") {
+export function runEntrySplash(themeKey = "rose_classic", versionLabel = "v9.4") {
   if (!animationsEnabled || prefersReducedMotion()) return;
   if (document.getElementById("amor-entry-splash")) return;
 

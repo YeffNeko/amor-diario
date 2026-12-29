@@ -443,25 +443,25 @@ private val MountainCabinColorScheme = darkColorScheme(
 
 // Liquid Glass (Translucent Crystal Aqua & Deep Aurora Backdrop)
 private val LiquidGlassColorScheme = lightColorScheme(
-    primary = Color(0xFF0284C7),
+    primary = Color(0xFF2563EB),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD6F1FF),
-    onPrimaryContainer = Color(0xFF06253E),
-    secondary = Color(0xFF4F46E5),
+    primaryContainer = Color(0xFFDCEBFF),
+    onPrimaryContainer = Color(0xFF102A5E),
+    secondary = Color(0xFF7C3AED),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE0E7FF),
-    onSecondaryContainer = Color(0xFF141861),
-    tertiary = Color(0xFFDB2777),
+    secondaryContainer = Color(0xFFEDE9FE),
+    onSecondaryContainer = Color(0xFF2E1065),
+    tertiary = Color(0xFFBE185D),
     onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFFCE7F3),
-    onTertiaryContainer = Color(0xFF4A0426),
-    background = Color(0xFF1A4FA8),
-    onBackground = Color(0xFFF8FBFF),
+    onTertiaryContainer = Color(0xFF500724),
+    background = Color(0xFFEAF0FA),
+    onBackground = Color(0xFF0F172A),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF08192C),
-    surfaceVariant = Color(0xFFE5F3FF),
-    onSurfaceVariant = Color(0xFF284664),
-    outline = Color(0xFF93C5FD)
+    onSurface = Color(0xFF0F172A),
+    surfaceVariant = Color(0xFFEFF4FC),
+    onSurfaceVariant = Color(0xFF475569),
+    outline = Color(0xFF94A3B8)
 )
 
 // Spider-Verse Rojo (Especial)
@@ -617,14 +617,14 @@ fun applyAccentAndQuietMode(
         ColorAccentPreset.THEME_DEFAULT -> base
         ColorAccentPreset.WARM_ROSE -> if (isDark) {
             base.copy(
-                primary = Color(0xFFFF7A9E),
-                onPrimary = Color(0xFF4E001A),
+                primary = Color(0xFFAD245E),
+                onPrimary = Color(0xFFFFECF2),
                 primaryContainer = Color(0xFF7A1236),
                 onPrimaryContainer = Color(0xFFFFD9E2),
-                secondary = Color(0xFFFFB0B8),
-                secondaryContainer = Color(0xFF6B242D),
-                onSecondaryContainer = Color(0xFFFFDCE0),
-                outline = Color(0xFFB37A86)
+                secondary = Color(0xFFE293AA),
+                secondaryContainer = Color(0xFF5A1D2C),
+                onSecondaryContainer = Color(0xFFFFDCE6),
+                outline = Color(0xFF9C6978)
             )
         } else {
             base.copy(
@@ -756,9 +756,9 @@ fun applyAccentAndQuietMode(
 }
 
 val AmorDiarioShapes = Shapes(
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(22.dp)
+    small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(22.dp),
+    large = RoundedCornerShape(26.dp)
 )
 
 private val PipBoyShapes = Shapes(

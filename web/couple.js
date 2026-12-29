@@ -34,17 +34,21 @@ export const PET_SPECIES = [
   // Bosque
   { id: "bear", name: "Osito", emoji: "🐻", hue: "#d7b49e", family: "Bosque", familyKey: "forest", familyEmoji: "🌲", price: 45, line: "Abrazote de oso cálido en camino" },
   { id: "fox", name: "Zorrito", emoji: "🦊", hue: "#ffb380", family: "Bosque", familyKey: "forest", familyEmoji: "🌲", price: 55, line: "¡Astuto y enamorado como ustedes!" },
-  { id: "gray_bear", name: "Oso gris", emoji: "🐻", hue: "#cbd5e1", family: "Bosque", familyKey: "forest", familyEmoji: "🌲", price: 65, line: "Abrazote de oso gris suave y calentito", filter: "grayscale(0.95) brightness(0.96) contrast(1.06)" },
+  { id: "wolf", name: "Lobito", emoji: "🐺", hue: "#94a3b8", family: "Bosque", familyKey: "forest", familyEmoji: "🌲", price: 65, line: "¡Auuu! Siempre cuidando tu corazón bajo la luna" },
   { id: "owl", name: "Búho", emoji: "🦉", hue: "#d6c5b3", family: "Bosque", familyKey: "forest", familyEmoji: "🌲", price: 70, line: "Cuidando sus noches bajo las estrellas" },
   // Acuáticos
+  { id: "frog", name: "Ranita", emoji: "🐸", hue: "#a7e8bd", family: "Acuáticos", familyKey: "aquatic", familyEmoji: "🌊", price: 55, line: "¡Croac croac! Saltando feliz hasta tu corazón" },
   { id: "penguin", name: "Pingüino", emoji: "🐧", hue: "#b3e5fc", family: "Acuáticos", familyKey: "aquatic", familyEmoji: "🌊", price: 60, line: "El pingüino solo elige una pareja para siempre" },
   { id: "otter", name: "Nutria", emoji: "🦦", hue: "#cbb29c", family: "Acuáticos", familyKey: "aquatic", familyEmoji: "🌊", price: 70, line: "Tomados de la mano para no separarse" },
+  { id: "dolphin", name: "Delfín", emoji: "🐬", hue: "#93d5ff", family: "Acuáticos", familyKey: "aquatic", familyEmoji: "🌊", price: 80, line: "¡Iiik! Nadando junto a ti en cada ola" },
   { id: "seal", name: "Foca", emoji: "🦭", hue: "#bae6fd", family: "Acuáticos", familyKey: "aquatic", familyEmoji: "🌊", price: 85, line: "¡Arf arf! Te mando un aplauso de foca lleno de amor" },
   // Salvajes
   { id: "hamster", name: "Hámster", emoji: "🐹", hue: "#ffe3b3", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 50, line: "Cachetes llenos de besitos guardados" },
   { id: "koala", name: "Koala", emoji: "🐨", hue: "#cfd8dc", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 60, line: "Abrazadito como koala contigo" },
   { id: "panda", name: "Panda", emoji: "🐼", hue: "#e5e7eb", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 75, line: "Relajado esperando su cita especial" },
   { id: "lion", name: "Leoncito", emoji: "🦁", hue: "#ffcf70", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 90, line: "¡Rugiendo amor por toda la distancia!" },
+  { id: "tiger", name: "Tigrito", emoji: "🐯", hue: "#ffb36b", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 95, line: "¡Grrr! Rayas llenas de fuerza y cariño" },
+  { id: "elephant", name: "Elefantito", emoji: "🐘", hue: "#cbd5e1", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 100, line: "¡Prrruu! Nunca olvido cuánto te amo" },
   { id: "dino", name: "Dinosaurio", emoji: "🦖", hue: "#a7e8bd", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 110, line: "¡Te amo tamaño dinosaurio!" }
 ];
 

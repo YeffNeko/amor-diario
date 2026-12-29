@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -23,7 +24,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -36,10 +39,14 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -95,6 +102,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -237,7 +245,20 @@ class MainActivity : ComponentActivity() {
     private val openCallIdTrigger = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
         super.onCreate(savedInstanceState)
         configureAppCheck(this, intent)
         handleIncomingIntent(intent)
@@ -647,6 +668,8 @@ private fun AuthenticatedAmorApp(
     val partnerWeather by viewModel.partnerWeather.collectAsStateWithLifecycle()
     val weatherLoading by viewModel.weatherLoading.collectAsStateWithLifecycle()
     val bgAnimationsEnabled by viewModel.bgAnimationsEnabled.collectAsStateWithLifecycle()
+    val easterEggEnabled by viewModel.easterEggEnabled.collectAsStateWithLifecycle()
+    val easterEggKeyword by viewModel.easterEggKeyword.collectAsStateWithLifecycle()
     val readReceiptsEnabled by viewModel.readReceiptsEnabled.collectAsStateWithLifecycle()
     val useSystemRingtone by viewModel.useSystemRingtone.collectAsStateWithLifecycle()
     val vibrationEnabled by viewModel.vibrationEnabled.collectAsStateWithLifecycle()
@@ -1432,20 +1455,33 @@ private fun AuthenticatedAmorApp(
     val isGlassTheme = isLiquidGlassTheme() && !isDarkTheme
     val isPipBoyTheme = themePreset == AmorThemePreset.FALLOUT_VAULT3
     val isPokedexTheme = themePreset == AmorThemePreset.POKEDEX_TRAINER
-    val navChromeColor = when {
-        isPipBoyTheme -> MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
-        isPokedexTheme -> MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
-        isGlassTheme -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.44f)
-        isDarkTheme -> lerp(
-            MaterialTheme.colorScheme.surface,
-            MaterialTheme.colorScheme.surfaceVariant,
-            0.72f
-        ).copy(alpha = 0.94f)
-        else -> lerp(
-            MaterialTheme.colorScheme.surfaceVariant,
-            MaterialTheme.colorScheme.primaryContainer,
-            0.34f
-        ).copy(alpha = 0.93f)
+
+    DisposableEffect(context, isDarkTheme) {
+        var ctx: Context? = context
+        var activity: ComponentActivity? = null
+        while (ctx != null && activity == null) {
+            activity = ctx as? ComponentActivity
+            ctx = (ctx as? ContextWrapper)?.baseContext
+        }
+        activity?.let { act ->
+            val barStyle = if (isDarkTheme) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT
+                )
+            }
+            act.enableEdgeToEdge(
+                statusBarStyle = barStyle,
+                navigationBarStyle = barStyle
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                act.window.isNavigationBarContrastEnforced = false
+                act.window.isStatusBarContrastEnforced = false
+            }
+        }
+        onDispose {}
     }
 
     RomanticBackground(
@@ -1456,13 +1492,18 @@ private fun AuthenticatedAmorApp(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             val useRail = isWideLayout
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val isChatEdgeToEdge = !showFriendsSpace && currentTab == NavDestination.CHAT
+            val isImeOpen = WindowInsets.ime.getBottom(density) > 0
+            val showFloatingChatNav = isChatEdgeToEdge && !useRail && !hideNavForLandscapeChat
+            var chatNavOverlayHeight by remember { mutableStateOf(0.dp) }
 
             Scaffold(
                 containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onBackground,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
-                    if (!useRail && !hideNavForLandscapeChat) {
+                    if (!isChatEdgeToEdge && !useRail && !hideNavForLandscapeChat) {
                         AmorNavCapsule3D(
                             destinations = visibleNavDestinations,
                             currentTab = if (showFriendsSpace) null else currentTab,
@@ -1483,10 +1524,16 @@ private fun AuthenticatedAmorApp(
                     }
                 }
             ) { innerPadding ->
+                val layoutDir = androidx.compose.ui.platform.LocalLayoutDirection.current
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding)
+                        .padding(
+                            start = innerPadding.calculateStartPadding(layoutDir),
+                            end = innerPadding.calculateEndPadding(layoutDir),
+                            top = if (isChatEdgeToEdge) 0.dp else innerPadding.calculateTopPadding(),
+                            bottom = if (isChatEdgeToEdge) 0.dp else innerPadding.calculateBottomPadding()
+                        )
                 ) {
                     if (useRail && !hideNavForLandscapeChat) {
                         AmorNavRail3D(
@@ -1838,6 +1885,8 @@ private fun AuthenticatedAmorApp(
                                     bondMode = bondMode,
                                     isWideLayout = isWideLayout,
                                     isLandscape = isLandscape,
+                                    topInsetPadding = innerPadding.calculateTopPadding(),
+                                    bottomInsetPadding = if (showFloatingChatNav) chatNavOverlayHeight else 0.dp,
                                     onPinNoteItWidget = { b64 ->
                                         pinSpecificWidget(AmorWidgetOption.NOTEIT_FRAME, customImageBase64 = b64)
                                     },
@@ -1846,7 +1895,9 @@ private fun AuthenticatedAmorApp(
                                     onOpenVideoCall = { showVideoCallDialog = true },
                                     onStartCall = { audioOnly ->
                                         launchCallWithPermissions(if (audioOnly) CallType.VOICE else CallType.VIDEO)
-                                    }
+                                    },
+                                    easterEggEnabled = easterEggEnabled,
+                                    easterEggKeyword = easterEggKeyword
                                 )
 
                                 NavDestination.TREE -> ChristmasTreeScreen(
@@ -2213,6 +2264,10 @@ private fun AuthenticatedAmorApp(
                                     onToggleVibrationEnabled = { viewModel.setVibrationEnabled(it) },
                                     onToggleNotificationSounds = { viewModel.setNotificationSoundsEnabled(it) },
                                     onToggleBgAnimations = { viewModel.setBgAnimationsEnabled(it) },
+                                    easterEggEnabled = easterEggEnabled,
+                                    easterEggKeyword = easterEggKeyword,
+                                    onToggleEasterEgg = { viewModel.setEasterEggEnabled(it) },
+                                    onSaveEasterEggKeyword = { viewModel.setEasterEggKeyword(it) },
                                     onToggleSnow = { viewModel.setSnowEnabled(it) },
                                     onToggleSeasonalEffects = { viewModel.setSeasonalEffectsEnabled(it) },
                                     onSelectTreeTabVisibility = { viewModel.setTreeTabVisibility(it) },
@@ -2358,6 +2413,39 @@ private fun AuthenticatedAmorApp(
                         }
                     }
                 }
+            }
+
+            AnimatedVisibility(
+                visible = showFloatingChatNav && !isImeOpen,
+                enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
+                exit = fadeOut(tween(120)) + slideOutVertically(tween(160)) { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .onSizeChanged { sz ->
+                        val measuredDp = with(density) { sz.height.toDp() }
+                        if (measuredDp > 0.dp && measuredDp != chatNavOverlayHeight) {
+                            chatNavOverlayHeight = measuredDp
+                        }
+                    }
+            ) {
+                AmorNavCapsule3D(
+                    destinations = visibleNavDestinations,
+                    currentTab = if (showFriendsSpace) null else currentTab,
+                    bondMode = bondMode,
+                    isDarkTheme = isDarkTheme,
+                    isGlassTheme = isGlassTheme,
+                    isPipBoyTheme = isPipBoyTheme,
+                    isPokedexTheme = isPokedexTheme,
+                    config = navCapsuleConfig,
+                    onSelectTab = { dest ->
+                        if (showFriendsSpace || currentTab != dest) {
+                            soundManager.playTab(dest.name)
+                        }
+                        showFriendsSpace = false
+                        currentTab = dest
+                    }
+                )
             }
 
             FloatingHeartsEffect(trigger = heartTrigger)

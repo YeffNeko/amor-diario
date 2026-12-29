@@ -378,6 +378,12 @@ class LoveViewModel(
     val bgAnimationsEnabled: StateFlow<Boolean> = preferences.bgAnimationsEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
 
+    val easterEggEnabled: StateFlow<Boolean> = preferences.easterEggEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+
+    val easterEggKeyword: StateFlow<String> = preferences.easterEggKeywordFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), "tiramisu")
+
     val readReceiptsEnabled: StateFlow<Boolean> = preferences.readReceiptsEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
 
@@ -3443,6 +3449,19 @@ class LoveViewModel(
         emitSound(GameSoundEffect.SWITCH_TOGGLE)
         viewModelScope.launch {
             preferences.setBgAnimationsEnabled(enabled)
+        }
+    }
+
+    fun setEasterEggEnabled(enabled: Boolean) {
+        emitSound(GameSoundEffect.SWITCH_TOGGLE)
+        viewModelScope.launch {
+            preferences.setEasterEggEnabled(enabled)
+        }
+    }
+
+    fun setEasterEggKeyword(keyword: String) {
+        viewModelScope.launch {
+            preferences.setEasterEggKeyword(keyword)
         }
     }
 

@@ -111,6 +111,8 @@ class LovePreferences(private val context: Context) {
         val ACTIVE_THEME_ID = stringPreferencesKey("active_theme_id")
         val RELEASE_MIGRATION_CODE = intPreferencesKey("release_migration_code")
         val NAV_CAPSULE_CONFIG = stringPreferencesKey("nav_capsule_config_v1")
+        val EASTER_EGG_ENABLED = booleanPreferencesKey("easter_egg_enabled_v1")
+        val EASTER_EGG_KEYWORD = stringPreferencesKey("easter_egg_keyword_v1")
     }
 
     val appVersionFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
@@ -981,5 +983,22 @@ class LovePreferences(private val context: Context) {
         context.loveDataStore.edit { prefs ->
             prefs[Keys.NAV_CAPSULE_CONFIG] = config.encode()
         }
+    }
+
+    val easterEggEnabledFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.EASTER_EGG_ENABLED] ?: false
+    }
+
+    val easterEggKeywordFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
+        prefs[Keys.EASTER_EGG_KEYWORD]?.trim()?.take(32)?.ifBlank { "tiramisu" } ?: "tiramisu"
+    }
+
+    suspend fun setEasterEggEnabled(enabled: Boolean) {
+        context.loveDataStore.edit { it[Keys.EASTER_EGG_ENABLED] = enabled }
+    }
+
+    suspend fun setEasterEggKeyword(keyword: String) {
+        val clean = keyword.trim().take(32).ifBlank { "tiramisu" }
+        context.loveDataStore.edit { it[Keys.EASTER_EGG_KEYWORD] = clean }
     }
 }

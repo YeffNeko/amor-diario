@@ -822,7 +822,11 @@ enum class PetSpecies(val key: String, val displayName: String, val emoji: Strin
     OWL("owl", "Búho", "🦉", "Cuidando sus noches bajo las estrellas"),
     DINO("dino", "Dinosaurio", "🦖", "¡Te amo tamaño dinosaurio!"),
     SEAL("seal", "Foca", "🦭", "¡Arf arf! Te mando un aplauso de foca lleno de amor"),
-    GRAY_BEAR("gray_bear", "Oso gris", "🐻", "Abrazote de oso gris suave y calentito")
+    WOLF("wolf", "Lobito", "🐺", "¡Auuu! Siempre cuidando tu corazón bajo la luna"),
+    FROG("frog", "Ranita", "🐸", "¡Croac croac! Saltando feliz hasta tu corazón"),
+    DOLPHIN("dolphin", "Delfín", "🐬", "¡Iiik! Nadando junto a ti en cada ola"),
+    TIGER("tiger", "Tigrito", "🐯", "¡Grrr! Rayas llenas de fuerza y cariño"),
+    ELEPHANT("elephant", "Elefantito", "🐘", "¡Prrruu! Nunca olvido cuánto te amo")
 }
 
 enum class PetOutfit(
@@ -900,7 +904,10 @@ object PetLifecycleHelper {
 
     fun compute(room: CoupleRoomDoc?, daysTogether: Long, nowMillis: Long = System.currentTimeMillis()): PetComputedState {
         val safeRoom = room ?: CoupleRoomDoc()
-        val species = PetSpecies.entries.firstOrNull { it.key == safeRoom.petSpecies } ?: PetSpecies.CHICK
+        val species = when (safeRoom.petSpecies) {
+            "gray_bear", "oso_gris" -> PetSpecies.WOLF
+            else -> PetSpecies.entries.firstOrNull { it.key == safeRoom.petSpecies } ?: PetSpecies.CHICK
+        }
         val outfit = PetOutfit.entries.firstOrNull { it.key == safeRoom.petOutfit } ?: PetOutfit.CROWN
         val lastFed = safeRoom.petLastFedAtMillis
             ?: safeRoom.updatedAt?.toDate()?.time

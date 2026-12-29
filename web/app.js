@@ -1,7 +1,10 @@
 import { LANGUAGES, getInitialLanguage, t, tDecQuestion } from "./i18n.js";
 import {
   DEFAULT_FIREBASE_CONFIG,
-  resolveFirebaseConfig
+  clearFirebaseOverride,
+  isValidFirebaseConfig,
+  resolveFirebaseConfig,
+  saveFirebaseOverride
 } from "./firebase-config.js";
 import {
   COLOR_ACCENTS,
@@ -98,7 +101,7 @@ const voiceRecorder = new WebVoiceRecorder();
 const voicePlayer = new WebVoicePlayer();
 
 // ---------------------------------------------------------------------------
-// Constants matching Android com.example.amordiario (v9.1)
+// Constants matching Android com.example.amordiario (v9.4)
 // ---------------------------------------------------------------------------
 const FIRESTORE_DB_ID = "ai-studio-android-amordiar-1a8c6604-314f-4792-bf00-a9ec158ac92f";
 const CACHE_KEY = "amor_diario_web_cache_v8";
@@ -934,8 +937,9 @@ const state = {
   moodNoteDraft: "",
   moodNoteDirty: false,
   online: navigator.onLine,
-  firebaseSource: "unconfigured",
+  firebaseSource: "resolving",
   firebaseConfig: { ...DEFAULT_FIREBASE_CONFIG },
+  firebaseCfgDraft: null,
   fb: null, // { app, auth, db, fsMod, authMod }
   user: null,
   profile: cached?.profile || null,
@@ -1530,18 +1534,47 @@ function describeFirebaseError(err, area = "firestore") {
       message: "No se encontró el documento en Firestore (revisa tu Couple ID)."
     };
   }
-  if (code === "auth/popup-blocked" || code === "auth/cancelled-popup-request") {
+  if (code === "auth/popup-blocked") {
     return {
       code,
       area,
-      message: "Safari bloqueó la ventana de Google. Se usará redirección automática."
+      message: "El navegador bloqueó la ventana de Google. Se usará redirección automática."
+    };
+  }
+  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+    return {
+      code,
+      area,
+      message: "Se cerró la ventana de inicio de sesión antes de completar el acceso."
     };
   }
   if (code === "auth/unauthorized-domain") {
+    const host = globalThis.location?.hostname || "este dominio";
     return {
       code,
       area,
-      message: "Este dominio no está autorizado en Firebase Authentication -> Dominios autorizados."
+      message: `El dominio "${host}" no está autorizado. Agrégalo en Firebase Console → Authentication → Settings → Authorized domains.`
+    };
+  }
+  if (code === "auth/invalid-api-key") {
+    return {
+      code,
+      area,
+      message: "La Web API Key de Firebase no es válida. Verifícala en Ajustes o en firebase-config.js."
+    };
+  }
+  if (code === "auth/operation-not-allowed") {
+    return {
+      code,
+      area,
+      message: "El proveedor de Google está deshabilitado en Firebase Authentication → Sign-in method."
+    };
+  }
+  if (code === "auth/network-request-failed") {
+    return {
+      code,
+      area,
+      message: "Sin conexión para autenticar con Google. Verifica tu red e intenta de nuevo."
     };
   }
   return {
@@ -1553,7 +1586,11 @@ function describeFirebaseError(err, area = "firestore") {
 
 function getSyncPhase() {
   if (!state.online) return "offline";
-  if (state.firebaseSource === "unconfigured" || !state.fb) return "no_config";
+  if (state.firebaseSource === "resolving" || (!state.authResolved && !state.fb && state.firebaseSource !== "unconfigured")) {
+    return "connecting";
+  }
+  if (state.firebaseSource === "unconfigured") return "no_config";
+  if (!state.fb) return "error";
   if (!state.user) return "need_login";
   if (!state.profile?.coupleId) return "no_couple";
   if (state.syncError) return "error";
@@ -1573,31 +1610,62 @@ async function initFirebaseIfConfigured() {
   state.firebaseSource = source;
   state.syncError = null;
   if (source === "unconfigured") {
+    state.fb = null;
+    state.user = null;
     state.authResolved = true;
     render();
     return;
   }
 
   try {
-    const [{ initializeApp }, authMod, fsMod] = await Promise.all([
+    const [appMod, authMod, fsMod] = await Promise.all([
       import("https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js"),
       import("https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js"),
       import("https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js")
     ]);
-    const app = initializeApp(config);
-    const auth = authMod.getAuth(app);
-    const db = fsMod.getFirestore(app, FIRESTORE_DB_ID);
-    state.fb = { app, auth, db, authMod, fsMod };
 
-    // Handle Google redirect sign-in result (important on iPhone Safari / PWA)
+    const appName = "amor-diario-web";
+    const existing = appMod.getApps().find((a) => a.name === appName);
+    let app = existing;
+    if (existing) {
+      const prev = existing.options || {};
+      const changed =
+        prev.apiKey !== config.apiKey ||
+        prev.authDomain !== config.authDomain ||
+        prev.projectId !== config.projectId ||
+        prev.appId !== config.appId;
+      if (changed) {
+        detachListeners();
+        try { await appMod.deleteApp(existing); } catch { /* ignore */ }
+        app = appMod.initializeApp(config, appName);
+      }
+    } else {
+      app = appMod.initializeApp(config, appName);
+    }
+
+    const auth = authMod.getAuth(app);
+    try {
+      await authMod.setPersistence(auth, authMod.browserLocalPersistence);
+    } catch {
+      // Some private browsing modes restrict persistence
+    }
+    const db = fsMod.getFirestore(app, FIRESTORE_DB_ID);
+    state.fb = { app, auth, db, authMod, fsMod, appMod };
+
+    // Handle Google redirect sign-in result (fallback when popups are blocked or iPhone PWA)
     try {
       await authMod.getRedirectResult(auth);
     } catch (redirectErr) {
       console.warn("Redirect sign-in error:", redirectErr);
-      state.syncError = describeFirebaseError(redirectErr, "auth");
+      if (redirectErr?.code !== "auth/popup-closed-by-user") {
+        state.syncError = describeFirebaseError(redirectErr, "auth");
+      }
     }
 
-    authMod.onAuthStateChanged(auth, async (user) => {
+    if (typeof state.authUnsub === "function") {
+      try { state.authUnsub(); } catch { /* ignore */ }
+    }
+    state.authUnsub = authMod.onAuthStateChanged(auth, async (user) => {
       detachListeners();
       state.user = user || null;
       state.authResolved = true;
@@ -1618,6 +1686,7 @@ async function initFirebaseIfConfigured() {
     });
   } catch (err) {
     console.warn("Firebase init error:", err);
+    state.fb = null;
     state.syncError = describeFirebaseError(err, "init");
     state.authResolved = true;
     render();
@@ -2984,10 +3053,14 @@ async function unlinkCurrentPartner(coupleId) {
 }
 
 async function signInWithGoogle() {
+  if (!state.fb && state.firebaseSource !== "unconfigured") {
+    await initFirebaseIfConfigured();
+  }
   if (!state.fb) {
     showToast(t(state.lang, "toastErrInvalidCfg"));
     return;
   }
+  state.syncError = null;
   const provider = new state.fb.authMod.GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
 
@@ -3006,7 +3079,13 @@ async function signInWithGoogle() {
   try {
     await state.fb.authMod.signInWithPopup(state.fb.auth, provider);
   } catch (err) {
-    if (err?.code === "auth/popup-blocked" || err?.code === "auth/operation-not-supported-in-this-environment") {
+    const code = err?.code || "";
+    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+      // User closed or superseded the popup; keep UI calm without error banner
+      return;
+    }
+    if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
+      showToast(describeFirebaseError(err, "auth").message);
       try {
         await state.fb.authMod.signInWithRedirect(state.fb.auth, provider);
         return;
@@ -3691,6 +3770,9 @@ async function sendChatMessage(rawTextOrOpts, legacyStickerEmoji = null) {
           : "MSG_SENT"
   );
   if (msgType !== "text") triggerHeartPulse();
+  if (msgType === "text") {
+    maybeTriggerEasterEggChatEffect(finalText);
+  }
 
   if (isCloudReady()) {
     deliverChatMessageToCloud(localMsg, { silentErrorToast: false });
@@ -6760,6 +6842,7 @@ function setTab(tabId) {
 function statusBadgeInfo() {
   const phase = getSyncPhase();
   if (phase === "synced") return { cls: "synced", text: t(state.lang, "statusSynced") };
+  if (phase === "connecting") return { cls: "offline", text: state.lang === "en" ? "Connecting…" : "Conectando…" };
   if (phase === "offline") return { cls: "offline", text: t(state.lang, "statusOffline") };
   if (phase === "no_config") return { cls: "warn", text: t(state.lang, "statusNoConfig") };
   if (phase === "need_login") return { cls: "warn", text: t(state.lang, "statusNeedLogin") };
@@ -6772,7 +6855,7 @@ function renderSyncBanner() {
   const root = document.getElementById("sync-banner-root");
   if (!root) return;
   const phase = getSyncPhase();
-  if (phase === "synced" || state.tab === "settings") {
+  if (phase === "synced" || phase === "connecting" || state.tab === "settings") {
     root.replaceChildren();
     return;
   }
@@ -7708,6 +7791,16 @@ function renderChatView() {
         actionBtn.textContent = draftNow ? "➤" : "🎙️";
         actionBtn.setAttribute("aria-label", draftNow ? t(state.lang, "chatSend") : (isEn ? "Record voice note" : "Grabar nota de voz"));
       }
+    },
+    onfocus: () => {
+      syncVisualViewportForKeyboard();
+      const scrollInputIntoView = () => {
+        const list = document.querySelector(".chat-card-full .chat-messages");
+        if (list) list.scrollTop = list.scrollHeight;
+        msgInput.scrollIntoView({ block: "nearest", inline: "nearest" });
+      };
+      setTimeout(scrollInputIntoView, 120);
+      setTimeout(scrollInputIntoView, 320);
     },
     onkeydown: async (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
@@ -9201,9 +9294,93 @@ function renderSettingsView() {
     partnerStatusSettings?.longitude
   );
 
-  return el("div", { class: "view-stack" }, [
+  const activeSection = state.settingsCategory || "perfil";
+  const settingsSections = [
+    { key: "perfil", label: "Perfil", icon: "👤" },
+    { key: "estilo", label: "Estilo", icon: "🎨" },
+    { key: "sonido", label: "Sonido", icon: "🔔" },
+    { key: "conexion", label: "Conexión", icon: "🔗" },
+    { key: "app", label: "App", icon: "⚙️" }
+  ];
+
+  const eyebrowRow = el("div", { class: "settings-eyebrow-row" }, [
+    el("span", {
+      class: "settings-eyebrow settings-easter-version",
+      role: "button",
+      tabindex: "0",
+      "data-testid": "settings_version_eyebrow",
+      text: "AMOR DIARIO · 9.4",
+      onclick: () => registerEasterEggVersionTap(),
+      onkeydown: (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          registerEasterEggVersionTap();
+        }
+      }
+    }),
+    (() => {
+      let pressTimer = null;
+      const clearPress = () => {
+        if (pressTimer) {
+          clearTimeout(pressTimer);
+          pressTimer = null;
+        }
+      };
+      const startPress = () => {
+        clearPress();
+        pressTimer = setTimeout(() => {
+          pressTimer = null;
+          openEasterEggSecretModal();
+        }, 600);
+      };
+      return el("span", {
+        class: "settings-easter-crystal",
+        "aria-hidden": "true",
+        "data-testid": "settings_crystal_icon",
+        text: "✦",
+        onpointerdown: startPress,
+        onpointerup: clearPress,
+        onpointerleave: clearPress,
+        onpointercancel: clearPress,
+        oncontextmenu: (e) => { e.preventDefault(); openEasterEggSecretModal(); }
+      });
+    })()
+  ]);
+
+  const headerBlock = el("section", { class: "stack-sm settings-header-block" }, [
+    el("div", {}, [
+      eyebrowRow,
+      el("h2", { class: "card-title", style: { fontSize: "1.45rem", marginTop: "2px" }, text: t(state.lang, "settingsTitle") })
+    ]),
+    el("div", { class: "settings-summary-row" }, [
+      el("span", { class: "settings-summary-pill", text: `${currentTheme.emoji} ${currentTheme.displayName}` }),
+      el("span", { class: "settings-summary-pill", text: `🌐 ${String(state.lang || "es").toUpperCase()}` }),
+      el("span", {
+        class: `settings-summary-pill ${state.profile?.coupleId ? "is-linked" : ""}`,
+        text: state.profile?.coupleId ? "💞 Vínculo conectado" : "Sin vincular"
+      })
+    ]),
+    el("nav", { class: "settings-cat-bar", "aria-label": "Categorías de ajustes" }, settingsSections.map((sec) =>
+      el("button", {
+        type: "button",
+        class: `settings-cat-pill ${activeSection === sec.key ? "active" : ""}`,
+        "data-testid": `settings_section_${sec.key}`,
+        onclick: () => {
+          state.settingsCategory = sec.key;
+          playSound("CHIP_SELECT");
+          render();
+        }
+      }, [
+        el("span", { "aria-hidden": "true", text: sec.icon }),
+        el("span", { text: sec.label })
+      ])
+    ))
+  ]);
+
+  return el("div", { class: "view-stack settings-organized", "data-settings-active": activeSection }, [
+    headerBlock,
     // Profile Photo card (instant preview, compression, fallback, synced with chat)
-    el("section", { class: "card stack-sm" }, [
+    el("section", { class: "card stack-sm", "data-settings-cat": "perfil" }, [
       el("div", { class: "row-between", style: { gap: "12px", alignItems: "center" } }, [
         renderChatAvatar(myNameForAv, myAvB64, myAvUrl, false),
         el("div", { style: { flex: "1 1 auto", minWidth: "0" } }, [
@@ -9231,7 +9408,7 @@ function renderSettingsView() {
     ]),
 
     // GPS & Live Distance card (non-blocking geolocation with fallback)
-    el("section", { class: "card stack-sm" }, [
+    el("section", { class: "card stack-sm", "data-settings-cat": "conexion" }, [
       el("div", { class: "row-between", style: { gap: "10px", alignItems: "center" } }, [
         el("div", { style: { minWidth: "0", flex: "1 1 auto" } }, [
           el("div", { class: "card-title", text: "📍 Ubicación GPS y Distancia" }),
@@ -9266,7 +9443,7 @@ function renderSettingsView() {
     ]),
 
     // Exact Android Themes & Visual Style card (SettingsScreen.kt)
-    el("section", { class: "card stack-md" }, [
+    el("section", { class: "card stack-md", "data-settings-cat": "estilo" }, [
       el("div", {}, [
         el("h3", { class: "card-title", text: `🎨 Temas y Estilo Visual (${THEME_PRESETS.length})` }),
         el("p", {
@@ -9383,7 +9560,7 @@ function renderSettingsView() {
     ]),
 
     // Exact Android Font Picker card (10 fonts)
-    el("section", { class: "card stack-sm" }, [
+    el("section", { class: "card stack-sm", "data-settings-cat": "estilo" }, [
       el("div", {}, [
         el("h3", { class: "card-title", text: `🔤 Tipografía (${FONT_PRESETS.length} fuentes)` }),
         el("p", {
@@ -9415,11 +9592,11 @@ function renderSettingsView() {
       }))
     ]),
 
-    // Appearance & Language
-    el("section", { class: "card" }, [
+    // Appearance, Audio, Notifications & Language
+    el("section", { class: "card settings-mixed-card", "data-settings-cat": "estilo sonido app" }, [
       el("h3", { class: "card-title", style: { marginBottom: "8px" }, text: `⚙️ ${t(state.lang, "settingsTitle")}` }),
 
-      el("div", { class: "toggle-row" }, [
+      el("div", { class: "toggle-row", "data-settings-row-cat": "estilo" }, [
         el("div", {}, [
           el("div", { style: { fontWeight: "700" }, text: `❄️ ${t(state.lang, "settingsSnow")}` }),
           el("div", { style: { fontSize: "0.8rem", color: "var(--text-muted)" }, text: t(state.lang, "settingsSnowSub") })
@@ -9427,7 +9604,7 @@ function renderSettingsView() {
         el("label", { class: "switch" }, [snowToggle, el("span", { class: "slider" })])
       ]),
 
-      el("div", { class: "toggle-row" }, [
+      el("div", { class: "toggle-row", "data-settings-row-cat": "estilo" }, [
         el("div", {}, [
           el("div", {
             style: { fontWeight: "700" },
@@ -9447,7 +9624,7 @@ function renderSettingsView() {
         el("label", { class: "switch" }, [seasonalToggle, el("span", { class: "slider" })])
       ]),
 
-      el("div", { class: "toggle-row" }, [
+      el("div", { class: "toggle-row", "data-settings-row-cat": "sonido" }, [
         el("div", {}, [
           el("div", { style: { fontWeight: "700" }, text: isSoundEnabled() ? "🔊 Sonidos dentro de la App" : "🔇 Sonidos dentro de la App" }),
           el("div", {
@@ -9460,7 +9637,7 @@ function renderSettingsView() {
         el("label", { class: "switch" }, [soundToggle, el("span", { class: "slider" })])
       ]),
 
-      el("div", { class: "toggle-row", style: { flexDirection: "column", alignItems: "stretch", gap: "6px" } }, [
+      el("div", { class: "toggle-row", "data-settings-row-cat": "sonido", style: { flexDirection: "column", alignItems: "stretch", gap: "6px" } }, [
         el("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, [
           el("span", { style: { fontWeight: "700" }, text: "🎚️ Volumen global" }),
           volumePctLabel
@@ -9468,7 +9645,7 @@ function renderSettingsView() {
         volumeSlider
       ]),
 
-      el("div", { class: "toggle-row" }, [
+      el("div", { class: "toggle-row", "data-settings-row-cat": "sonido" }, [
         el("div", {}, [
           el("div", { style: { fontWeight: "700" }, text: "🎵 Música navideña" }),
           el("div", {
@@ -9483,7 +9660,7 @@ function renderSettingsView() {
         el("label", { class: "switch" }, [christmasMusicToggle, el("span", { class: "slider" })])
       ]),
 
-      el("div", { class: "toggle-row" }, [
+      el("div", { class: "toggle-row", "data-settings-row-cat": "estilo" }, [
         el("div", {}, [
           el("div", { style: { fontWeight: "700" }, text: "✨ Animaciones ambientales de fondo" }),
           el("div", {
@@ -9496,7 +9673,7 @@ function renderSettingsView() {
         el("label", { class: "switch" }, [animationsToggle, el("span", { class: "slider" })])
       ]),
 
-      el("div", { class: "toggle-row" }, [
+      el("div", { class: "toggle-row", "data-settings-row-cat": "sonido" }, [
         el("div", {}, [
           el("div", { style: { fontWeight: "700" }, text: state.lang === "en" ? "Read receipts (Seen ✓✓)" : "Confirmación de lectura (Visto ✓✓)" }),
           el("div", {
@@ -9526,7 +9703,7 @@ function renderSettingsView() {
           : habitual.source === "activity_history"
             ? (state.lang === "en" ? "based on recent activity" : "según tu actividad reciente")
             : (state.lang === "en" ? "based on local schedule" : "según tu horario local");
-        return el("div", { class: "toggle-row", style: { flexDirection: "column", alignItems: "stretch", gap: "8px" } }, [
+        return el("div", { class: "toggle-row", "data-settings-row-cat": "sonido", style: { flexDirection: "column", alignItems: "stretch", gap: "8px" } }, [
           el("div", { class: "row-between", style: { gap: "10px", alignItems: "center" } }, [
             el("div", { style: { minWidth: "0", flex: "1 1 auto" } }, [
               el("div", { style: { fontWeight: "700" }, text: state.lang === "en" ? "🌙 Automatic wind-down cue" : "🌙 Aviso «Hora de bajar el ritmo»" }),
@@ -9574,7 +9751,7 @@ function renderSettingsView() {
         ]);
       })(),
 
-      el("div", { class: "toggle-row", style: { flexDirection: "column", alignItems: "stretch" } }, [
+      el("div", { class: "toggle-row", "data-settings-row-cat": "estilo", style: { flexDirection: "column", alignItems: "stretch" } }, [
         el("div", {}, [
           el("div", { style: { fontWeight: "700" }, text: `🎄 ${t(state.lang, "settingsTreeVis")}` }),
           el("div", { style: { fontSize: "0.8rem", color: "var(--text-muted)" }, text: t(state.lang, "settingsTreeVisSub") })
@@ -9593,7 +9770,7 @@ function renderSettingsView() {
         ))
       ]),
 
-      el("div", { class: "toggle-row", style: { flexDirection: "column", alignItems: "stretch" } }, [
+      el("div", { class: "toggle-row", "data-settings-row-cat": "app", style: { flexDirection: "column", alignItems: "stretch" } }, [
         el("div", { style: { fontWeight: "700" }, text: `🌐 ${t(state.lang, "settingsLang")}` }),
         el("div", { class: "chip-row" }, LANGUAGES.map((l) =>
           el("button", {
@@ -9612,7 +9789,7 @@ function renderSettingsView() {
     ]),
 
     // PWA Install
-    el("section", { class: "card" }, [
+    el("section", { class: "card", "data-settings-cat": "conexion" }, [
       el("h3", { class: "card-title", text: `📲 ${t(state.lang, "settingsInstallTitle")}` }),
       el("p", { class: "card-subtitle", style: { marginBottom: "12px" }, text: t(state.lang, "settingsInstalled") }),
       state.installPromptEvent ? el("button", {
@@ -9629,10 +9806,10 @@ function renderSettingsView() {
     ]),
 
     // Task 1: @usuario Pairing (exact Android compatibility)
-    renderPairingCard(),
+    el("div", { class: "settings-pairing-wrap", "data-settings-cat": "perfil" }, [renderPairingCard()]),
 
     // Firebase Web Connection
-    el("section", { class: "card stack-md" }, [
+    el("section", { class: "card stack-md", "data-settings-cat": "app" }, [
       el("div", {}, [
         el("h3", { class: "card-title", text: `☁️ ${t(state.lang, "settingsFirebaseTitle")}` }),
         el("p", { class: "card-subtitle", text: t(state.lang, "settingsFirebaseSub") })
@@ -9650,6 +9827,101 @@ function renderSettingsView() {
           el("div", { style: { fontSize: "0.78rem", color: "var(--text-muted)" }, text: t(state.lang, "diagAuthRedirectNote") })
         ])
       ]) : null,
+
+      // Web Firebase config editor (apiKey, authDomain, projectId, appId) saved locally if not injected in build
+      (() => {
+        if (!state.firebaseCfgDraft) {
+          const base = state.firebaseConfig || DEFAULT_FIREBASE_CONFIG;
+          state.firebaseCfgDraft = {
+            apiKey: base.apiKey || "",
+            authDomain: base.authDomain || DEFAULT_FIREBASE_CONFIG.authDomain,
+            projectId: base.projectId || DEFAULT_FIREBASE_CONFIG.projectId,
+            appId: base.appId || ""
+          };
+        }
+        const draft = state.firebaseCfgDraft;
+        const makeField = (label, key, placeholder, type = "text") =>
+          el("label", { class: "stack-xs", style: { display: "flex", flexDirection: "column", gap: "4px" } }, [
+            el("span", { style: { fontSize: "0.78rem", fontWeight: "700", color: "var(--text-muted)" }, text: label }),
+            el("input", {
+              class: "input",
+              type,
+              autocomplete: "off",
+              spellcheck: "false",
+              placeholder,
+              value: draft[key] || "",
+              oninput: (e) => { draft[key] = e.target.value; }
+            })
+          ]);
+        const isConfigured = state.firebaseSource !== "unconfigured" && state.firebaseSource !== "resolving";
+        return el("details", {
+          open: !isConfigured,
+          style: { borderTop: "1px solid var(--border-soft, rgba(255,255,255,0.12))", paddingTop: "10px" }
+        }, [
+          el("summary", {
+            style: { cursor: "pointer", fontWeight: "700", fontSize: "0.86rem", color: "var(--text-muted)" },
+            text: state.lang === "en"
+              ? "Configure Firebase Web keys (apiKey, authDomain, projectId, appId)"
+              : "Configurar credenciales Firebase Web (apiKey, authDomain, projectId, appId)"
+          }),
+          el("div", { class: "stack-sm", style: { marginTop: "10px" } }, [
+            makeField(t(state.lang, "settingsApiKey"), "apiKey", "AIzaSy..."),
+            makeField("Auth Domain", "authDomain", "gen-lang-client-0587162846.firebaseapp.com"),
+            makeField("Project ID", "projectId", "gen-lang-client-0587162846"),
+            makeField(t(state.lang, "settingsAppId"), "appId", "1:276942397016:web:..."),
+            el("div", { class: "row-gap", style: { flexWrap: "wrap" } }, [
+              el("button", {
+                type: "button",
+                class: "btn btn-primary btn-sm",
+                text: t(state.lang, "settingsSaveCfg"),
+                onclick: async () => {
+                  const candidate = {
+                    ...DEFAULT_FIREBASE_CONFIG,
+                    ...state.firebaseConfig,
+                    apiKey: draft.apiKey,
+                    authDomain: draft.authDomain,
+                    projectId: draft.projectId,
+                    appId: draft.appId
+                  };
+                  if (!isValidFirebaseConfig(candidate)) {
+                    showToast(t(state.lang, "toastErrInvalidCfg"));
+                    return;
+                  }
+                  try {
+                    const saved = saveFirebaseOverride(candidate);
+                    state.firebaseCfgDraft = {
+                      apiKey: saved.apiKey,
+                      authDomain: saved.authDomain,
+                      projectId: saved.projectId,
+                      appId: saved.appId
+                    };
+                    state.authResolved = false;
+                    state.firebaseSource = "resolving";
+                    render();
+                    await initFirebaseIfConfigured();
+                    showToast(t(state.lang, "toastSaved"));
+                  } catch {
+                    showToast(t(state.lang, "toastErrInvalidCfg"));
+                  }
+                }
+              }),
+              state.firebaseSource === "local_override" ? el("button", {
+                type: "button",
+                class: "btn btn-ghost btn-sm",
+                text: t(state.lang, "settingsClearCfg"),
+                onclick: async () => {
+                  clearFirebaseOverride();
+                  state.firebaseCfgDraft = null;
+                  state.authResolved = false;
+                  state.firebaseSource = "resolving";
+                  render();
+                  await initFirebaseIfConfigured();
+                }
+              }) : null
+            ].filter(Boolean))
+          ])
+        ]);
+      })(),
 
       // Diagnostic Status Panel
       (() => {
@@ -9703,7 +9975,7 @@ function renderSettingsView() {
     ]),
 
     // Android / Wear OS-only notice
-    el("section", { class: "card", style: { borderColor: "rgba(169, 214, 229, 0.28)" } }, [
+    el("section", { class: "card", "data-settings-cat": "conexion", style: { borderColor: "rgba(169, 214, 229, 0.28)" } }, [
       el("h3", { class: "card-title", text: `⌚ ${t(state.lang, "settingsNativeOnlyTitle")}` }),
       el("p", { class: "card-subtitle", style: { marginTop: "6px" }, text: t(state.lang, "settingsNativeOnlyBody") })
     ])
@@ -9862,6 +10134,8 @@ function renderModal() {
     panel = buildEditChatMsgModal(state.modal.payload);
   } else if (state.modal.type === "delete_chat_msg") {
     panel = buildDeleteChatMsgModal(state.modal.payload);
+  } else if (state.modal.type === "easter_egg") {
+    panel = buildEasterEggModal();
   } else if (state.modal.type === "custom" && typeof state.modal.render === "function") {
     panel = state.modal.render();
   }
@@ -9873,6 +10147,171 @@ function renderModal() {
   }, [panel]);
 
   root.replaceChildren(backdrop);
+}
+
+// ---------------------------------------------------------------------------
+// Discreet Optional Easter Egg (v9.4 — local-only, zero Firebase impact)
+// ---------------------------------------------------------------------------
+const EASTER_EGG_STORAGE_KEY = "amordiario_easter_egg_v1";
+const EASTER_EGG_DEFAULT_KEYWORD = "tiramisu";
+const EASTER_EGG_COOLDOWN_MS = 8000;
+const EASTER_EGG_SECRET_TAPS = 7;
+const EASTER_EGG_TAP_RESET_MS = 2200;
+
+let _easterEggTapCount = 0;
+let _easterEggLastTapMs = 0;
+let _easterEggLastEffectMs = 0;
+
+function loadEasterEggPrefs() {
+  try {
+    const raw = localStorage.getItem(EASTER_EGG_STORAGE_KEY);
+    if (!raw) return { enabled: false, keyword: EASTER_EGG_DEFAULT_KEYWORD };
+    const parsed = JSON.parse(raw);
+    const kw = String(parsed?.keyword || EASTER_EGG_DEFAULT_KEYWORD).trim().slice(0, 32) || EASTER_EGG_DEFAULT_KEYWORD;
+    return { enabled: Boolean(parsed?.enabled), keyword: kw };
+  } catch {
+    return { enabled: false, keyword: EASTER_EGG_DEFAULT_KEYWORD };
+  }
+}
+
+function saveEasterEggPrefs(prefs) {
+  const safe = {
+    enabled: Boolean(prefs?.enabled),
+    keyword: String(prefs?.keyword || EASTER_EGG_DEFAULT_KEYWORD).trim().slice(0, 32) || EASTER_EGG_DEFAULT_KEYWORD
+  };
+  try {
+    localStorage.setItem(EASTER_EGG_STORAGE_KEY, JSON.stringify(safe));
+  } catch {
+    // ignore storage quota errors
+  }
+  return safe;
+}
+
+function normalizeEasterEggText(raw) {
+  return String(raw || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function isWebReducedMotion() {
+  try {
+    return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  } catch {
+    return false;
+  }
+}
+
+function openEasterEggSecretModal() {
+  playSound("CHIP_SELECT");
+  showToast("Encontraste un rincón secreto ✨");
+  openModal("easter_egg");
+}
+
+function registerEasterEggVersionTap() {
+  const now = Date.now();
+  _easterEggTapCount = (now - _easterEggLastTapMs > EASTER_EGG_TAP_RESET_MS) ? 1 : (_easterEggTapCount + 1);
+  _easterEggLastTapMs = now;
+  if (_easterEggTapCount >= EASTER_EGG_SECRET_TAPS) {
+    _easterEggTapCount = 0;
+    openEasterEggSecretModal();
+  }
+}
+
+function maybeTriggerEasterEggChatEffect(messageText) {
+  const prefs = loadEasterEggPrefs();
+  if (!prefs.enabled) return;
+  const kw = normalizeEasterEggText(prefs.keyword);
+  if (kw.length < 2) return;
+  if (!normalizeEasterEggText(messageText).includes(kw)) return;
+
+  const now = Date.now();
+  if (now - _easterEggLastEffectMs < EASTER_EGG_COOLDOWN_MS) return;
+  _easterEggLastEffectMs = now;
+
+  if (isWebReducedMotion() || !isAnimationsEnabled()) {
+    showToast("✨ Un guiño secreto entre ustedes");
+    return;
+  }
+
+  const layer = document.createElement("div");
+  layer.className = "easter-egg-layer";
+  layer.setAttribute("aria-hidden", "true");
+  const count = 14;
+  for (let i = 0; i < count; i++) {
+    const dot = document.createElement("span");
+    dot.className = `easter-egg-sparkle tone-${i % 3}`;
+    dot.style.left = `${14 + Math.random() * 72}%`;
+    dot.style.bottom = `${14 + Math.random() * 24}%`;
+    dot.style.setProperty("--ee-drift", `${(Math.random() - 0.5) * 90}px`);
+    dot.style.setProperty("--ee-rise", `${140 + Math.random() * 170}px`);
+    dot.style.setProperty("--ee-delay", `${(i % 5) * 55}ms`);
+    dot.style.setProperty("--ee-size", `${7 + Math.random() * 6}px`);
+    dot.textContent = i % 3 === 0 ? "✦" : "·";
+    layer.appendChild(dot);
+  }
+  document.body.appendChild(layer);
+  setTimeout(() => { layer.remove(); }, 1650);
+}
+
+function buildEasterEggModal() {
+  const current = loadEasterEggPrefs();
+  let draftEnabled = current.enabled;
+  const kwInput = el("input", {
+    type: "text",
+    class: "input",
+    maxlength: 32,
+    value: current.keyword,
+    placeholder: EASTER_EGG_DEFAULT_KEYWORD,
+    "data-testid": "easter_egg_keyword_input"
+  });
+  const toggleEl = el("input", {
+    type: "checkbox",
+    checked: draftEnabled,
+    "data-testid": "easter_egg_toggle_switch",
+    onchange: (e) => { draftEnabled = Boolean(e.target.checked); }
+  });
+  return el("div", {
+    class: "modal-panel stack-md",
+    role: "dialog",
+    "aria-modal": "true",
+    "aria-label": "Rincón secreto 9.4"
+  }, [
+    el("div", { class: "stack-xs" }, [
+      el("h3", { class: "card-title", text: "✨ Rincón secreto · 9.4" }),
+      el("p", {
+        class: "card-subtitle",
+        text: "“Las pequeñas chispas que solo ustedes entienden también iluminan este lugar.”"
+      })
+    ]),
+    el("div", { class: "toggle-row" }, [
+      el("div", {}, [
+        el("div", { style: { fontWeight: "700" }, text: "Micro-animación secreta" }),
+        el("div", { style: { fontSize: "0.8rem", color: "var(--text-muted)" }, text: "Se activa al enviar tu palabra clave en el chat." })
+      ]),
+      el("label", { class: "switch" }, [toggleEl, el("span", { class: "slider" })])
+    ]),
+    el("label", { class: "stack-xs", style: { display: "flex", flexDirection: "column", gap: "6px" } }, [
+      el("span", { style: { fontSize: "0.8rem", fontWeight: "700", color: "var(--text-muted)" }, text: "Palabra clave del chat" }),
+      kwInput
+    ]),
+    el("div", { style: { fontSize: "0.75rem", color: "var(--text-muted)" }, text: "Cooldown de 8 s · Respeta movimiento reducido." }),
+    el("div", { class: "row-gap", style: { justifyContent: "flex-end" } }, [
+      el("button", { type: "button", class: "btn btn-ghost btn-sm", "data-testid": "easter_egg_close_button", text: "Cerrar", onclick: closeModal }),
+      el("button", {
+        type: "button",
+        class: "btn btn-primary btn-sm",
+        "data-testid": "easter_egg_save_button",
+        text: "Guardar",
+        onclick: () => {
+          saveEasterEggPrefs({ enabled: draftEnabled, keyword: kwInput.value });
+          showToast(draftEnabled ? "Chispa secreta activada ✨" : "Chispa secreta guardada");
+          closeModal();
+        }
+      })
+    ])
+  ]);
 }
 
 function buildSendGiftModal() {
@@ -10193,7 +10632,7 @@ syncAnimationDataset();
 installAudioUnlock();
 window.addEventListener("pagehide", stopAllAudio);
 ambientBg.start();
-runEntrySplash(state.themePrefs.themePreset, "v9.1");
+runEntrySplash(state.themePrefs.themePreset, "v9.4");
 playSound("WELCOME");
 render();
 
@@ -10261,8 +10700,52 @@ setInterval(() => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
+    navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {});
   });
 }
+
+let _baseViewportHeight = window.innerHeight || 0;
+let _lastOrientation = window.innerWidth > window.innerHeight ? "land" : "port";
+function syncVisualViewportForKeyboard() {
+  const vv = window.visualViewport;
+  const h = vv ? Math.round(vv.height) : window.innerHeight;
+  const offsetTop = vv ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+  const orientNow = window.innerWidth > window.innerHeight ? "land" : "port";
+  if (orientNow !== _lastOrientation) {
+    _lastOrientation = orientNow;
+    _baseViewportHeight = h;
+  }
+  if (h > 0) {
+    document.documentElement.style.setProperty("--vv-height", `${h}px`);
+  }
+  document.documentElement.style.setProperty("--vv-offset-top", `${offsetTop}px`);
+  const active = document.activeElement;
+  const isTextInputFocused = Boolean(active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA"));
+  if (!isTextInputFocused && h > _baseViewportHeight) {
+    _baseViewportHeight = h;
+  }
+  const shrunk = (_baseViewportHeight - h) > 120;
+  const kbOpen = Boolean(isTextInputFocused && (shrunk || (state.tab === "chat" && window.innerWidth < 920)));
+  document.body.classList.toggle("keyboard-open", kbOpen);
+  if (kbOpen && state.tab === "chat") {
+    const list = document.querySelector(".chat-card-full .chat-messages");
+    if (list) list.scrollTop = list.scrollHeight;
+    if (active && typeof active.scrollIntoView === "function") {
+      try {
+        active.scrollIntoView({ block: "nearest", inline: "nearest" });
+      } catch {}
+    }
+  }
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", syncVisualViewportForKeyboard);
+  window.visualViewport.addEventListener("scroll", syncVisualViewportForKeyboard);
+}
+window.addEventListener("resize", syncVisualViewportForKeyboard);
+window.addEventListener("orientationchange", () => setTimeout(syncVisualViewportForKeyboard, 180));
+document.addEventListener("focusout", () => setTimeout(syncVisualViewportForKeyboard, 120));
+syncVisualViewportForKeyboard();
 
 initFirebaseIfConfigured();

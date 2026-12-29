@@ -247,7 +247,7 @@ fun OurLoveHubScreen(
                     style = MaterialTheme.typography.headlineMedium,
                     fontFamily = AmorDisplayLetterFont,
                     fontWeight = FontWeight.ExtraBold,
-                    color = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground
                 )
 
                 val tabs = listOf(

@@ -47,13 +47,13 @@ export const THEME_PRESETS = [
     isDark: true,
     category: "scenic",
     swatch: "#2C1550",
-    shapes: { sm: 14, md: 20, lg: 24 },
+    shapes: { sm: 16, md: 22, lg: 26 },
     palette: {
-      primary: "#FF80AB", onPrimary: "#5E002B", primaryContainer: "#860040", onPrimaryContainer: "#FFD9E2",
-      secondary: "#FFB3B4", onSecondary: "#5F131B", secondaryContainer: "#7D2A30", onSecondaryContainer: "#FFDAD9",
-      tertiary: "#FFB86F", onTertiary: "#4A2800", tertiaryContainer: "#6A3B00", onTertiaryContainer: "#FFDCBE",
-      background: "#130D21", onBackground: "#F5E6EC", surface: "#130D21", onSurface: "#F5E6EC",
-      surfaceVariant: "#261C3B", onSurfaceVariant: "#D6C2C9", outline: "#9F8C93"
+      primary: "#AD245E", onPrimary: "#FFECF2", primaryContainer: "#6E193E", onPrimaryContainer: "#FFE6EE",
+      secondary: "#A78BFA", onSecondary: "#1D1040", secondaryContainer: "#32245E", onSecondaryContainer: "#E8E0FF",
+      tertiary: "#F0B7D0", onTertiary: "#441026", tertiaryContainer: "#5B1E38", onTertiaryContainer: "#FFE4EF",
+      background: "#0B0A14", onBackground: "#F6F4FA", surface: "#141122", onSurface: "#F6F4FA",
+      surfaceVariant: "#211C35", onSurfaceVariant: "#C4BDD1", outline: "#726B88"
     }
   },
   {
@@ -353,13 +353,13 @@ export const THEME_PRESETS = [
     isDark: false,
     category: "scenic",
     swatch: "#38BDF8",
-    shapes: { sm: 18, md: 24, lg: 28 },
+    shapes: { sm: 16, md: 22, lg: 26 },
     palette: {
-      primary: "#0284C7", onPrimary: "#FFFFFF", primaryContainer: "#D6F1FF", onPrimaryContainer: "#06253E",
-      secondary: "#4F46E5", onSecondary: "#FFFFFF", secondaryContainer: "#E0E7FF", onSecondaryContainer: "#141861",
-      tertiary: "#DB2777", onTertiary: "#FFFFFF", tertiaryContainer: "#FCE7F3", onTertiaryContainer: "#4A0426",
-      background: "#1A4FA8", onBackground: "#F8FBFF", surface: "#FFFFFF", onSurface: "#08192C",
-      surfaceVariant: "#E5F3FF", onSurfaceVariant: "#284664", outline: "#93C5FD"
+      primary: "#2563EB", onPrimary: "#FFFFFF", primaryContainer: "#DBEAFE", onPrimaryContainer: "#1E3A8A",
+      secondary: "#7C3AED", onSecondary: "#FFFFFF", secondaryContainer: "#EDE9FE", onSecondaryContainer: "#3B0764",
+      tertiary: "#BE185D", onTertiary: "#FFFFFF", tertiaryContainer: "#FCE7F3", onTertiaryContainer: "#500724",
+      background: "#E3EDFC", onBackground: "#0F172A", surface: "#FFFFFF", onSurface: "#0F172A",
+      surfaceVariant: "#EFF4FC", onSurfaceVariant: "#475569", outline: "#94A3B8"
     }
   }
 ];
@@ -515,8 +515,8 @@ function applyColorAccent(basePalette, isDark, accentKey) {
   if (accentKey === "warm_rose") {
     if (isDark) {
       Object.assign(p, {
-        primary: "#FF7A9E", onPrimary: "#4E001A", primaryContainer: "#7A1236", onPrimaryContainer: "#FFD9E2",
-        secondary: "#FFB0B8", secondaryContainer: "#6B242D", onSecondaryContainer: "#FFDCE0", outline: "#B37A86"
+        primary: "#AD245E", onPrimary: "#FFECF2", primaryContainer: "#7A1236", onPrimaryContainer: "#FFD9E2",
+        secondary: "#E293AA", secondaryContainer: "#5A1D2C", onSecondaryContainer: "#FFDCE6", outline: "#9C6978"
       });
     } else {
       Object.assign(p, {
@@ -593,7 +593,7 @@ function resolveTypography(themePreset, fontKey) {
     if (themePreset.key === "fallout_vault3") {
       return { display: jetbrains, body: jetbrains, label: jetbrains, letterBody: "0.02em", letterDisplay: "0.04em" };
     }
-    return { display: midnight, body: baseFallback, label: snasm, letterBody: "normal", letterDisplay: "0.01em" };
+    return { display: baseFallback, body: baseFallback, label: baseFallback, letterBody: "normal", letterDisplay: "-0.015em" };
   }
   if (fontKey === "midnight_letters") {
     return { display: midnight, body: baseFallback, label: snasm, letterBody: "normal", letterDisplay: "0.01em" };
@@ -629,7 +629,7 @@ function resolveTypography(themePreset, fontKey) {
     const f = `"Romantica", Georgia, cursive, serif`;
     return { display: f, body: f, label: f, letterBody: "normal", letterDisplay: "normal" };
   }
-  return { display: midnight, body: baseFallback, label: snasm, letterBody: "normal", letterDisplay: "0.01em" };
+  return { display: baseFallback, body: baseFallback, label: baseFallback, letterBody: "normal", letterDisplay: "-0.015em" };
 }
 
 function hexToRgba(hex, alpha) {
@@ -688,10 +688,18 @@ export function resolveThemeState(prefs) {
   const accented = applyColorAccent(preset.palette, preset.isDark, accent.key);
   const palette = applyQuietMode(accented.palette, accented.isDark, quietModeEnabled);
   const isDark = accented.isDark;
+  const retroExcluded = new Set([
+    "fallout_vault3",
+    "pokedex_trainer",
+    "minecraft_craft",
+    "spider_verse_red",
+    "symbiote_black"
+  ]);
   const isGlass = preset.key === "liquid_glass" && accent.key !== "night_tranquil" && !quietModeEnabled;
+  const isUniversalGlass = !retroExcluded.has(preset.key);
   const typography = resolveTypography(preset, font.key);
 
-  return { preset, accent, font, quietModeEnabled, isDark, isGlass, palette, shapes: preset.shapes, typography };
+  return { preset, accent, font, quietModeEnabled, isDark, isGlass, isUniversalGlass, palette, shapes: preset.shapes, typography };
 }
 
 export function saveThemePrefs(prefs) {
@@ -710,48 +718,77 @@ export function saveThemePrefs(prefs) {
 
 export function applyThemeToDocument(prefs) {
   const resolved = resolveThemeState(prefs);
-  const { preset, isDark, isGlass, quietModeEnabled, palette, shapes, typography, font } = resolved;
+  const { preset, isDark, isGlass, isUniversalGlass, quietModeEnabled, palette, shapes, typography, font } = resolved;
   const root = document.documentElement;
 
   root.dataset.theme = preset.key;
   root.dataset.themeDark = isDark ? "true" : "false";
   root.dataset.themeGlass = isGlass ? "true" : "false";
+  root.dataset.universalGlass = isUniversalGlass ? "true" : "false";
   root.dataset.quietMode = quietModeEnabled ? "true" : "false";
   root.dataset.font = font.key;
   root.style.colorScheme = isDark ? "dark" : "light";
 
-  const surfaceColor = isGlass ? "rgba(255, 255, 255, 0.78)" : palette.surface;
-  const surfaceStrong = isGlass ? "rgba(255, 255, 255, 0.90)" : palette.surface;
-  const surfaceSoft = isGlass
-    ? "rgba(229, 243, 255, 0.72)"
+  const surfaceColor = isUniversalGlass
+    ? isDark
+      ? hexToRgba(palette.surface, 0.62)
+      : isGlass
+        ? "rgba(255, 255, 255, 0.70)"
+        : hexToRgba(palette.surface, 0.72)
+    : palette.surface;
+  const surfaceStrong = isUniversalGlass
+    ? isDark
+      ? hexToRgba(palette.surfaceVariant, 0.72)
+      : isGlass
+        ? "rgba(255, 255, 255, 0.84)"
+        : hexToRgba(palette.surface, 0.84)
+    : palette.surface;
+  const surfaceSoft = isUniversalGlass
+    ? isDark
+      ? hexToRgba(palette.surfaceVariant, 0.50)
+      : hexToRgba(palette.surfaceVariant, 0.64)
     : isDark
       ? palette.surfaceVariant
       : hexToRgba(palette.primaryContainer, 0.45);
-  const borderColor = isGlass
-    ? "rgba(255, 255, 255, 0.65)"
+  const borderColor = isUniversalGlass
+    ? isDark
+      ? "rgba(255, 255, 255, 0.14)"
+      : "rgba(255, 255, 255, 0.82)"
     : hexToRgba(palette.outline, isDark ? 0.55 : 0.45);
-  const borderStrong = isGlass
-    ? "rgba(147, 197, 253, 0.85)"
+  const borderStrong = isUniversalGlass
+    ? isDark
+      ? hexToRgba(palette.primary, 0.48)
+      : hexToRgba(palette.primary, 0.34)
     : preset.key === "fallout_vault3" || preset.key === "pokedex_trainer"
       ? palette.outline
       : hexToRgba(palette.primary, isDark ? 0.7 : 0.45);
-  const cardShadow = isDark
-    ? preset.key === "fallout_vault3"
-      ? `0 0 18px ${hexToRgba(palette.primary, 0.16)}`
-      : "0 10px 28px rgba(0, 0, 0, 0.45)"
-    : isGlass
-      ? "0 14px 36px rgba(8, 36, 90, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.75)"
+  const cardShadow = isUniversalGlass
+    ? isDark
+      ? "0 12px 32px rgba(4, 3, 12, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.16)"
+      : "0 10px 30px rgba(30, 41, 59, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92)"
+    : isDark
+      ? preset.key === "fallout_vault3"
+        ? `0 0 18px ${hexToRgba(palette.primary, 0.16)}`
+        : "0 10px 28px rgba(0, 0, 0, 0.45)"
       : `0 6px 20px ${hexToRgba(palette.onSurface, 0.08)}`;
   const glowShadow = preset.key === "fallout_vault3"
     ? `0 0 14px ${hexToRgba(palette.primary, 0.35)}`
     : isDark
-      ? `0 0 22px ${hexToRgba(palette.primary, 0.22)}`
+      ? `0 0 22px ${hexToRgba(palette.primary, 0.20)}`
       : "none";
 
-  const onBgMain = isGlass ? "#FFFFFF" : palette.onBackground;
-  const bubbleBg = isDark ? palette.primaryContainer : palette.primaryContainer;
-  const bubbleFg = isDark ? palette.onPrimaryContainer : palette.onPrimaryContainer;
-  const bubbleBorder = hexToRgba(palette.primary, isDark ? 0.45 : 0.28);
+  const onBgMain = palette.onBackground;
+  const bubbleBg = isUniversalGlass
+    ? isDark
+      ? hexToRgba(palette.surfaceVariant, 0.74)
+      : hexToRgba(palette.surface, 0.80)
+    : palette.primaryContainer;
+  const bubbleFg = isUniversalGlass ? palette.onSurface : palette.onPrimaryContainer;
+  const bubbleBorder = isUniversalGlass
+    ? isDark
+      ? "rgba(255, 255, 255, 0.14)"
+      : "rgba(255, 255, 255, 0.84)"
+    : hexToRgba(palette.primary, isDark ? 0.45 : 0.28);
 
   const vars = {
     // Material 3 tokens (exact Android scheme)
@@ -790,14 +827,18 @@ export function applyThemeToDocument(prefs) {
     "--outline": palette.outline,
 
     "--bg-deep": palette.background,
-    "--bg-mid": isGlass ? "#0B3A7A" : palette.background,
-    "--bg-glow": hexToRgba(palette.primary, isDark ? 0.2 : 0.14),
+    "--bg-mid": isGlass ? "#ECE6FB" : palette.background,
+    "--bg-glow": hexToRgba(palette.primary, isDark ? 0.18 : 0.12),
     "--surface": surfaceColor,
     "--surface-strong": surfaceStrong,
     "--surface-soft": surfaceSoft,
-    "--surface-variant": isGlass ? "rgba(229, 243, 255, 0.72)" : palette.surfaceVariant,
+    "--surface-variant": isUniversalGlass
+      ? isDark ? hexToRgba(palette.surfaceVariant, 0.56) : hexToRgba(palette.surfaceVariant, 0.68)
+      : palette.surfaceVariant,
     "--border": borderColor,
-    "--border-subtle": hexToRgba(palette.outline, isDark ? 0.34 : 0.28),
+    "--border-subtle": isUniversalGlass
+      ? isDark ? "rgba(255, 255, 255, 0.09)" : "rgba(255, 255, 255, 0.60)"
+      : hexToRgba(palette.outline, isDark ? 0.34 : 0.28),
     "--border-strong": borderStrong,
 
     "--text-main": palette.onSurface,
@@ -816,12 +857,14 @@ export function applyThemeToDocument(prefs) {
     "--chat-bubble-bg": bubbleBg,
     "--chat-bubble-fg": bubbleFg,
     "--chat-bubble-border": bubbleBorder,
-    "--dock-bg": isGlass ? "rgba(255, 255, 255, 0.86)" : palette.primaryContainer,
-    "--dock-fg": palette.onPrimaryContainer,
-    "--dock-border": borderStrong,
+    "--dock-bg": isUniversalGlass
+      ? isDark ? hexToRgba(palette.surfaceVariant, 0.72) : "rgba(255, 255, 255, 0.82)"
+      : palette.primaryContainer,
+    "--dock-fg": isUniversalGlass ? palette.onSurface : palette.onPrimaryContainer,
+    "--dock-border": borderColor,
     "--dock-shadow": isDark
-      ? "0 8px 24px rgba(0, 0, 0, 0.55)"
-      : `0 8px 22px ${hexToRgba(palette.primary, 0.24)}`,
+      ? "0 8px 24px rgba(0, 0, 0, 0.45)"
+      : `0 8px 22px ${hexToRgba(palette.onSurface, 0.10)}`,
 
     // Bottom navigation dock tokens (transparent edge-to-edge scrim + high-contrast active pill)
     "--bnav-bg": isDark
@@ -874,9 +917,9 @@ export function applyThemeToDocument(prefs) {
 
   // Update browser / iOS status bar theme-color dynamically
   const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute("content", isGlass ? "#1A4FA8" : palette.background);
+  if (metaTheme) metaTheme.setAttribute("content", isGlass ? "#E3EDFC" : palette.background);
   const metaApple = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-  if (metaApple) metaApple.setAttribute("content", isDark || isGlass ? "black-translucent" : "default");
+  if (metaApple) metaApple.setAttribute("content", isDark ? "black-translucent" : "default");
 
   try {
     window.dispatchEvent(new CustomEvent("amor-theme-change", { detail: resolved }));

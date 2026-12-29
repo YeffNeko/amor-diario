@@ -55,17 +55,21 @@ const SPECIES = [
   // Bosque
   { key: "bear", name: "Osito", emoji: "🐻", family: "Bosque", familyKey: "forest", familyEmoji: "🌲", price: 45, line: "Abrazote de oso cálido en camino" },
   { key: "fox", name: "Zorrito", emoji: "🦊", family: "Bosque", familyKey: "forest", familyEmoji: "🌲", price: 55, line: "¡Astuto y enamorado como ustedes!" },
-  { key: "gray_bear", name: "Oso gris", emoji: "🐻", family: "Bosque", familyKey: "forest", familyEmoji: "🌲", price: 65, line: "Abrazote de oso gris suave y calentito", filter: "grayscale(0.95) brightness(0.96) contrast(1.06)" },
+  { key: "wolf", name: "Lobito", emoji: "🐺", family: "Bosque", familyKey: "forest", familyEmoji: "🌲", price: 65, line: "¡Auuu! Siempre cuidando tu corazón bajo la luna" },
   { key: "owl", name: "Búho", emoji: "🦉", family: "Bosque", familyKey: "forest", familyEmoji: "🌲", price: 70, line: "Cuidando sus noches bajo las estrellas" },
   // Acuáticos
+  { key: "frog", name: "Ranita", emoji: "🐸", family: "Acuáticos", familyKey: "aquatic", familyEmoji: "🌊", price: 55, line: "¡Croac croac! Saltando feliz hasta tu corazón" },
   { key: "penguin", name: "Pingüino", emoji: "🐧", family: "Acuáticos", familyKey: "aquatic", familyEmoji: "🌊", price: 60, line: "El pingüino solo elige una pareja para siempre" },
   { key: "otter", name: "Nutria", emoji: "🦦", family: "Acuáticos", familyKey: "aquatic", familyEmoji: "🌊", price: 70, line: "Tomados de la mano para no separarse" },
+  { key: "dolphin", name: "Delfín", emoji: "🐬", family: "Acuáticos", familyKey: "aquatic", familyEmoji: "🌊", price: 80, line: "¡Iiik! Nadando junto a ti en cada ola" },
   { key: "seal", name: "Foca", emoji: "🦭", family: "Acuáticos", familyKey: "aquatic", familyEmoji: "🌊", price: 85, line: "¡Arf arf! Te mando un aplauso de foca lleno de amor" },
   // Salvajes
   { key: "hamster", name: "Hámster", emoji: "🐹", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 50, line: "Cachetes llenos de besitos guardados" },
   { key: "koala", name: "Koala", emoji: "🐨", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 60, line: "Abrazadito como koala contigo" },
   { key: "panda", name: "Panda", emoji: "🐼", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 75, line: "Relajado esperando su cita especial" },
   { key: "lion", name: "Leoncito", emoji: "🦁", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 90, line: "¡Rugiendo amor por toda la distancia!" },
+  { key: "tiger", name: "Tigrito", emoji: "🐯", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 95, line: "¡Grrr! Rayas llenas de fuerza y cariño" },
+  { key: "elephant", name: "Elefantito", emoji: "🐘", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 100, line: "¡Prrruu! Nunca olvido cuánto te amo" },
   { key: "dino", name: "Dinosaurio", emoji: "🦖", family: "Salvajes", familyKey: "wild", familyEmoji: "✨", price: 110, line: "¡Te amo tamaño dinosaurio!" }
 ];
 const SPECIES_MAP = Object.fromEntries(SPECIES.map((s) => [s.key, s]));
@@ -147,7 +151,7 @@ function savePendingOps(ops) {
   } catch { /* ignore */ }
 }
 
-// 16 distinct WebAudio sound profiles matching Android PetSfxPlayer.kt
+// 20 distinct WebAudio sound profiles matching Android PetSfxPlayer.kt
 // Respects BOTH global mute (isSoundEnabled) and local pet SFX mute + cooldown.
 const SPECIES_SFX_PROFILES = {
   chick: [
@@ -216,10 +220,26 @@ const SPECIES_SFX_PROFILES = {
     { f0: 760, f1: 620, dur: 0.09, delay: 0.09, type: "sine", vol: 0.15 },
     { f0: 620, f1: 860, dur: 0.11, delay: 0.19, type: "triangle", vol: 0.14 }
   ],
-  gray_bear: [
-    { f0: 142, f1: 126, dur: 0.135, delay: 0, type: "sawtooth", vol: 0.09 },
-    { f0: 118, f1: 108, dur: 0.17, delay: 0.145, type: "triangle", vol: 0.14 },
-    { f0: 156, f1: 138, dur: 0.115, delay: 0.325, type: "sine", vol: 0.12 }
+  wolf: [
+    { f0: 290, f1: 520, dur: 0.18, delay: 0, type: "sine", vol: 0.16 },
+    { f0: 520, f1: 480, dur: 0.22, delay: 0.18, type: "triangle", vol: 0.15 },
+    { f0: 480, f1: 280, dur: 0.24, delay: 0.40, type: "sine", vol: 0.13 }
+  ],
+  frog: [
+    { f0: 240, f1: 190, dur: 0.08, delay: 0, type: "sawtooth", vol: 0.09 },
+    { f0: 260, f1: 200, dur: 0.09, delay: 0.11, type: "sawtooth", vol: 0.1 }
+  ],
+  dolphin: [
+    { f0: 1450, f1: 2250, dur: 0.09, delay: 0, type: "sine", vol: 0.11 },
+    { f0: 2250, f1: 1700, dur: 0.11, delay: 0.1, type: "sine", vol: 0.11 }
+  ],
+  tiger: [
+    { f0: 185, f1: 230, dur: 0.11, delay: 0, type: "sawtooth", vol: 0.1 },
+    { f0: 220, f1: 112, dur: 0.23, delay: 0.12, type: "sawtooth", vol: 0.11 }
+  ],
+  elephant: [
+    { f0: 260, f1: 620, dur: 0.17, delay: 0, type: "sawtooth", vol: 0.1 },
+    { f0: 620, f1: 420, dur: 0.21, delay: 0.18, type: "triangle", vol: 0.13 }
   ]
 };
 
@@ -265,7 +285,6 @@ const REAL_PET_SFX_CLIPS = {
   tiger: "./sounds/animal_tigre.mp3",
   tigre: "./sounds/animal_tigre.mp3",
   bear: "./sounds/animal_oso.mp3",
-  gray_bear: "./sounds/animal_oso.mp3",
   oso: "./sounds/animal_oso.mp3",
   eagle: "./sounds/animal_aguila.mp3",
   aguila: "./sounds/animal_aguila.mp3",
@@ -434,7 +453,7 @@ const petSfx = (() => {
       if (muted || isGloballyMuted()) return;
       const k = String(kind || "").trim().toLowerCase();
       const now = Date.now();
-      const isHeavySpecies = ["seal", "foca", "gray_bear", "lion", "leon", "dino"].includes(k);
+      const isHeavySpecies = ["seal", "foca", "wolf", "lobo", "lion", "leon", "tiger", "tigre", "elephant", "elefante", "dino"].includes(k);
       const isSpecies = Boolean(REAL_PET_SFX_CLIPS[k] && !["eat", "bath", "sleep", "play"].includes(k)) || Boolean(SPECIES_SFX_PROFILES[k]);
       const cd = k === "tap" ? 90 : isHeavySpecies ? 680 : isSpecies ? 560 : 200;
       if (lastMs[k] && now - lastMs[k] < cd) return;
@@ -547,7 +566,7 @@ const petSfx = (() => {
         return;
       }
       if (spNotes) {
-        const isHeavy = ["seal", "gray_bear", "lion", "dino"].includes(k);
+        const isHeavy = ["seal", "wolf", "lion", "tiger", "elephant", "dino"].includes(k);
         const spCd = isHeavy ? 680 : 560;
         if (!lastMs[k] || now - lastMs[k] >= spCd) {
           lastMs[k] = now + Math.round(endOffset * 1000);

@@ -46,7 +46,11 @@ private fun paletteFor(species: PetSpecies): PetPalette = when (species) {
     PetSpecies.OWL -> PetPalette(Color(0xFF8A658E), Color(0xFFF3DFEC), Color(0xFFFFB703))
     PetSpecies.DINO -> PetPalette(Color(0xFF6BCB77), Color(0xFFC7F9CC), Color(0xFFFF9F1C))
     PetSpecies.SEAL -> PetPalette(Color(0xFF9EB4C2), Color(0xFFEBF2F6), Color(0xFF5D7686), cheek = Color(0xFFFFB3C6))
-    PetSpecies.GRAY_BEAR -> PetPalette(Color(0xFF7B8089), Color(0xFFD5D9E0), Color(0xFF454952), cheek = Color(0xFFFFAFC2))
+    PetSpecies.WOLF -> PetPalette(Color(0xFF6B7785), Color(0xFFEFF3F8), Color(0xFF3A4452), cheek = Color(0xFFFFAEC0))
+    PetSpecies.FROG -> PetPalette(Color(0xFF52B788), Color(0xFFD8F3DC), Color(0xFF2D6A4F), cheek = Color(0xFFFF9EB5))
+    PetSpecies.DOLPHIN -> PetPalette(Color(0xFF4EA8DE), Color(0xFFF0F9FF), Color(0xFF1D6FA5), cheek = Color(0xFFFFB5C8))
+    PetSpecies.TIGER -> PetPalette(Color(0xFFFF8C42), Color(0xFFFFF3E0), Color(0xFF2D1E17), cheek = Color(0xFFFFA5B5))
+    PetSpecies.ELEPHANT -> PetPalette(Color(0xFF8D99AE), Color(0xFFEDF2F4), Color(0xFF5C677D), cheek = Color(0xFFFFCAD4))
 }
 
 @Composable
@@ -400,22 +404,37 @@ private fun DrawScope.drawSpeciesEarsAndBack(
             }
             drawPath(tuft, color = pal.body)
         }
-        PetSpecies.KITTY, PetSpecies.FOX -> {
+        PetSpecies.KITTY, PetSpecies.FOX, PetSpecies.WOLF -> {
             listOf(-1f, 1f).forEach { dir ->
+                val earHeight = if (species == PetSpecies.WOLF) 1.30f else 1.22f
                 val outer = Path().apply {
-                    moveTo(cx + dir * r * 0.34f, headY - r * 0.72f)
-                    lineTo(cx + dir * r * 0.88f, headY - r * 1.22f)
-                    lineTo(cx + dir * r * 0.94f, headY - r * 0.38f)
+                    moveTo(cx + dir * r * 0.30f, headY - r * 0.72f)
+                    lineTo(cx + dir * r * 0.88f, headY - r * earHeight)
+                    lineTo(cx + dir * r * 0.96f, headY - r * 0.36f)
                     close()
                 }
                 drawPath(outer, color = pal.body)
                 val inner = Path().apply {
-                    moveTo(cx + dir * r * 0.48f, headY - r * 0.68f)
-                    lineTo(cx + dir * r * 0.80f, headY - r * 1.04f)
-                    lineTo(cx + dir * r * 0.84f, headY - r * 0.48f)
+                    moveTo(cx + dir * r * 0.44f, headY - r * 0.68f)
+                    lineTo(cx + dir * r * 0.80f, headY - r * (earHeight - 0.18f))
+                    lineTo(cx + dir * r * 0.85f, headY - r * 0.46f)
                     close()
                 }
-                drawPath(inner, color = if (species == PetSpecies.FOX) pal.secondary else pal.accent)
+                drawPath(
+                    inner,
+                    color = if (species == PetSpecies.FOX || species == PetSpecies.WOLF) pal.secondary else pal.accent
+                )
+            }
+            if (species == PetSpecies.WOLF) {
+                val tuft = Path().apply {
+                    moveTo(cx - r * 0.24f, headY - r * 0.82f)
+                    lineTo(cx - r * 0.08f, headY - r * 1.12f)
+                    lineTo(cx + r * 0.04f, headY - r * 0.92f)
+                    lineTo(cx + r * 0.18f, headY - r * 1.14f)
+                    lineTo(cx + r * 0.24f, headY - r * 0.80f)
+                    close()
+                }
+                drawPath(tuft, color = pal.body)
             }
         }
         PetSpecies.PUPPY -> {
@@ -445,7 +464,7 @@ private fun DrawScope.drawSpeciesEarsAndBack(
                 }
             }
         }
-        PetSpecies.BEAR, PetSpecies.GRAY_BEAR, PetSpecies.PANDA, PetSpecies.KOALA, PetSpecies.HAMSTER, PetSpecies.LION -> {
+        PetSpecies.BEAR, PetSpecies.PANDA, PetSpecies.KOALA, PetSpecies.HAMSTER, PetSpecies.LION -> {
             val earRadius = if (species == PetSpecies.KOALA) r * 0.44f else r * 0.32f
             val earDistX = if (species == PetSpecies.KOALA) r * 0.90f else r * 0.74f
             val earY = if (species == PetSpecies.KOALA) headY - r * 0.45f else headY - r * 0.68f
@@ -513,6 +532,66 @@ private fun DrawScope.drawSpeciesEarsAndBack(
                 }
             }
         }
+        PetSpecies.FROG -> {
+            // Cute protruding top-of-head frog eye bumps
+            listOf(-1f, 1f).forEach { dir ->
+                drawCircle(
+                    color = pal.body,
+                    radius = r * 0.34f,
+                    center = Offset(cx + dir * r * 0.56f, headY - r * 0.72f)
+                )
+                drawCircle(
+                    color = pal.secondary,
+                    radius = r * 0.18f,
+                    center = Offset(cx + dir * r * 0.56f, headY - r * 0.76f)
+                )
+            }
+        }
+        PetSpecies.DOLPHIN -> {
+            // Cute curved dorsal fin atop head + side ocean flippers
+            val fin = Path().apply {
+                moveTo(cx - r * 0.18f, headY - r * 0.82f)
+                quadraticTo(cx + r * 0.06f, headY - r * 1.44f, cx + r * 0.30f, headY - r * 0.82f)
+                close()
+            }
+            drawPath(fin, color = pal.accent)
+            listOf(-1f, 1f).forEach { dir ->
+                rotate(degrees = dir * 26f, pivot = Offset(cx + dir * r * 0.86f, bodyY + r * 0.12f)) {
+                    drawOval(
+                        color = pal.accent,
+                        topLeft = Offset(cx + dir * r * 0.86f - r * 0.26f, bodyY),
+                        size = Size(r * 0.52f, r * 0.26f)
+                    )
+                }
+            }
+        }
+        PetSpecies.TIGER -> {
+            // Rounded tiger ears with dark rim & cream inner ear
+            listOf(-1f, 1f).forEach { dir ->
+                val ex = cx + dir * r * 0.72f
+                val ey = headY - r * 0.68f
+                drawCircle(color = pal.accent, radius = r * 0.33f, center = Offset(ex, ey))
+                drawCircle(color = pal.body, radius = r * 0.26f, center = Offset(ex, ey + r * 0.02f))
+                drawCircle(color = pal.secondary, radius = r * 0.15f, center = Offset(ex, ey + r * 0.03f))
+            }
+        }
+        PetSpecies.ELEPHANT -> {
+            // Big adorable floppy elephant ears with dusty-pink inner patch
+            listOf(-1f, 1f).forEach { dir ->
+                rotate(degrees = dir * 10f, pivot = Offset(cx + dir * r * 0.92f, headY - r * 0.12f)) {
+                    drawOval(
+                        color = pal.body,
+                        topLeft = Offset(cx + dir * r * 1.06f - r * 0.42f, headY - r * 0.62f),
+                        size = Size(r * 0.84f, r * 1.12f)
+                    )
+                    drawOval(
+                        color = pal.cheek.copy(alpha = 0.78f),
+                        topLeft = Offset(cx + dir * r * 1.04f - r * 0.26f, headY - r * 0.40f),
+                        size = Size(r * 0.52f, r * 0.72f)
+                    )
+                }
+            }
+        }
         PetSpecies.PENGUIN -> Unit
     }
 }
@@ -561,7 +640,7 @@ private fun DrawScope.drawSpeciesFaceMarkings(
                 }
             }
         }
-        PetSpecies.FOX -> {
+        PetSpecies.FOX, PetSpecies.WOLF -> {
             listOf(-1f, 1f).forEach { dir ->
                 val cheek = Path().apply {
                     moveTo(cx, headY + r * 0.22f)
@@ -570,6 +649,17 @@ private fun DrawScope.drawSpeciesFaceMarkings(
                     close()
                 }
                 drawPath(cheek, color = pal.secondary)
+            }
+            if (species == PetSpecies.WOLF) {
+                val browMask = Path().apply {
+                    moveTo(cx, headY - r * 0.40f)
+                    quadraticTo(cx - r * 0.32f, headY - r * 0.60f, cx - r * 0.52f, headY - r * 0.24f)
+                    quadraticTo(cx - r * 0.20f, headY - r * 0.12f, cx, headY - r * 0.16f)
+                    quadraticTo(cx + r * 0.20f, headY - r * 0.12f, cx + r * 0.52f, headY - r * 0.24f)
+                    quadraticTo(cx + r * 0.32f, headY - r * 0.60f, cx, headY - r * 0.40f)
+                    close()
+                }
+                drawPath(browMask, color = pal.accent.copy(alpha = 0.28f))
             }
         }
         PetSpecies.PENGUIN -> {
@@ -595,7 +685,7 @@ private fun DrawScope.drawSpeciesFaceMarkings(
                 )
             }
         }
-        PetSpecies.PUPPY, PetSpecies.BEAR, PetSpecies.GRAY_BEAR, PetSpecies.OTTER, PetSpecies.HAMSTER, PetSpecies.LION, PetSpecies.SEAL -> {
+        PetSpecies.PUPPY, PetSpecies.BEAR, PetSpecies.OTTER, PetSpecies.HAMSTER, PetSpecies.LION, PetSpecies.SEAL -> {
             drawOval(
                 color = pal.secondary,
                 topLeft = Offset(cx - r * 0.46f, headY + r * 0.04f),
@@ -617,6 +707,56 @@ private fun DrawScope.drawSpeciesFaceMarkings(
                     )
                 }
             }
+        }
+        PetSpecies.TIGER -> {
+            // Cream muzzle + iconic forehead & side stripes
+            drawOval(
+                color = pal.secondary,
+                topLeft = Offset(cx - r * 0.46f, headY + r * 0.06f),
+                size = Size(r * 0.92f, r * 0.60f)
+            )
+            val stripeW = (r * 0.09f).coerceAtLeast(2f)
+            listOf(-0.24f, 0f, 0.24f).forEach { sx ->
+                drawLine(
+                    color = pal.accent,
+                    start = Offset(cx + r * sx, headY - r * 0.78f),
+                    end = Offset(cx + r * (sx * 0.72f), headY - r * 0.44f),
+                    strokeWidth = stripeW,
+                    cap = StrokeCap.Round
+                )
+            }
+            listOf(-1f, 1f).forEach { dir ->
+                drawLine(
+                    color = pal.accent,
+                    start = Offset(cx + dir * r * 0.96f, headY - r * 0.14f),
+                    end = Offset(cx + dir * r * 0.68f, headY - r * 0.06f),
+                    strokeWidth = stripeW,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = pal.accent,
+                    start = Offset(cx + dir * r * 0.94f, headY + r * 0.10f),
+                    end = Offset(cx + dir * r * 0.66f, headY + r * 0.14f),
+                    strokeWidth = stripeW,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+        PetSpecies.DOLPHIN -> {
+            // Soft pearl lower-face & belly contrast
+            drawOval(
+                color = pal.secondary,
+                topLeft = Offset(cx - r * 0.74f, headY + r * 0.06f),
+                size = Size(r * 1.48f, r * 0.74f)
+            )
+        }
+        PetSpecies.FROG -> {
+            // Soft pale-green lower face curve
+            drawOval(
+                color = pal.secondary.copy(alpha = 0.72f),
+                topLeft = Offset(cx - r * 0.68f, headY + r * 0.22f),
+                size = Size(r * 1.36f, r * 0.56f)
+            )
         }
         else -> Unit
     }
@@ -653,9 +793,69 @@ private fun DrawScope.drawSpeciesMuzzleAndMouth(
             drawCircle(color = pal.outline, radius = r * 0.045f, center = Offset(cx + r * 0.12f, headY + r * 0.12f))
             drawCuteMouth(cx, headY + r * 0.22f, r, pal.outline, isHungry)
         }
+        PetSpecies.FROG -> {
+            // Tiny nostrils + wide cheerful frog smile
+            drawCircle(color = pal.accent, radius = r * 0.045f, center = Offset(cx - r * 0.14f, headY + r * 0.16f))
+            drawCircle(color = pal.accent, radius = r * 0.045f, center = Offset(cx + r * 0.14f, headY + r * 0.16f))
+            drawArc(
+                color = pal.accent,
+                startAngle = if (isHungry) 200f else 10f,
+                sweepAngle = if (isHungry) 140f else 160f,
+                useCenter = false,
+                topLeft = Offset(cx - r * 0.34f, headY + r * (if (isHungry) 0.34f else 0.18f)),
+                size = Size(r * 0.68f, r * 0.32f),
+                style = Stroke(width = r * 0.07f, cap = StrokeCap.Round)
+            )
+        }
+        PetSpecies.DOLPHIN -> {
+            // Cute rounded dolphin snout + joyful smile
+            drawOval(
+                color = pal.secondary,
+                topLeft = Offset(cx - r * 0.26f, headY + r * 0.08f),
+                size = Size(r * 0.52f, r * 0.34f)
+            )
+            drawOval(
+                color = pal.accent.copy(alpha = 0.28f),
+                topLeft = Offset(cx - r * 0.26f, headY + r * 0.08f),
+                size = Size(r * 0.52f, r * 0.34f),
+                style = Stroke(width = r * 0.045f)
+            )
+            drawArc(
+                color = pal.accent,
+                startAngle = if (isHungry) 200f else 15f,
+                sweepAngle = if (isHungry) 140f else 150f,
+                useCenter = false,
+                topLeft = Offset(cx - r * 0.22f, headY + r * (if (isHungry) 0.28f else 0.14f)),
+                size = Size(r * 0.44f, r * 0.24f),
+                style = Stroke(width = r * 0.06f, cap = StrokeCap.Round)
+            )
+        }
+        PetSpecies.ELEPHANT -> {
+            // Adorable curled baby elephant trunk
+            val trunk = Path().apply {
+                moveTo(cx - r * 0.18f, headY + r * 0.04f)
+                quadraticTo(cx - r * 0.24f, headY + r * 0.58f, cx + r * 0.06f, headY + r * 0.72f)
+                quadraticTo(cx + r * 0.28f, headY + r * 0.76f, cx + r * 0.26f, headY + r * 0.56f)
+                quadraticTo(cx + r * 0.14f, headY + r * 0.60f, cx + r * 0.10f, headY + r * 0.48f)
+                quadraticTo(cx + r * 0.18f, headY + r * 0.34f, cx + r * 0.18f, headY + r * 0.04f)
+                close()
+            }
+            drawPath(trunk, color = pal.body)
+            drawPath(trunk, color = pal.accent.copy(alpha = 0.60f), style = Stroke(width = r * 0.045f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            // Cute trunk creases
+            listOf(0.24f, 0.38f).forEach { ty ->
+                drawLine(
+                    color = pal.accent.copy(alpha = 0.55f),
+                    start = Offset(cx - r * 0.10f, headY + r * ty),
+                    end = Offset(cx + r * 0.08f, headY + r * ty),
+                    strokeWidth = r * 0.04f,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
         else -> {
             val noseColor = when (species) {
-                PetSpecies.BUNNY, PetSpecies.KITTY, PetSpecies.HAMSTER -> Color(0xFFFF6B9D)
+                PetSpecies.BUNNY, PetSpecies.KITTY, PetSpecies.HAMSTER, PetSpecies.TIGER -> Color(0xFFFF6B9D)
                 else -> Color(0xFF2B2028)
             }
             if (species == PetSpecies.KOALA) {
@@ -673,7 +873,7 @@ private fun DrawScope.drawSpeciesMuzzleAndMouth(
             }
             drawCuteMouth(cx, headY + r * 0.28f, r, pal.outline, isHungry)
 
-            if (species == PetSpecies.KITTY || species == PetSpecies.BUNNY || species == PetSpecies.OTTER) {
+            if (species == PetSpecies.KITTY || species == PetSpecies.BUNNY || species == PetSpecies.OTTER || species == PetSpecies.TIGER) {
                 listOf(-1f, 1f).forEach { dir ->
                     drawLine(
                         color = pal.outline.copy(alpha = 0.55f),

@@ -125,6 +125,8 @@ class PetSfxPlayer(context: Context? = null) {
             PetSfxType.SPECIES_SEAL,
             PetSfxType.SPECIES_GRAY_BEAR,
             PetSfxType.SPECIES_LION,
+            PetSfxType.SPECIES_TIGER,
+            PetSfxType.SPECIES_ELEPHANT,
             PetSfxType.SPECIES_DINO -> 680L
             in ALL_SPECIES_SFX -> 560L
             else -> 180L
@@ -161,6 +163,8 @@ class PetSfxPlayer(context: Context? = null) {
             PetSfxType.SPECIES_SEAL,
             PetSfxType.SPECIES_GRAY_BEAR,
             PetSfxType.SPECIES_LION,
+            PetSfxType.SPECIES_TIGER,
+            PetSfxType.SPECIES_ELEPHANT,
             PetSfxType.SPECIES_DINO -> 680L
             else -> 560L
         }

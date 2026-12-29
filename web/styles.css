@@ -2071,14 +2071,14 @@ body.modal-open {
 }
 
 .chat-header-android .chat-icon-btn.chat-varka-header-btn::before {
-  background: color-mix(in srgb, var(--primary, #e06d95) 14%, var(--surface-variant, rgba(255, 255, 255, 0.08)));
-  border-color: color-mix(in srgb, var(--primary, #e06d95) 38%, var(--border));
+  background: color-mix(in srgb, var(--primary, #AD245E) 14%, var(--surface-variant, rgba(255, 255, 255, 0.08)));
+  border-color: color-mix(in srgb, var(--primary, #AD245E) 38%, var(--border));
 }
 
 .chat-header-android .chat-icon-btn.chat-varka-header-btn.active::before,
 .chat-header-android .chat-icon-btn.chat-varka-header-btn:hover::before {
-  background: color-mix(in srgb, var(--primary, #e06d95) 24%, var(--surface-variant, rgba(255, 255, 255, 0.14)));
-  border-color: color-mix(in srgb, var(--primary, #e06d95) 58%, transparent);
+  background: color-mix(in srgb, var(--primary, #AD245E) 24%, var(--surface-variant, rgba(255, 255, 255, 0.14)));
+  border-color: color-mix(in srgb, var(--primary, #AD245E) 58%, transparent);
 }
 
 @media (max-width: 420px) {
@@ -2127,8 +2127,8 @@ body.modal-open {
 }
 
 .chat-composer-anchor .chat-emoji-btn.active {
-  background: color-mix(in srgb, var(--primary, #e06d95) 18%, var(--surface-soft, transparent));
-  border-color: color-mix(in srgb, var(--primary, #e06d95) 38%, transparent);
+  background: color-mix(in srgb, var(--primary, #AD245E) 18%, var(--surface-soft, transparent));
+  border-color: color-mix(in srgb, var(--primary, #AD245E) 38%, transparent);
 }
 
 .chat-emoji-popover {

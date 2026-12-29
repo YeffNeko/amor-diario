@@ -381,7 +381,7 @@ private fun AuthScreenContent(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(if (isGlass) Color.White else primary)
+                                    .background(primary)
                             )
                             Text(
                                 text = when {
@@ -394,7 +394,7 @@ private fun AuthScreenContent(
                                     letterSpacing = 0.3.sp
                                 ),
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isGlass) Color.White else MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -409,7 +409,7 @@ private fun AuthScreenContent(
                                 fontFamily = metaFont,
                                 letterSpacing = 0.4.sp
                             ),
-                            color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                         )
                         if (onSelectThemePreset != null) {
                             var showThemeMenu by remember { mutableStateOf(false) }
@@ -453,7 +453,7 @@ private fun AuthScreenContent(
                                         Icon(
                                             imageVector = Icons.Rounded.Palette,
                                             contentDescription = stringResource(R.string.auth_theme_picker_label),
-                                            tint = if (isGlass) Color.White else primary,
+                                            tint = primary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -646,7 +646,7 @@ private fun AuthScreenContent(
                                 lineHeight = 23.sp
                             ),
                             textAlign = TextAlign.Center,
-                            color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.widthIn(max = 290.dp)
                         )
                     }

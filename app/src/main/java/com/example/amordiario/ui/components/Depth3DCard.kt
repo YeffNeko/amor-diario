@@ -51,6 +51,7 @@ fun Depth3DCard(
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = isDarkSurface()
+    val useGlass = isUniversalGlassTheme()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
@@ -67,12 +68,12 @@ fun Depth3DCard(
         label = "depth3d_scale"
     )
 
-    val lipColor = if (isActive) {
-        accentColor.copy(alpha = if (isDark) 0.55f else 0.42f)
-    } else if (isDark) {
-        Color.Black.copy(alpha = 0.52f)
-    } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+    val lipColor = when {
+        isActive -> accentColor.copy(alpha = if (isDark) 0.45f else 0.34f)
+        useGlass && isDark -> Color.Black.copy(alpha = 0.26f)
+        useGlass -> MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+        isDark -> Color.Black.copy(alpha = 0.52f)
+        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
     }
 
     val topHighlight = Brush.verticalGradient(
@@ -82,17 +83,27 @@ fun Depth3DCard(
         )
     )
 
-    val borderStroke = BorderStroke(
-        width = if (isActive) 1.6.dp else 1.dp,
-        brush = Brush.verticalGradient(
-            colors = listOf(
-                if (isActive) accentColor.copy(alpha = 0.85f)
-                else Color.White.copy(alpha = if (isDark) 0.24f else 0.85f),
-                if (isActive) accentColor.copy(alpha = 0.42f)
-                else MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.28f else 0.20f)
+    val borderStroke = if (useGlass && !isActive) {
+        liquidGlassSpecularBorder(alphaScale = 0.90f)
+    } else {
+        BorderStroke(
+            width = if (isActive) 1.5.dp else 1.dp,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    if (isActive) accentColor.copy(alpha = 0.85f)
+                    else Color.White.copy(alpha = if (isDark) 0.24f else 0.85f),
+                    if (isActive) accentColor.copy(alpha = 0.42f)
+                    else MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.28f else 0.20f)
+                )
             )
         )
-    )
+    }
+
+    val resolvedContainer = when {
+        useGlass && isDark -> containerColor.copy(alpha = if (containerColor.alpha >= 0.95f) 0.62f else containerColor.alpha)
+        useGlass -> containerColor.copy(alpha = if (containerColor.alpha >= 0.95f) 0.72f else containerColor.alpha)
+        else -> containerColor
+    }
 
     Box(
         modifier = modifier
@@ -103,21 +114,22 @@ fun Depth3DCard(
             }
             .shadow(
                 elevation = when {
+                    useGlass && !isActive -> if (pressed) 1.dp else 2.dp
                     pressed -> 2.dp
-                    isActive -> 10.dp
+                    isActive -> 8.dp
                     else -> 5.dp
                 },
                 shape = shape,
-                ambientColor = if (isActive) accentColor.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.18f),
-                spotColor = if (isActive) accentColor.copy(alpha = 0.34f) else Color.Black.copy(alpha = 0.22f)
+                ambientColor = if (isActive) accentColor.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.14f),
+                spotColor = if (isActive) accentColor.copy(alpha = 0.34f) else Color.Black.copy(alpha = 0.16f)
             )
             .clip(shape)
             .background(lipColor)
-            .padding(bottom = if (pressed) 1.dp else bevelHeight)
+            .padding(bottom = if (pressed) 1.dp else if (useGlass) (bevelHeight * 0.6f) else bevelHeight)
     ) {
         Surface(
             shape = shape,
-            color = containerColor,
+            color = resolvedContainer,
             border = borderStroke,
             modifier = Modifier
                 .fillMaxWidth()
@@ -134,7 +146,7 @@ fun Depth3DCard(
                 )
         ) {
             Box {
-                // Soft directional top sheen for tactile 3D volume
+                // Soft directional top sheen for tactile glass volume
                 Box(
                     modifier = Modifier
                         .matchParentSize()

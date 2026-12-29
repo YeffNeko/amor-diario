@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.PowerManager
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,15 +50,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -164,8 +172,13 @@ import com.example.amordiario.ui.components.AnimalSoundPickerBottomSheet
 import com.example.amordiario.ui.components.ChatBubble92Policy
 import com.example.amordiario.ui.components.Depth3DAnimalBadge
 import com.example.amordiario.ui.components.Depth3DCard
+import com.example.amordiario.ui.components.EASTER_EGG_COOLDOWN_MS
+import com.example.amordiario.ui.components.EASTER_EGG_DEFAULT_KEYWORD
+import com.example.amordiario.ui.components.EasterEggSparkleOverlay
 import com.example.amordiario.ui.components.FloatingHeartBurstOverlay
 import com.example.amordiario.ui.components.FloatingHeartPolicy
+import com.example.amordiario.ui.components.isSystemReduceMotionEnabled
+import com.example.amordiario.ui.components.matchesEasterEggKeyword
 import com.example.amordiario.ui.components.SoundWaveBars
 import com.example.amordiario.ui.components.WhatsAppAnimalSoundNote
 import com.example.amordiario.ui.components.WhatsAppDatePill
@@ -259,6 +272,10 @@ fun CoupleChatScreen(
     bondMode: BondMode = BondMode.COUPLE,
     isWideLayout: Boolean = false,
     isLandscape: Boolean = false,
+    topInsetPadding: Dp = 0.dp,
+    bottomInsetPadding: Dp = 0.dp,
+    easterEggEnabled: Boolean = false,
+    easterEggKeyword: String = EASTER_EGG_DEFAULT_KEYWORD,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -273,6 +290,8 @@ fun CoupleChatScreen(
     var showBgPicker by remember { mutableStateOf(false) }
     var replyingToMessage by remember { mutableStateOf<CoupleChatMessageDoc?>(null) }
     var isSendCooldown by remember { mutableStateOf(false) }
+    var easterEggTrigger by remember { mutableStateOf(0) }
+    var lastEasterEggAtMs by remember { mutableStateOf(0L) }
     val isOnline by remember(context) {
         NetworkStatusMonitor.observeIsOnline(context)
     }.collectAsStateWithLifecycle(initialValue = NetworkStatusMonitor.isCurrentlyOnline(context))
@@ -647,6 +666,18 @@ fun CoupleChatScreen(
             reply?.senderName?.takeIf { it.isNotBlank() },
             replyPreview
         )
+        if (easterEggEnabled && msgType == "text" && matchesEasterEggKeyword(text, easterEggKeyword)) {
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastEasterEggAtMs >= EASTER_EGG_COOLDOWN_MS) {
+                lastEasterEggAtMs = nowMs
+                val reduceMotion = !animationsEnabled || isSystemReduceMotionEnabled(context)
+                if (reduceMotion) {
+                    Toast.makeText(context, "✨ Un guiño secreto entre ustedes", Toast.LENGTH_SHORT).show()
+                } else {
+                    easterEggTrigger += 1
+                }
+            }
+        }
         replyingToMessage = null
         coroutineScope.launch {
             delay(260L)
@@ -654,20 +685,171 @@ fun CoupleChatScreen(
         }
     }
 
+    val effectiveBgPreset = when (chatBackgroundPreset.trim().lowercase()) {
+        "night", "sunset", "mesh" -> chatBackgroundPreset.trim().lowercase()
+        "custom" -> if (chatBackgroundBitmap != null) "custom" else "default"
+        else -> if (chatBackgroundBitmap != null) "custom" else "default"
+    }
+
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val bgPrimary = MaterialTheme.colorScheme.primary
+        val bgPrimaryContainer = MaterialTheme.colorScheme.primaryContainer
+        val bgSecondaryContainer = MaterialTheme.colorScheme.secondaryContainer
+        val bgTertiary = MaterialTheme.colorScheme.tertiary
+        val bgSurface = MaterialTheme.colorScheme.surface
+        val bgOutline = MaterialTheme.colorScheme.outline
+        when (effectiveBgPreset) {
+            "default" -> {
+                WhatsAppDoodleBackground(
+                    isDark = isDark,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            "custom" -> {
+                chatBackgroundBitmap?.let { bg ->
+                    Image(
+                        bitmap = bg,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                if (isDark) Color.Black.copy(alpha = 0.56f)
+                                else bgSurface.copy(alpha = 0.44f)
+                            )
+                    )
+                }
+            }
+            "night" -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(Color(0xFF13182B), Color(0xFF1F1B3A), Color(0xFF111526))
+                            )
+                        )
+                )
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        color = bgPrimary.copy(alpha = 0.22f),
+                        radius = size.minDimension * 0.45f,
+                        center = Offset(size.width * 0.82f, size.height * 0.14f)
+                    )
+                    val stars = listOf(
+                        0.18f to 0.14f, 0.72f to 0.22f, 0.34f to 0.42f,
+                        0.64f to 0.68f, 0.22f to 0.78f, 0.85f to 0.54f,
+                        0.48f to 0.18f, 0.12f to 0.56f
+                    )
+                    stars.forEach { (fx, fy) ->
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.18f),
+                            radius = 3.2f,
+                            center = Offset(size.width * fx, size.height * fy)
+                        )
+                    }
+                }
+            }
+            "sunset" -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    bgPrimaryContainer.copy(alpha = if (isDark) 0.78f else 0.90f),
+                                    bgSecondaryContainer.copy(alpha = if (isDark) 0.70f else 0.84f),
+                                    bgSurface
+                                )
+                            )
+                        )
+                )
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        color = bgTertiary.copy(alpha = 0.34f),
+                        radius = size.minDimension * 0.52f,
+                        center = Offset(size.width * 0.86f, size.height * 0.16f)
+                    )
+                    drawCircle(
+                        color = bgPrimary.copy(alpha = 0.24f),
+                        radius = size.minDimension * 0.56f,
+                        center = Offset(size.width * 0.12f, size.height * 0.84f)
+                    )
+                }
+            }
+            "mesh" -> {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(bgSurface)
+                ) {
+                    val step = 48f
+                    val dotStep = 24f
+                    var x = 0f
+                    while (x <= size.width) {
+                        drawLine(
+                            color = bgOutline.copy(alpha = 0.10f),
+                            start = Offset(x, 0f),
+                            end = Offset(x, size.height),
+                            strokeWidth = 1f
+                        )
+                        x += step
+                    }
+                    var y = 0f
+                    while (y <= size.height) {
+                        drawLine(
+                            color = bgOutline.copy(alpha = 0.10f),
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 1f
+                        )
+                        y += step
+                    }
+                    var dx = dotStep / 2f
+                    while (dx < size.width) {
+                        var dy = dotStep / 2f
+                        while (dy < size.height) {
+                            drawCircle(
+                                color = bgPrimary.copy(alpha = 0.16f),
+                                radius = 1.8f,
+                                center = Offset(dx, dy)
+                            )
+                            dy += dotStep
+                        }
+                        dx += dotStep
+                    }
+                }
+            }
+        }
+
+        val density = LocalDensity.current
+        val imeBottomPx = WindowInsets.ime.getBottom(density)
+        val isImeVisible = imeBottomPx > 0
+        val imeBottomDp = with(density) { imeBottomPx.toDp() }
+        val navBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val baseBottomDp = if (bottomInsetPadding > 0.dp) bottomInsetPadding else navBottomDp
+        val effectiveBottomPadding = maxOf(imeBottomDp, baseBottomDp)
+        val composerBringIntoView = remember { BringIntoViewRequester() }
+        var isInputFocused by remember { mutableStateOf(false) }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = if (isWideLayout) 960.dp else 640.dp)
+                .padding(bottom = effectiveBottomPadding)
         ) {
-            // Compact dark/wine Top Bar with refined typography and subtle action icons
+            // Compact Cristal Moderno Glass Top Bar
             Surface(
-                tonalElevation = if (isGlass) 0.dp else 1.dp,
-                shadowElevation = if (isGlass) 0.dp else 1.dp,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
                 color = when {
                     isGlass -> Color.White.copy(alpha = 0.62f)
                     isPokedex -> Color(0xFF101723).copy(alpha = 0.96f)
-                    else -> lerp(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.surface, 0.72f).copy(alpha = 0.96f)
+                    isDark -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.56f)
+                    else -> Color.White.copy(alpha = 0.74f)
                 },
                 border = when {
                     isGlass -> liquidGlassSpecularBorder(0.75f)
@@ -677,7 +859,11 @@ fun CoupleChatScreen(
                 shape = RoundedCornerShape(0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = topInsetPadding)
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -904,12 +1090,6 @@ fun CoupleChatScreen(
                         )
                     }
                 }
-            }
-
-            val effectiveBgPreset = when (chatBackgroundPreset.trim().lowercase()) {
-                "night", "sunset", "mesh" -> chatBackgroundPreset.trim().lowercase()
-                "custom" -> if (chatBackgroundBitmap != null) "custom" else "default"
-                else -> if (chatBackgroundBitmap != null) "custom" else "default"
             }
 
             AnimatedVisibility(visible = showBgPicker) {
@@ -1142,138 +1322,6 @@ fun CoupleChatScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                val bgPrimary = MaterialTheme.colorScheme.primary
-                val bgPrimaryContainer = MaterialTheme.colorScheme.primaryContainer
-                val bgSecondaryContainer = MaterialTheme.colorScheme.secondaryContainer
-                val bgTertiary = MaterialTheme.colorScheme.tertiary
-                val bgSurface = MaterialTheme.colorScheme.surface
-                val bgOutline = MaterialTheme.colorScheme.outline
-                when (effectiveBgPreset) {
-                    "default" -> {
-                        WhatsAppDoodleBackground(
-                            isDark = isDark,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    "custom" -> {
-                        chatBackgroundBitmap?.let { bg ->
-                            Image(
-                                bitmap = bg,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        if (isDark) Color.Black.copy(alpha = 0.56f)
-                                        else bgSurface.copy(alpha = 0.44f)
-                                    )
-                            )
-                        }
-                    }
-                    "night" -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(Color(0xFF13182B), Color(0xFF1F1B3A), Color(0xFF111526))
-                                    )
-                                )
-                        )
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawCircle(
-                                color = bgPrimary.copy(alpha = 0.22f),
-                                radius = size.minDimension * 0.45f,
-                                center = Offset(size.width * 0.82f, size.height * 0.14f)
-                            )
-                            val stars = listOf(
-                                0.18f to 0.14f, 0.72f to 0.22f, 0.34f to 0.42f,
-                                0.64f to 0.68f, 0.22f to 0.78f, 0.85f to 0.54f,
-                                0.48f to 0.18f, 0.12f to 0.56f
-                            )
-                            stars.forEach { (fx, fy) ->
-                                drawCircle(
-                                    color = Color.White.copy(alpha = 0.18f),
-                                    radius = 3.2f,
-                                    center = Offset(size.width * fx, size.height * fy)
-                                )
-                            }
-                        }
-                    }
-                    "sunset" -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(
-                                            bgPrimaryContainer.copy(alpha = if (isDark) 0.78f else 0.90f),
-                                            bgSecondaryContainer.copy(alpha = if (isDark) 0.70f else 0.84f),
-                                            bgSurface
-                                        )
-                                    )
-                                )
-                        )
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawCircle(
-                                color = bgTertiary.copy(alpha = 0.34f),
-                                radius = size.minDimension * 0.52f,
-                                center = Offset(size.width * 0.86f, size.height * 0.16f)
-                            )
-                            drawCircle(
-                                color = bgPrimary.copy(alpha = 0.24f),
-                                radius = size.minDimension * 0.56f,
-                                center = Offset(size.width * 0.12f, size.height * 0.84f)
-                            )
-                        }
-                    }
-                    "mesh" -> {
-                        Canvas(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(bgSurface)
-                        ) {
-                            val step = 48f
-                            val dotStep = 24f
-                            var x = 0f
-                            while (x <= size.width) {
-                                drawLine(
-                                    color = bgOutline.copy(alpha = 0.10f),
-                                    start = Offset(x, 0f),
-                                    end = Offset(x, size.height),
-                                    strokeWidth = 1f
-                                )
-                                x += step
-                            }
-                            var y = 0f
-                            while (y <= size.height) {
-                                drawLine(
-                                    color = bgOutline.copy(alpha = 0.10f),
-                                    start = Offset(0f, y),
-                                    end = Offset(size.width, y),
-                                    strokeWidth = 1f
-                                )
-                                y += step
-                            }
-                            var dx = dotStep / 2f
-                            while (dx < size.width) {
-                                var dy = dotStep / 2f
-                                while (dy < size.height) {
-                                    drawCircle(
-                                        color = bgPrimary.copy(alpha = 0.16f),
-                                        radius = 1.8f,
-                                        center = Offset(dx, dy)
-                                    )
-                                    dy += dotStep
-                                }
-                                dx += dotStep
-                            }
-                        }
-                    }
-                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -1592,16 +1640,13 @@ fun CoupleChatScreen(
                                 }
                             },
                             shape = CircleShape,
-                            color = if (isGlass) {
-                                Color.White.copy(alpha = 0.88f)
-                            } else {
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+                            color = when {
+                                isGlass -> Color.White.copy(alpha = 0.80f)
+                                isDark -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                                else -> Color.White.copy(alpha = 0.82f)
                             },
-                            border = if (isGlass) liquidGlassSpecularBorder(0.95f) else androidx.compose.foundation.BorderStroke(
-                                0.8.dp,
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)
-                            ),
-                            shadowElevation = 4.dp,
+                            border = liquidGlassSpecularBorder(alphaScale = 0.95f),
+                            shadowElevation = 6.dp,
                             modifier = Modifier
                                 .padding(top = 6.dp, end = 4.dp)
                                 .size(48.dp)
@@ -1643,6 +1688,10 @@ fun CoupleChatScreen(
                         particleCount = 6,
                         modifier = Modifier.matchParentSize()
                     )
+                    EasterEggSparkleOverlay(
+                        trigger = easterEggTrigger,
+                        modifier = Modifier.matchParentSize()
+                    )
                 }
             }
 
@@ -1650,18 +1699,21 @@ fun CoupleChatScreen(
             AnimatedVisibility(visible = replyingToMessage != null) {
                 replyingToMessage?.let { target ->
                     Surface(
-                        color = if (isGlass) {
-                            Color.White.copy(alpha = 0.68f)
-                        } else {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                        color = when {
+                            isGlass -> Color.White.copy(alpha = 0.68f)
+                            isDark -> lerp(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primaryContainer, 0.42f).copy(alpha = 0.92f)
+                            else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
                         },
-                        border = if (isGlass) liquidGlassSpecularBorder(0.85f) else null,
+                        border = if (isGlass) liquidGlassSpecularBorder(0.85f) else androidx.compose.foundation.BorderStroke(
+                            0.75.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.28f else 0.20f)
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                                .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -1676,7 +1728,7 @@ fun CoupleChatScreen(
                                     text = stringResource(R.string.chat_replying_to_fmt, target.senderName),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = if (isDark) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
                                     maxLines = 1
                                 )
                                 Text(
@@ -1692,45 +1744,59 @@ fun CoupleChatScreen(
                                     playSound(AppSoundEffect.TAP)
                                     replyingToMessage = null
                                 },
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.chat_cancel_reply_desc), modifier = Modifier.size(16.dp))
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.chat_cancel_reply_desc),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Slim dark/wine Bottom Composer: BasicTextField with weight(1f), zero wasted space, clear bottom margin above nav capsule
+            // Unified floating dark/wine Bottom Composer — sits cleanly over the full-bleed wallpaper
+            LaunchedEffect(isImeVisible, displayedMessages.size) {
+                if (isImeVisible && isInputFocused && displayedMessages.isNotEmpty()) {
+                    delay(80L)
+                    listState.animateScrollToItem(displayedMessages.lastIndex)
+                }
+            }
             val pillShape = if (isPipBoy) RoundedCornerShape(10.dp) else RoundedCornerShape(26.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .bringIntoViewRequester(composerBringIntoView)
                     .padding(
                         start = 10.dp,
                         end = 10.dp,
-                        top = if (isLandscape) 4.dp else 8.dp,
-                        bottom = if (isLandscape) 8.dp else 14.dp
+                        top = if (isLandscape) 4.dp else 6.dp,
+                        bottom = if (isImeVisible) 8.dp else if (isLandscape) 8.dp else 6.dp
                     ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    tonalElevation = if (isGlass) 0.dp else 2.dp,
-                    shadowElevation = if (isGlass) 0.dp else 2.dp,
+                    tonalElevation = 0.dp,
+                    shadowElevation = if (isGlass) 0.dp else 4.dp,
                     shape = pillShape,
                     color = when {
-                        isGlass -> Color.White.copy(alpha = 0.80f)
+                        isGlass -> Color.White.copy(alpha = 0.74f)
                         isPipBoy -> MaterialTheme.colorScheme.surface
-                        else -> lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceVariant, 0.38f)
+                        isDark -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.64f)
+                        else -> Color.White.copy(alpha = 0.78f)
                     },
                     border = when {
                         isGlass -> liquidGlassSpecularBorder(0.95f)
                         isPipBoy -> amorCardBorder()
-                        else -> androidx.compose.foundation.BorderStroke(
-                            width = 0.85.dp,
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+                        isInputFocused -> androidx.compose.foundation.BorderStroke(
+                            width = 1.2.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.68f else 0.54f)
                         )
+                        else -> liquidGlassSpecularBorder(alphaScale = 0.90f)
                     },
                     modifier = Modifier.weight(1f)
                 ) {
@@ -1753,7 +1819,11 @@ fun CoupleChatScreen(
                             Icon(
                                 imageVector = Icons.Default.Pets,
                                 contentDescription = "Sonidos 3D de animales",
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = if (isDark) {
+                                    lerp(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, 0.18f)
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
                                 modifier = Modifier.size(21.dp)
                             )
                         }
@@ -1776,6 +1846,18 @@ fun CoupleChatScreen(
                                 .weight(1f)
                                 .heightIn(min = 40.dp)
                                 .padding(horizontal = 2.dp, vertical = 8.dp)
+                                .onFocusChanged { focusState ->
+                                    isInputFocused = focusState.isFocused
+                                    if (focusState.isFocused) {
+                                        coroutineScope.launch {
+                                            composerBringIntoView.bringIntoView()
+                                            if (displayedMessages.isNotEmpty()) {
+                                                delay(180L)
+                                                listState.animateScrollToItem(displayedMessages.lastIndex)
+                                            }
+                                        }
+                                    }
+                                }
                                 .testTag("chat_message_input"),
                             decorationBox = { innerTextField ->
                                 Box(

@@ -38,6 +38,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -52,6 +57,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -93,10 +99,12 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,6 +112,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -134,14 +143,21 @@ import com.example.amordiario.data.UsernameHelper
 import com.example.amordiario.ui.components.APP_VERSION_LABEL
 import com.example.amordiario.ui.components.ContactSupportCard
 import com.example.amordiario.ui.components.CustomPetCanvas
+import com.example.amordiario.ui.components.EASTER_EGG_DEFAULT_KEYWORD
+import com.example.amordiario.ui.components.EASTER_EGG_SECRET_TAP_COUNT
+import com.example.amordiario.ui.components.EASTER_EGG_TAP_RESET_MS
+import com.example.amordiario.ui.components.EasterEggSecretDialog
 import com.example.amordiario.ui.components.PrivacyAndTermsDialog
 import com.example.amordiario.ui.components.amorCardBorder
 import com.example.amordiario.ui.components.amorCardColors
 import com.example.amordiario.ui.components.amorCardShape
 import com.example.amordiario.ui.components.amorControlShape
 import com.example.amordiario.ui.components.amorSubcardShape
+import com.example.amordiario.ui.components.isDarkSurface
 import com.example.amordiario.ui.components.isLiquidGlassTheme
 import com.example.amordiario.ui.components.isPipBoyTerminalTheme
+import com.example.amordiario.ui.components.isUniversalGlassTheme
+import com.example.amordiario.ui.components.liquidGlassChrome
 import com.example.amordiario.ui.components.liquidGlassSpecularBorder
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
@@ -160,7 +176,30 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private enum class SettingsSection(
+    val key: String,
+    val label: String,
+    val icon: ImageVector
+) {
+    PROFILE("perfil", "Perfil", Icons.Default.Person),
+    APPEARANCE("estilo", "Estilo", Icons.Default.Palette),
+    AUDIO_NOTIFS("sonido", "Sonido", Icons.Default.NotificationsActive),
+    DEVICES("conexion", "Conexión", Icons.Default.Watch),
+    APP("app", "App", Icons.Default.Info)
+}
+
+@Composable
+private fun SettingsSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 2.dp)
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(
     profile: UserProfileDoc?,
@@ -248,6 +287,10 @@ fun SettingsScreen(
     onRevokeWatchPairCode: () -> Unit = {},
     onUnlinkWatch: () -> Unit = {},
     onRefreshWatchStatus: () -> Unit = {},
+    easterEggEnabled: Boolean = false,
+    easterEggKeyword: String = EASTER_EGG_DEFAULT_KEYWORD,
+    onToggleEasterEgg: (Boolean) -> Unit = {},
+    onSaveEasterEggKeyword: (String) -> Unit = {},
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -280,6 +323,27 @@ fun SettingsScreen(
     }
 
     var selectedThemeCategory by remember { mutableStateOf<ThemeCategory?>(null) }
+    var selectedSectionKey by rememberSaveable { mutableStateOf(SettingsSection.PROFILE.key) }
+    val selectedSection = SettingsSection.entries.firstOrNull { it.key == selectedSectionKey }
+        ?: SettingsSection.PROFILE
+    var easterEggTapCount by remember { mutableIntStateOf(0) }
+    var easterEggLastTapMs by remember { mutableLongStateOf(0L) }
+    var showEasterEggDialog by remember { mutableStateOf(false) }
+
+    val openEasterEggSecret = {
+        soundManager?.play(AppSoundEffect.CHIP_SELECT)
+        showEasterEggDialog = true
+        Toast.makeText(context, "Encontraste un rincón secreto ✨", Toast.LENGTH_SHORT).show()
+    }
+    val onVersionSecretTap = {
+        val now = System.currentTimeMillis()
+        easterEggTapCount = if (now - easterEggLastTapMs > EASTER_EGG_TAP_RESET_MS) 1 else easterEggTapCount + 1
+        easterEggLastTapMs = now
+        if (easterEggTapCount >= EASTER_EGG_SECRET_TAP_COUNT) {
+            easterEggTapCount = 0
+            openEasterEggSecret()
+        }
+    }
     var showAnniversaryPicker by remember { mutableStateOf(false) }
     var showReunionPicker by remember { mutableStateOf(false) }
     var showSpecialDateDialog by remember { mutableStateOf(false) }
@@ -376,54 +440,190 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(22.dp)
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(MaterialTheme.colorScheme.primary)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(22.dp)
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                            Text(
+                                text = if (isPipBoyTerminalTheme()) "SYS // PREFERENCES" else "AMOR DIARIO · $APP_VERSION_LABEL",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = AmorMetaSnasmFont,
+                                    letterSpacing = 1.4.sp
+                                ),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = onVersionSecretTap
+                                    )
+                                    .testTag("settings_version_eyebrow")
+                            )
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(14.dp)
+                                    .combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {},
+                                        onLongClick = openEasterEggSecret
+                                    )
+                                    .testTag("settings_crystal_icon")
+                            )
+                        }
+                        Text(
+                            text = if (isPipBoyTerminalTheme()) "CONFIG // SYSTEM" else stringResource(R.string.settings_header_title),
+                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = AmorDisplayLetterFont),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = if (isPipBoyTerminalTheme()) "SYS // PREFERENCES" else "PREFERENCIAS & V9.0",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = AmorMetaSnasmFont,
-                                letterSpacing = 1.6.sp
-                            ),
-                            fontWeight = FontWeight.Bold,
-                            color = if (isGlass) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.primary
+                            text = stringResource(R.string.settings_header_subtitle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Text(
-                        text = if (isPipBoyTerminalTheme()) "CONFIG // SYSTEM" else stringResource(R.string.settings_header_title),
-                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = AmorDisplayLetterFont),
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (isGlass) Color.White else MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_header_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
+
+                    // Compact status summary strip
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDarkSurface()) 0.56f else 0.72f),
+                            border = if (isUniversalGlassTheme()) liquidGlassSpecularBorder(0.75f) else amorCardBorder()
+                        ) {
+                            Text(
+                                text = "${themePreset.emoji} ${themePreset.displayName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDarkSurface()) 0.56f else 0.72f),
+                            border = if (isUniversalGlassTheme()) liquidGlassSpecularBorder(0.75f) else amorCardBorder()
+                        ) {
+                            Text(
+                                text = "${appLanguage.flagEmoji} ${appLanguage.badge}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isCoupleLinked) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDarkSurface()) 0.56f else 0.72f)
+                            },
+                            border = if (isUniversalGlassTheme()) liquidGlassSpecularBorder(0.75f) else amorCardBorder()
+                        ) {
+                            Text(
+                                text = if (isCoupleLinked) "Vínculo conectado" else "Sin vincular",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isCoupleLinked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    // Clean 5-category Cristal Moderno switcher
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SettingsSection.entries.forEach { section ->
+                            val selected = selectedSection == section
+                            Surface(
+                                onClick = {
+                                    soundManager?.play(AppSoundEffect.CHIP_SELECT)
+                                    selectedSectionKey = section.key
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                color = when {
+                                    selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkSurface()) 0.85f else 0.92f)
+                                    isDarkSurface() -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f)
+                                    else -> Color.White.copy(alpha = 0.70f)
+                                },
+                                border = if (selected) {
+                                    BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+                                } else if (isUniversalGlassTheme()) {
+                                    liquidGlassSpecularBorder(0.78f)
+                                } else {
+                                    amorCardBorder()
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_section_${section.key}")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = section.icon,
+                                        contentDescription = section.label,
+                                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = section.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Idioma (en categoría App)
+            if (selectedSection == SettingsSection.APP) {
+                item(key = "settings_app_lang") {
+                    SettingsSectionLabel("Idioma y región")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    SettingsLanguageCard(
+                        appLanguage = appLanguage,
+                        isGlass = isGlass,
+                        onSelectLanguage = onSelectLanguage
                     )
                 }
             }
 
-            // Multilingual ES / EN / JA / KO / HI Selector
-            item {
-                SettingsLanguageCard(
-                    appLanguage = appLanguage,
-                    isGlass = isGlass,
-                    onSelectLanguage = onSelectLanguage
-                )
-            }
-
-            // ID & Relationship Mode
-            item {
-                if (isWideLayout) {
+            // ID & Relationship Mode (en categoría Perfil)
+            if (selectedSection == SettingsSection.PROFILE) {
+                item(key = "settings_profile_identity") {
+                    SettingsSectionLabel("Identidad y vínculo")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    if (isWideLayout) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -476,10 +676,14 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
 
-            // Theme Gallery (ordered by category & Claro -> Oscuro in symmetric 2-column grid)
-            item {
-                Card(
+            // Theme Gallery (en categoría Estilo)
+            if (selectedSection == SettingsSection.APPEARANCE) {
+                item(key = "settings_style_themes") {
+                    SettingsSectionLabel("Temas y apariencia")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Card(
                     shape = amorCardShape(),
                     colors = amorCardColors(MaterialTheme.colorScheme.surface),
                     border = amorCardBorder(),
@@ -893,49 +1097,38 @@ fun SettingsScreen(
                         }
                     }
                 }
-            }
-
-            // Font Picker & Shared Pet Selector
-            item {
-                if (isWideLayout) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        SettingsFontPickerCard(
-                            fontPreset = fontPreset,
-                            isGlass = isGlass,
-                            onSelectFontPreset = onSelectFontPreset,
-                            modifier = Modifier.weight(1f)
-                        )
-                        SettingsPetPickerCard(
-                            coupleRoom = coupleRoom,
-                            anniversaryMillis = anniversaryMillis,
-                            onSavePetSelection = onSavePetSelection,
-                            onOpenPetHub = onOpenPetHub,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        SettingsFontPickerCard(
-                            fontPreset = fontPreset,
-                            isGlass = isGlass,
-                            onSelectFontPreset = onSelectFontPreset
-                        )
-                        SettingsPetPickerCard(
-                            coupleRoom = coupleRoom,
-                            anniversaryMillis = anniversaryMillis,
-                            onSavePetSelection = onSavePetSelection,
-                            onOpenPetHub = onOpenPetHub
-                        )
-                    }
                 }
             }
 
-            // Profile + Notifications/Audio
-            item {
+            // Font Picker (en categoría Estilo)
+            if (selectedSection == SettingsSection.APPEARANCE) {
+                item(key = "settings_style_fonts") {
+                    SettingsSectionLabel("Tipografía")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    SettingsFontPickerCard(
+                        fontPreset = fontPreset,
+                        isGlass = isGlass,
+                        onSelectFontPreset = onSelectFontPreset
+                    )
+                }
+            }
+
+            // Shared Pet Selector (en categoría Perfil)
+            if (selectedSection == SettingsSection.PROFILE) {
+                item(key = "settings_profile_pet") {
+                    SettingsSectionLabel("Mascota compartida")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    SettingsPetPickerCard(
+                        coupleRoom = coupleRoom,
+                        anniversaryMillis = anniversaryMillis,
+                        onSavePetSelection = onSavePetSelection,
+                        onOpenPetHub = onOpenPetHub
+                    )
+                }
+            }
+
+            // Profile card (en categoría Perfil) + controles agrupados por categoría
+            item(key = "settings_section_content_${selectedSection.key}") {
                 val profileCard: @Composable (Modifier) -> Unit = { cardMod ->
                     Card(
                         shape = amorCardShape(),
@@ -1164,6 +1357,8 @@ fun SettingsScreen(
 
                 val controlsColumn: @Composable (Modifier) -> Unit = { colMod ->
                     Column(modifier = colMod, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (selectedSection == SettingsSection.AUDIO_NOTIFS) {
+                            SettingsSectionLabel("Audio y música")
                         Card(
                             shape = amorSubcardShape(),
                             colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
@@ -1316,7 +1511,10 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                        }
 
+                        if (selectedSection == SettingsSection.APPEARANCE) {
+                            SettingsSectionLabel("Efectos visuales")
                         Card(
                             shape = amorSubcardShape(),
                             colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
@@ -1333,7 +1531,15 @@ fun SettingsScreen(
                                     Icon(
                                         imageVector = Icons.Default.AutoAwesome,
                                         contentDescription = stringResource(R.string.settings_bg_anim_desc),
-                                        tint = MaterialTheme.colorScheme.primary
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .combinedClickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                onClick = {},
+                                                onLongClick = openEasterEggSecret
+                                            )
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
@@ -1424,6 +1630,7 @@ fun SettingsScreen(
                             }
                         }
 
+                        SettingsSectionLabel("Barra de navegación")
                         Card(
                             shape = amorSubcardShape(),
                             colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
@@ -1505,7 +1712,10 @@ fun SettingsScreen(
                             isPokedexTheme = themePreset == AmorThemePreset.POKEDEX_TRAINER,
                             onUpdateConfig = onUpdateNavCapsuleConfig
                         )
+                        }
 
+                        if (selectedSection == SettingsSection.AUDIO_NOTIFS) {
+                            SettingsSectionLabel("Tonos y notificaciones")
                         Card(
                             shape = amorSubcardShape(),
                             colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
@@ -1663,7 +1873,10 @@ fun SettingsScreen(
                             }
                         }
                     }
+                        }
 
+                    if (selectedSection == SettingsSection.DEVICES) {
+                        SettingsSectionLabel("Ubicación y reloj")
                     Card(
                         shape = amorSubcardShape(),
                         colors = amorCardColors(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)),
@@ -2017,27 +2230,29 @@ fun SettingsScreen(
                         }
                     }
                     }
+                    }
                 }
 
-                if (isWideLayout) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        profileCard(Modifier.weight(1f))
-                        controlsColumn(Modifier.weight(1f))
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                when (selectedSection) {
+                    SettingsSection.PROFILE -> {
+                        SettingsSectionLabel("Tu historia y datos")
+                        Spacer(modifier = Modifier.height(6.dp))
                         profileCard(Modifier.fillMaxWidth())
+                    }
+                    SettingsSection.APPEARANCE,
+                    SettingsSection.AUDIO_NOTIFS,
+                    SettingsSection.DEVICES -> {
                         controlsColumn(Modifier.fillMaxWidth())
                     }
+                    SettingsSection.APP -> Unit
                 }
             }
 
-            // Support, Tutorial, Privacy & Sign Out
-            item {
+            // Support, Tutorial, Privacy & Sign Out (en categoría App)
+            if (selectedSection == SettingsSection.APP) {
+            item(key = "settings_app_support") {
+                SettingsSectionLabel("Ayuda y cuenta")
+                Spacer(modifier = Modifier.height(6.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = onReplayTutorial,
@@ -2091,14 +2306,22 @@ fun SettingsScreen(
                         Text(
                             text = stringResource(R.string.settings_google_session_fmt, userEmail),
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (isGlass) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Text(
                         text = APP_VERSION_LABEL,
                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
-                        color = if (isGlass) Color.White else MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onVersionSecretTap
+                            )
+                            .testTag("settings_version_footer")
                     )
                     Button(
                         onClick = onSignOut,
@@ -2118,7 +2341,18 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         }
+    }
+
+    if (showEasterEggDialog) {
+        EasterEggSecretDialog(
+            enabled = easterEggEnabled,
+            keyword = easterEggKeyword,
+            onToggleEnabled = onToggleEasterEgg,
+            onSaveKeyword = onSaveEasterEggKeyword,
+            onDismiss = { showEasterEggDialog = false }
+        )
     }
 
     if (showAnniversaryPicker) {

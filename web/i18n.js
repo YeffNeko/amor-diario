@@ -1,4 +1,4 @@
-// Traducciones completas en 5 idiomas (es, en, ja, ko, hi) para Amor Diario Web 8.0
+// Traducciones completas en 5 idiomas (es, en, ja, ko, hi) para Amor Diario Web 9.4
 
 export const LANGUAGES = [
   { code: "es", label: "Español" },
@@ -11,7 +11,7 @@ export const LANGUAGES = [
 export const I18N = {
   es: {
     appName: "Amor Diario",
-    edition: "Edición 9.1",
+    edition: "Edición 9.4",
     navHome: "Inicio",
     navTree: "Árbol",
     navMoments: "Preguntas y Cápsulas",
@@ -54,7 +54,7 @@ export const I18N = {
     diagNoSession: "Sin sesión",
     diagNone: "Ninguno",
     diagBannerNoConfigTitle: "Falta la configuración de Firebase Web",
-    diagBannerNoConfigBody: "Completa Web API Key y Web App ID en Ajustes (o despliega en Firebase Hosting con /__/firebase/init.json).",
+    diagBannerNoConfigBody: "Completa apiKey, authDomain, projectId y appId en Ajustes (o inyéctalos en firebase-config.js).",
     diagBannerNeedLoginTitle: "Inicia sesión para sincronizar con tu pareja",
     diagBannerNeedLoginBody: "Mientras no inicies sesión con Google, estás viendo una vista previa local sin afectar tus datos reales.",
     diagBannerNoCoupleTitle: "Falta Couple ID en tu perfil",
@@ -67,12 +67,11 @@ export const I18N = {
     diagLinkSaveBtn: "Guardar y sincronizar",
     diagLinkSaved: "Couple ID guardado. Reconectando...",
     diagLinkInvalid: "Escribe un Couple ID válido (mínimo 4 caracteres).",
-    diagAuthRedirectNote: "En iPhone (Safari / Agregar a inicio), si la ventana emergente se bloquea, se abrirá redirección de Google automáticamente.",
-
+    diagAuthRedirectNote: "Si el navegador bloquea la ventana emergente de Google (por ejemplo en iPhone Safari / PWA), se usará redirección automática.",
     greetingMorning: "Buenos días",
     greetingAfternoon: "Buenas tardes",
     greetingEvening: "Buenas noches",
-    heroEyebrow: "🎄 Navidad compartida 9.1",
+    heroEyebrow: "🎄 Navidad compartida 9.4",
     heroSub: "Tu espacio cálido para compartir estados, regalos y recuerdos.",
     streakLabel: "días de racha",
     weeklyTitle: "Marcador semanal combinado",
@@ -312,7 +311,7 @@ export const I18N = {
 
   en: {
     appName: "Amor Diario",
-    edition: "Edition 9.1",
+    edition: "Edition 9.4",
     navHome: "Home",
     navTree: "Tree",
     navMoments: "Questions & Capsules",
@@ -355,7 +354,7 @@ export const I18N = {
     diagNoSession: "Signed out",
     diagNone: "None",
     diagBannerNoConfigTitle: "Missing Firebase Web config",
-    diagBannerNoConfigBody: "Add Web API Key and Web App ID in Settings (or deploy to Firebase Hosting with /__/firebase/init.json).",
+    diagBannerNoConfigBody: "Add apiKey, authDomain, projectId, and appId in Settings (or configure them in firebase-config.js).",
     diagBannerNeedLoginTitle: "Sign in to sync with your partner",
     diagBannerNeedLoginBody: "Until you sign in with Google, you are seeing a local preview without affecting your real data.",
     diagBannerNoCoupleTitle: "Missing Couple ID on your profile",
@@ -368,12 +367,12 @@ export const I18N = {
     diagLinkSaveBtn: "Save & sync",
     diagLinkSaved: "Couple ID saved. Reconnecting...",
     diagLinkInvalid: "Enter a valid Couple ID (at least 4 characters).",
-    diagAuthRedirectNote: "On iPhone (Safari / Add to Home Screen), if popups are blocked, Google redirect sign-in is used automatically.",
+    diagAuthRedirectNote: "If your browser blocks the Google popup (e.g. iPhone Safari / PWA), redirect sign-in is used automatically.",
 
     greetingMorning: "Good morning",
     greetingAfternoon: "Good afternoon",
     greetingEvening: "Good evening",
-    heroEyebrow: "🎄 Shared Christmas 9.1",
+    heroEyebrow: "🎄 Shared Christmas 9.4",
     heroSub: "Your cozy space for moods, gifts, and shared memories.",
     streakLabel: "day streak",
     weeklyTitle: "Combined Weekly Scoreboard",
@@ -613,7 +612,7 @@ export const I18N = {
 
   ja: {
     appName: "Amor Diario",
-    edition: "エディション 9.1",
+    edition: "エディション 9.4",
     navHome: "ホーム",
     navTree: "ツリー",
     navMoments: "質問とカプセル",
@@ -674,7 +673,7 @@ export const I18N = {
     greetingMorning: "おはようございます",
     greetingAfternoon: "こんにちは",
     greetingEvening: "こんばんは",
-    heroEyebrow: "🎄 ふたりのクリスマス 9.1",
+    heroEyebrow: "🎄 ふたりのクリスマス 9.4",
     heroSub: "気分・プレゼント・思い出を分かち合うあたたかな空間。",
     streakLabel: "日連続",
     weeklyTitle: "今週のふたりスコアボード",
@@ -914,7 +913,7 @@ export const I18N = {
 
   ko: {
     appName: "Amor Diario",
-    edition: "에디션 9.1",
+    edition: "에디션 9.4",
     navHome: "홈",
     navTree: "트리",
     navMoments: "질문과 캡슐",
@@ -975,7 +974,7 @@ export const I18N = {
     greetingMorning: "좋은 아침이에요",
     greetingAfternoon: "좋은 오후예요",
     greetingEvening: "좋은 밤이에요",
-    heroEyebrow: "🎄 함께하는 크리스마스 9.1",
+    heroEyebrow: "🎄 함께하는 크리스마스 9.4",
     heroSub: "기분, 선물, 추억을 나누는 따뜻한 공간.",
     streakLabel: "일 연속",
     weeklyTitle: "주간 합산 스코어보드",
@@ -1215,7 +1214,7 @@ export const I18N = {
 
   hi: {
     appName: "Amor Diario",
-    edition: "संस्करण 9.1",
+    edition: "संस्करण 9.4",
     navHome: "होम",
     navTree: "पेड़",
     navMoments: "सवाल और कैप्सूल",
@@ -1276,7 +1275,7 @@ export const I18N = {
     greetingMorning: "सुप्रभात",
     greetingAfternoon: "नमस्कार",
     greetingEvening: "शुभ संध्या",
-    heroEyebrow: "🎄 साझा क्रिसमस 9.1",
+    heroEyebrow: "🎄 साझा क्रिसमस 9.4",
     heroSub: "मूड, तोहफ़े और यादें साझा करने की आपकी प्यारी जगह।",
     streakLabel: "दिन की स्ट्रीक",
     weeklyTitle: "साप्ताहिक साझा स्कोरबोर्ड",
