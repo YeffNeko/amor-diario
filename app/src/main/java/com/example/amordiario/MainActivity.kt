@@ -646,11 +646,6 @@ private fun AuthenticatedAmorApp(
     val searchHandleLoading by viewModel.searchHandleLoading.collectAsStateWithLifecycle()
     val searchHandleError by viewModel.searchHandleError.collectAsStateWithLifecycle()
     val unlinkBusy by viewModel.unlinkBusy.collectAsStateWithLifecycle()
-    val activePairCode by viewModel.activePairCode.collectAsStateWithLifecycle()
-    val pairCodeBusy by viewModel.pairCodeBusy.collectAsStateWithLifecycle()
-    val pairCodeError by viewModel.pairCodeError.collectAsStateWithLifecycle()
-    val pairCodeSuccess by viewModel.pairCodeSuccess.collectAsStateWithLifecycle()
-    val activePairCodeOwnerUid by viewModel.activePairCodeOwnerUid.collectAsStateWithLifecycle()
     val watchPaired by viewModel.watchPaired.collectAsStateWithLifecycle()
     val watchConnectedNodes by viewModel.watchConnectedNodes.collectAsStateWithLifecycle()
     val watchLastSyncMs by viewModel.watchLastSyncMs.collectAsStateWithLifecycle()
@@ -719,8 +714,14 @@ private fun AuthenticatedAmorApp(
     val selfStatus = remember(coupleMembers, user.uid) {
         coupleMembers.firstOrNull { it.userId == user.uid }
     }
-    val partnerStatus = remember(coupleMembers, user.uid) {
-        coupleMembers.firstOrNull { it.userId != user.uid }
+    val partnerStatus = remember(coupleMembers, user.uid, profile?.partnerUid) {
+        val linkedPartnerUid = profile?.partnerUid?.trim().orEmpty()
+        if (linkedPartnerUid.isNotBlank()) {
+            coupleMembers.firstOrNull { it.userId == linkedPartnerUid }
+                ?: coupleMembers.firstOrNull { it.userId != user.uid }
+        } else {
+            coupleMembers.firstOrNull { it.userId != user.uid }
+        }
     }
 
     var currentTab by remember { mutableStateOf(NavDestination.HOME) }
@@ -1057,8 +1058,13 @@ private fun AuthenticatedAmorApp(
 
     fun syncWidgets(customImageBase64: String? = null) {
         val prof = profile
-        val myName = prof?.boyfriendName ?: "Tú"
-        val partnerName = prof?.girlfriendNickname?.ifBlank { prof.girlfriendName } ?: "Mi Amor"
+        val myName = selfStatus?.displayName?.takeIf { it.isNotBlank() }
+            ?: prof?.boyfriendName?.takeIf { it.isNotBlank() }
+            ?: "Tú"
+        val partnerName = prof?.girlfriendNickname?.takeIf { it.isNotBlank() }
+            ?: partnerStatus?.displayName?.takeIf { it.isNotBlank() && it != myName }
+            ?: prof?.girlfriendName?.takeIf { it.isNotBlank() && it != myName }
+            ?: "Mi Amor"
         val daysTogether = com.example.amordiario.data.CalendarDateHelper.daysTogether(prof?.anniversaryMillis ?: System.currentTimeMillis())
         val reunionTarget = coupleRoom?.reunionMillis ?: prof?.reunionMillis ?: 0L
         val signedReunion = com.example.amordiario.data.CalendarDateHelper.signedDaysUntilReunion(reunionTarget.takeIf { it > 0L })
@@ -1200,8 +1206,13 @@ private fun AuthenticatedAmorApp(
 
     fun buildWearPayload(): WearSummaryPayload {
         val prof = profile
-        val myName = prof?.boyfriendName ?: "Tú"
-        val partnerName = prof?.girlfriendNickname?.ifBlank { prof.girlfriendName } ?: "Mi Amor"
+        val myName = selfStatus?.displayName?.takeIf { it.isNotBlank() }
+            ?: prof?.boyfriendName?.takeIf { it.isNotBlank() }
+            ?: "Tú"
+        val partnerName = prof?.girlfriendNickname?.takeIf { it.isNotBlank() }
+            ?: partnerStatus?.displayName?.takeIf { it.isNotBlank() && it != myName }
+            ?: prof?.girlfriendName?.takeIf { it.isNotBlank() && it != myName }
+            ?: "Mi Amor"
         val daysTogether = com.example.amordiario.data.CalendarDateHelper.daysTogether(prof?.anniversaryMillis ?: System.currentTimeMillis())
         val reunionTarget = coupleRoom?.reunionMillis ?: prof?.reunionMillis ?: 0L
         val daysToReunion = com.example.amordiario.data.CalendarDateHelper.daysUntilReunion(reunionTarget.takeIf { it > 0L })
@@ -1319,7 +1330,8 @@ private fun AuthenticatedAmorApp(
             weeklyGoalTarget = weeklyRecap.weeklyGoal.weeklyTarget,
             weeklyActiveDays = weeklyRecap.activeDaysCount,
             windDownActive = windDownState.mode == com.example.amordiario.data.NightReminderMode.ACTIVE_WIND_DOWN,
-            coupleId = coupleRoom?.id.orEmpty()
+            coupleId = coupleRoom?.id?.takeIf { it.isNotBlank() }
+                ?: profile?.coupleId.orEmpty().trim()
         )
     }
 
@@ -1345,7 +1357,9 @@ private fun AuthenticatedAmorApp(
     ) {
         withContext(Dispatchers.IO) {
             syncWidgets()
-            PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
+            if (profile != null || coupleRoom != null) {
+                PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
+            }
         }
     }
 
@@ -1357,7 +1371,6 @@ private fun AuthenticatedAmorApp(
                         PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
                     }
                 }
-                "pair_code" -> viewModel.redeemPairCodeFromWatch(action.emojiOrValue)
                 "thinking" -> viewModel.publishThinkingStatus(
                     message = action.label.ifBlank { context.getString(R.string.thinking_preset_miss) },
                     emoji = action.emojiOrValue.ifBlank { "💭" }
@@ -2314,18 +2327,11 @@ private fun AuthenticatedAmorApp(
                                             )
                                         }
                                     },
-                                    activePairCode = activePairCode,
-                                    activePairCodeOwnerUid = activePairCodeOwnerUid,
-                                    pairCodeBusy = pairCodeBusy,
-                                    pairCodeError = pairCodeError,
-                                    pairCodeSuccess = pairCodeSuccess,
                                     currentUserId = user.uid,
                                     isCoupleLinked = isCoupleLinked,
                                     watchPaired = watchPaired,
                                     watchConnectedNodes = watchConnectedNodes,
                                     watchLastSyncMs = watchLastSyncMs,
-                                    onGenerateWatchPairCode = { viewModel.generatePairCode(requireLinkedCouple = true) },
-                                    onRevokeWatchPairCode = { viewModel.revokeActivePairCode() },
                                     onUnlinkWatch = { viewModel.unlinkWatchFromPhone() },
                                     onRefreshWatchStatus = { viewModel.refreshWatchConnectionStatus() },
                                     onSignOut = {
@@ -2515,17 +2521,11 @@ private fun AuthenticatedAmorApp(
             onDismiss = {
                 showFriendRequests = false
                 viewModel.clearHandleSearch()
-                viewModel.clearPairCodeFeedback()
             },
             isAccountLoading = isInitializingAccount,
             accountErrorMessage = roomErrorMessage,
             onRetryAccountSetup = { viewModel.retryAccountAndRoomSetup() },
-            activePairCode = activePairCode,
-            pairCodeBusy = pairCodeBusy,
-            pairCodeError = pairCodeError,
-            pairCodeSuccess = pairCodeSuccess,
-            onGeneratePairCode = { viewModel.generatePairCode() },
-            onRedeemPairCode = { code -> viewModel.redeemPairCode(code) },
+            myUid = user.uid,
             partnerHandle = profile?.partnerHandle.orEmpty(),
             unlinkBusy = unlinkBusy,
             onUnlinkPartner = { viewModel.unlinkPartner() }

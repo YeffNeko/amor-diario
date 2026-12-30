@@ -22,16 +22,13 @@ class WearSyncListenerService : WearableListenerService() {
     override fun onMessageReceived(messageEvent: MessageEvent) {
         super.onMessageReceived(messageEvent)
         when (messageEvent.path) {
-            "/amor_summary" -> WearStateStore.syncFromDataLayer(applicationContext)
-            "/amor_pair_result" -> {
+            "/amor_summary" -> {
                 val raw = String(messageEvent.data, java.nio.charset.StandardCharsets.UTF_8)
-                val parts = raw.split("|", limit = 3)
-                val ok = parts.getOrNull(0) == "ok"
-                val message = parts.getOrNull(1).orEmpty().ifBlank {
-                    if (ok) "¡Vinculados!" else "Código inválido o vencido."
+                if (raw.startsWith("unlink|")) {
+                    WearStateStore.clearLocalPairLink(applicationContext)
+                } else {
+                    WearStateStore.syncFromDataLayer(applicationContext)
                 }
-                val coupleId = parts.getOrNull(2).orEmpty()
-                WearStateStore.recordPairResult(applicationContext, ok, message, coupleId)
             }
         }
     }

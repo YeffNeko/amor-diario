@@ -646,13 +646,22 @@ const ORB_COLORS = {
   aurora_borealis: ["rgba(46,229,157,0.18)", "rgba(156,124,255,0.16)"],
   cherry_garden: ["rgba(255,128,171,0.16)", "rgba(129,199,132,0.14)"],
   mountain_cabin: ["rgba(255,143,63,0.15)", "rgba(102,187,138,0.12)"],
-  liquid_glass: ["rgba(96,165,250,0.34)", "rgba(167,139,250,0.30)"]
+  liquid_glass: ["rgba(96,165,250,0.34)", "rgba(167,139,250,0.30)"],
+  spider_verse_red: ["rgba(230,36,41,0.18)", "rgba(47,111,228,0.16)"],
+  symbiote_black: ["rgba(232,237,242,0.06)", "rgba(139,149,161,0.05)"],
+  rainy_night: ["rgba(79,209,197,0.14)", "rgba(139,180,255,0.12)"],
+  warm_sunset_dark: ["rgba(244,162,140,0.16)", "rgba(255,193,143,0.12)"],
+  night_forest: ["rgba(116,198,157,0.14)", "rgba(233,196,106,0.10)"]
 };
 
 function starRgbForTheme(key) {
   if (key === "aurora_borealis") return "144,255,226";
   if (key === "fortnite_pulse") return "0,229,255";
   if (key === "fallout_vault4") return "246,201,69";
+  if (key === "spider_verse_red") return "79,139,255";
+  if (key === "rainy_night") return "79,209,197";
+  if (key === "warm_sunset_dark") return "255,193,143";
+  if (key === "night_forest") return "116,198,157";
   return "255,229,127";
 }
 
@@ -707,7 +716,8 @@ function createAmbientBackground() {
   }
 
   function isLive() {
-    const quiet = document.documentElement.dataset.themeQuiet === "true";
+    const ds = document.documentElement.dataset;
+    const quiet = ds.quietMode === "true" || ds.themeQuiet === "true";
     return animationsEnabled && !quiet && !document.hidden && !prefersReducedMotion();
   }
 
@@ -720,7 +730,8 @@ function createAmbientBackground() {
 
   function drawFrame(drift) {
     if (!ctx || width <= 1 || height <= 1) return;
-    const themeKey = document.documentElement.dataset.themePreset || "rose_classic";
+    const ds = document.documentElement.dataset;
+    const themeKey = ds.theme || ds.themePreset || "rose_classic";
     const preset = getThemePreset(themeKey);
     const [orbPrimary, orbSecondary] = ORB_COLORS[preset.key] || ORB_COLORS.rose_classic;
     const w = width;
@@ -859,6 +870,50 @@ function createAmbientBackground() {
       rg2.addColorStop(1, "rgba(103,232,249,0)");
       ctx.fillStyle = rg2;
       ctx.fillRect(0, 0, w, h);
+    } else if (preset.key === "spider_verse_red") {
+      // Subtle Spider-Verse corner web arcs (crimson + urban blue, low opacity)
+      const ox = w;
+      const oy = 0;
+      const maxR = Math.min(w, h) * 0.56;
+      ctx.lineWidth = 1;
+      for (let i = 1; i <= 5; i++) {
+        ctx.strokeStyle = i % 2 === 0 ? "rgba(47,111,228,0.065)" : "rgba(230,36,41,0.07)";
+        ctx.beginPath();
+        ctx.arc(ox, oy, (maxR / 5) * i, Math.PI * 0.5, Math.PI);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = "rgba(230,36,41,0.055)";
+      ctx.beginPath();
+      for (let a = 0; a <= 4; a++) {
+        const ang = Math.PI * 0.5 + (Math.PI * 0.5 * a) / 4;
+        ctx.moveTo(ox, oy);
+        ctx.lineTo(ox + Math.cos(ang) * maxR, oy + Math.sin(ang) * maxR);
+      }
+      ctx.stroke();
+      // Subtle bottom-left blue web echo
+      const bx = 0;
+      const by = h;
+      const bMaxR = Math.min(w, h) * 0.36;
+      ctx.strokeStyle = "rgba(47,111,228,0.055)";
+      ctx.beginPath();
+      for (let i = 1; i <= 3; i++) {
+        ctx.arc(bx, by, (bMaxR / 3) * i, Math.PI * 1.5, Math.PI * 2);
+      }
+      ctx.stroke();
+    } else if (preset.key === "symbiote_black") {
+      // Subtle OLED silver vein strands (4-6% opacity)
+      const drawVein = (sx, sy, cp1x, cp1y, cp2x, cp2y, ex, ey, alpha) => {
+        ctx.strokeStyle = `rgba(226,232,240,${alpha})`;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, ex, ey);
+        ctx.stroke();
+      };
+      drawVein(0, h * 0.14, w * 0.22, h * 0.24, w * 0.18, h * 0.42, w * 0.38, h * 0.48, 0.055);
+      drawVein(w, h * 0.18, w * 0.78, h * 0.30, w * 0.84, h * 0.52, w * 0.64, h * 0.58, 0.045);
+      drawVein(w * 0.08, h * 0.86, w * 0.28, h * 0.72, w * 0.36, h * 0.82, w * 0.52, h * 0.66, 0.04);
+      drawVein(w * 0.94, h * 0.82, w * 0.76, h * 0.74, w * 0.70, h * 0.62, w * 0.58, h * 0.70, 0.045);
     } else if (preset.isDark) {
       const rgb = starRgbForTheme(preset.key);
       for (let i = 0; i <= 20; i++) {
@@ -931,7 +986,7 @@ export function triggerHeartPulse() {
 // ---------------------------------------------------------------------------
 // AmorEntrySplashOverlay.kt — Exact animated entry splash
 // ---------------------------------------------------------------------------
-export function runEntrySplash(themeKey = "rose_classic", versionLabel = "v9.4") {
+export function runEntrySplash(themeKey = "rose_classic", versionLabel = "v9.5") {
   if (!animationsEnabled || prefersReducedMotion()) return;
   if (document.getElementById("amor-entry-splash")) return;
 
@@ -939,12 +994,22 @@ export function runEntrySplash(themeKey = "rose_classic", versionLabel = "v9.4")
   const isPipBoy = preset.key === "fallout_vault3";
   const isPokedex = preset.key === "pokedex_trainer";
   const isGlass = preset.key === "liquid_glass";
+  const isSpiderVerse = preset.key === "spider_verse_red";
+  const isSymbiote = preset.key === "symbiote_black";
 
-  const title = isPipBoy ? "AMOR_DIARIO_OS" : isPokedex ? "AMOR DIARIO · DEX" : "Amor Diario";
+  const title = isPipBoy
+    ? "AMOR_DIARIO_OS"
+    : isPokedex
+      ? "AMOR DIARIO · DEX"
+      : isSpiderVerse
+        ? "Amor Diario · Spider-Verse"
+        : isSymbiote
+          ? "Amor Diario · Symbiote"
+          : "Amor Diario";
 
   const overlay = document.createElement("div");
   overlay.id = "amor-entry-splash";
-  overlay.className = `amor-splash${isGlass ? " is-glass" : ""}${isPipBoy ? " is-pipboy" : ""}${isPokedex ? " is-pokedex" : ""}`;
+  overlay.className = `amor-splash${isGlass ? " is-glass" : ""}${isPipBoy ? " is-pipboy" : ""}${isPokedex ? " is-pokedex" : ""}${isSpiderVerse ? " is-spiderverse" : ""}${isSymbiote ? " is-symbiote" : ""}`;
   overlay.setAttribute("aria-hidden", "true");
 
   const glow = document.createElement("div");

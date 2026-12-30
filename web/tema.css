@@ -463,6 +463,111 @@ html[data-theme="pokedex_trainer"] .modal-panel {
   box-shadow: 0 0 0 1px rgba(0, 194, 255, 0.25), 0 12px 26px rgba(0, 0, 0, 0.45) !important;
 }
 
+/* Spider-Verse Rojo — OLED crimson + urban blue contrast */
+html[data-theme="spider_verse_red"] body {
+  background-color: #12060A !important;
+  background-image:
+    radial-gradient(circle at 86% 12%, rgba(230, 36, 41, 0.14) 0%, transparent 44%),
+    radial-gradient(circle at 12% 84%, rgba(47, 111, 228, 0.12) 0%, transparent 46%) !important;
+  color: #F8F4F5;
+}
+html[data-theme="spider_verse_red"] .card,
+html[data-theme="spider_verse_red"] .modal-panel,
+html[data-theme="spider_verse_red"] .stat-tile,
+html[data-theme="spider_verse_red"] .diag-list,
+html[data-theme="spider_verse_red"] .pairing-box {
+  background-color: #1E131B;
+  border-color: #5E3947 !important;
+  color: #F8F4F5;
+  box-shadow: 0 0 0 1px rgba(230, 36, 41, 0.18), 0 12px 28px rgba(0, 0, 0, 0.56) !important;
+}
+html[data-theme="spider_verse_red"] .input {
+  background-color: #261621;
+  border-color: #5E3947;
+  color: #F8F4F5;
+}
+html[data-theme="spider_verse_red"] .input::placeholder {
+  color: #CBB5BC;
+}
+html[data-theme="spider_verse_red"] .btn-primary {
+  background-color: #C81E23;
+  color: #FFFFFF;
+  border-color: rgba(255, 130, 134, 0.50);
+}
+html[data-theme="spider_verse_red"] .btn-secondary,
+html[data-theme="spider_verse_red"] .chip {
+  border-color: #5E3947;
+  color: #F8F4F5;
+}
+html[data-theme="spider_verse_red"] .chip.active,
+html[data-theme="spider_verse_red"] .theme-card.active {
+  background-color: #8E1126;
+  border-color: #E62429 !important;
+  color: #F8F4F5;
+  box-shadow: 0 0 0 1px rgba(47, 111, 228, 0.35), 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+html[data-theme="spider_verse_red"] .theme-card {
+  background-color: #261621;
+  border-color: #5E3947;
+  color: #F8F4F5;
+}
+
+/* Symbiote Negro — pure OLED black with crisp silver borders */
+html[data-theme="symbiote_black"] body {
+  background-color: #050507 !important;
+  background-image:
+    radial-gradient(circle at 20% 18%, rgba(232, 237, 242, 0.05) 0%, transparent 40%),
+    radial-gradient(circle at 84% 78%, rgba(139, 149, 161, 0.05) 0%, transparent 42%) !important;
+  color: #F5F7FA;
+}
+html[data-theme="symbiote_black"] .card,
+html[data-theme="symbiote_black"] .modal-panel,
+html[data-theme="symbiote_black"] .stat-tile,
+html[data-theme="symbiote_black"] .diag-list,
+html[data-theme="symbiote_black"] .pairing-box {
+  background-color: #101016;
+  border-color: #404854 !important;
+  color: #F5F7FA;
+  box-shadow: 0 0 0 1px rgba(232, 237, 242, 0.14), 0 14px 30px rgba(0, 0, 0, 0.72) !important;
+}
+html[data-theme="symbiote_black"] .input {
+  background-color: #16161F;
+  border-color: #404854;
+  color: #F5F7FA;
+}
+html[data-theme="symbiote_black"] .input::placeholder {
+  color: #A4AEB9;
+}
+html[data-theme="symbiote_black"] .btn-primary {
+  background-color: #E8EDF2;
+  color: #090A0E;
+  border-color: #FFFFFF;
+}
+html[data-theme="symbiote_black"] .btn-secondary,
+html[data-theme="symbiote_black"] .chip {
+  border-color: #404854;
+  color: #F5F7FA;
+}
+html[data-theme="symbiote_black"] .chip.active,
+html[data-theme="symbiote_black"] .theme-card.active {
+  background-color: #1A1C24;
+  border-color: #E8EDF2 !important;
+  color: #F5F7FA;
+  box-shadow: 0 0 0 1px rgba(232, 237, 242, 0.30), 0 8px 22px rgba(0, 0, 0, 0.65);
+}
+html[data-theme="symbiote_black"] .theme-card {
+  background-color: #16161F;
+  border-color: #404854;
+  color: #F5F7FA;
+}
+
+/* Shared crisp border contrast for all dark scenic themes (Rainy Night, Warm Sunset Dark, Night Forest) */
+html[data-theme="rainy_night"] .card,
+html[data-theme="warm_sunset_dark"] .card,
+html[data-theme="night_forest"] .card {
+  border-color: var(--outline);
+}
+
 /* Dark theme readability for snow/errors */
 html[data-theme-dark="true"] .diag-item strong {
   color: var(--text-main);
@@ -1241,6 +1346,36 @@ html[data-theme-glass="true"] .amor-pet-card {
 .amor-splash.is-pipboy .amor-splash-badge { border-radius: 4px; }
 .amor-splash.is-pokedex .amor-splash-badge { border-radius: 10px; }
 .amor-splash.is-glass .amor-splash-badge { background: rgba(255, 255, 255, 0.66); }
+.amor-splash.is-spiderverse {
+  background: radial-gradient(circle at 82% 18%, rgba(230, 36, 41, 0.22), transparent 46%),
+              radial-gradient(circle at 18% 82%, rgba(47, 111, 228, 0.20), transparent 48%),
+              #12060A;
+}
+.amor-splash.is-spiderverse .amor-splash-emblem {
+  background: #1E131B;
+  border: 2px solid #E62429;
+  box-shadow: 0 0 24px rgba(230, 36, 41, 0.35), 0 0 0 1px rgba(47, 111, 228, 0.35);
+}
+.amor-splash.is-spiderverse .amor-splash-title { color: #F8F4F5; }
+.amor-splash.is-spiderverse .amor-splash-badge {
+  background: #8E1126;
+  color: #F8F4F5;
+  border: 1px solid rgba(230, 36, 41, 0.55);
+}
+.amor-splash.is-symbiote {
+  background: radial-gradient(circle at 50% 42%, rgba(232, 237, 242, 0.08), transparent 52%), #050507;
+}
+.amor-splash.is-symbiote .amor-splash-emblem {
+  background: #101016;
+  border: 2px solid #E8EDF2;
+  box-shadow: 0 0 24px rgba(232, 237, 242, 0.20);
+}
+.amor-splash.is-symbiote .amor-splash-title { color: #F5F7FA; }
+.amor-splash.is-symbiote .amor-splash-badge {
+  background: #15151B;
+  color: #F5F7FA;
+  border: 1px solid #404854;
+}
 
 @keyframes amor-splash-fade-in {
   from { opacity: 0; }
@@ -1643,8 +1778,14 @@ body.keyboard-open #dock {
 }
 
 html[data-mode="dark"] .chat-bg-scrim.is-photo,
+html[data-theme-dark="true"] .chat-bg-scrim.is-photo,
 html[data-theme="starry_night"] .chat-bg-scrim.is-photo,
-html[data-theme="fallout_vault3"] .chat-bg-scrim.is-photo {
+html[data-theme="fallout_vault3"] .chat-bg-scrim.is-photo,
+html[data-theme="spider_verse_red"] .chat-bg-scrim.is-photo,
+html[data-theme="symbiote_black"] .chat-bg-scrim.is-photo,
+html[data-theme="rainy_night"] .chat-bg-scrim.is-photo,
+html[data-theme="warm_sunset_dark"] .chat-bg-scrim.is-photo,
+html[data-theme="night_forest"] .chat-bg-scrim.is-photo {
   background: rgba(8, 10, 18, 0.56);
 }
 
@@ -1962,6 +2103,34 @@ html[data-theme-glass="true"] .chat-reaction-picker {
 html[data-theme="fallout_vault3"] .chat-bubble-v2 {
   border-radius: 4px !important;
   border-color: var(--primary) !important;
+}
+
+html[data-theme="spider_verse_red"] .chat-msg-col.mine .chat-bubble-v2 {
+  background-color: #8E1126;
+  background-image: linear-gradient(90deg, #E62429 0%, #2F6FE4 58%, transparent 100%);
+  color: #F8F4F5;
+  border-color: rgba(230, 36, 41, 0.62);
+}
+
+html[data-theme="spider_verse_red"] .chat-msg-col.partner .chat-bubble-v2 {
+  background-color: #1E131B;
+  background-image: linear-gradient(90deg, rgba(47, 111, 228, 0.85) 0%, rgba(230, 36, 41, 0.35) 48%, transparent 100%);
+  color: #F8F4F5;
+  border-color: #5E3947;
+}
+
+html[data-theme="symbiote_black"] .chat-msg-col.mine .chat-bubble-v2 {
+  background-color: #15151B;
+  background-image: linear-gradient(90deg, #E8EDF2 0%, rgba(139, 149, 161, 0.45) 56%, transparent 100%);
+  color: #F5F7FA;
+  border-color: rgba(232, 237, 242, 0.58);
+}
+
+html[data-theme="symbiote_black"] .chat-msg-col.partner .chat-bubble-v2 {
+  background-color: #0E0E13;
+  background-image: linear-gradient(90deg, rgba(139, 149, 161, 0.72) 0%, rgba(232, 237, 242, 0.22) 48%, transparent 100%);
+  color: #E4E9EE;
+  border-color: #404854;
 }
 
 html[data-theme-glass="true"] .chat-msg-col.mine .chat-bubble-v2 {
@@ -3393,57 +3562,6 @@ html[data-animations="off"] .games-wheel-disc {
 .btn-danger {
   background: #E11D48;
   color: #FFFFFF;
-}
-
-/* 6-digit pairing code box (normalized light/dark contrast) */
-.pair-code-box {
-  background: color-mix(in srgb, var(--secondary-container) 42%, var(--surface));
-  border: 1px solid var(--border);
-}
-.pair-code-display-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-.pair-code-digits {
-  font-family: var(--font-meta, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 1.55rem;
-  font-weight: 800;
-  letter-spacing: 0.16em;
-  color: var(--primary);
-  line-height: 1.15;
-}
-.pair-code-digits.expired {
-  color: var(--text-muted);
-  text-decoration: line-through;
-}
-.pair-code-timer {
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  margin-top: 2px;
-}
-.pair-code-timer.expired {
-  color: #E11D48;
-}
-.pair-code-divider {
-  height: 1px;
-  background: var(--border);
-  margin: 4px 0;
-}
-.pair-code-input {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--font-meta, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 1.1rem;
-  font-weight: 700;
-  letter-spacing: 0.2em;
-  text-align: center;
 }
 
 /* =========================================================================

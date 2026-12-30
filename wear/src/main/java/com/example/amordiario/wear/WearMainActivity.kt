@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaPlayer
 import android.os.Bundle
-import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -18,6 +17,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
@@ -44,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,8 +71,16 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -81,7 +92,7 @@ private enum class WearSection {
     MOODS,
     DAILY_QUESTION,
     SLEEP,
-    PAIR_CODE
+    LINK_STATUS
 }
 
 class WearMainActivity : ComponentActivity() {
@@ -194,7 +205,7 @@ class WearMainActivity : ComponentActivity() {
             "MOODS" -> WearSection.MOODS
             "DAILY_QUESTION" -> WearSection.DAILY_QUESTION
             "SLEEP" -> WearSection.SLEEP
-            "PAIR_CODE" -> WearSection.PAIR_CODE
+            "LINK_STATUS", "DIRECT_SYNC" -> WearSection.LINK_STATUS
             else -> WearSection.SUMMARY
         }
     }
@@ -407,41 +418,58 @@ private fun wearColorSchemeForTheme(themeKey: String): ColorScheme {
 }
 
 private class WearWhisperPlayer(private val context: Context) {
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var mediaPlayer: MediaPlayer? = null
+    private var activeJob: Job? = null
 
-    fun playBase64(base64Audio: String, onFinished: () -> Unit, onError: () -> Unit): Boolean {
+    fun playBase64(
+        base64Audio: String,
+        onStarted: () -> Unit = {},
+        onFinished: () -> Unit,
+        onError: () -> Unit
+    ) {
         stop()
-        return try {
-            val bytes = Base64.decode(base64Audio, Base64.DEFAULT)
-            if (bytes.isEmpty()) {
-                onError()
-                return false
+        activeJob = ioScope.launch {
+            val bytes = WearMediaCache.decodeAudioBytes(base64Audio)
+            if (bytes == null || bytes.isEmpty()) {
+                withContext(Dispatchers.Main) { onError() }
+                return@launch
             }
-            val tmpFile = File(context.cacheDir, "wear_whisper.m4a")
-            tmpFile.writeBytes(bytes)
-            mediaPlayer = MediaPlayer().apply {
-                setDataSource(tmpFile.absolutePath)
-                setOnCompletionListener {
-                    stop()
-                    onFinished()
-                }
-                setOnErrorListener { _, _, _ ->
+            val tmpFile = runCatching {
+                File(context.cacheDir, "wear_whisper.m4a").apply { writeBytes(bytes) }
+            }.getOrNull()
+            if (tmpFile == null) {
+                withContext(Dispatchers.Main) { onError() }
+                return@launch
+            }
+            withContext(Dispatchers.Main) {
+                try {
+                    mediaPlayer = MediaPlayer().apply {
+                        setDataSource(tmpFile.absolutePath)
+                        setOnCompletionListener {
+                            stop()
+                            onFinished()
+                        }
+                        setOnErrorListener { _, _, _ ->
+                            stop()
+                            onError()
+                            true
+                        }
+                        prepare()
+                        start()
+                    }
+                    onStarted()
+                } catch (_: Throwable) {
                     stop()
                     onError()
-                    true
                 }
-                prepare()
-                start()
             }
-            true
-        } catch (_: Throwable) {
-            stop()
-            onError()
-            false
         }
     }
 
     fun stop() {
+        activeJob?.cancel()
+        activeJob = null
         try {
             mediaPlayer?.stop()
         } catch (_: Throwable) {
@@ -451,6 +479,11 @@ private class WearWhisperPlayer(private val context: Context) {
         } catch (_: Throwable) {
         }
         mediaPlayer = null
+    }
+
+    fun release() {
+        stop()
+        ioScope.cancel()
     }
 }
 
@@ -467,6 +500,7 @@ private fun WearAmorWatchApp(
     onSendQuickAction: (type: String, emoji: String, label: String) -> Unit
 ) {
     val context = LocalContext.current
+    val watchScope = rememberCoroutineScope()
     val whisperPlayer = remember(context) { WearWhisperPlayer(context.applicationContext) }
     var isPlayingWhisper by remember { mutableStateOf(false) }
     var whisperError by remember { mutableStateOf<String?>(null) }
@@ -484,6 +518,13 @@ private fun WearAmorWatchApp(
         if (requestedSection != null) {
             currentSection = requestedSection
             onConsumedRequestedSection()
+        }
+    }
+
+    DisposableEffect(whisperPlayer) {
+        onDispose {
+            whisperPlayer.release()
+            isPlayingWhisper = false
         }
     }
 
@@ -545,6 +586,8 @@ private fun WearAmorWatchApp(
     val activeMyThinking = remember(snapshot.myThinkingText, snapshot.myThinkingExpiresAtMillis, nowMillis) {
         snapshot.activeMyThinkingText(nowMillis)
     }
+
+    var linkLocalNote by remember { mutableStateOf<String?>(null) }
 
     AppScaffold {
         val columnState = rememberTransformingLazyColumnState()
@@ -986,15 +1029,16 @@ private fun WearAmorWatchApp(
                                             isPlayingWhisper = false
                                         } else {
                                             whisperError = null
-                                            val started = whisperPlayer.playBase64(
+                                            isPlayingWhisper = true
+                                            whisperPlayer.playBase64(
                                                 base64Audio = snapshot.whisperAudioBase64,
+                                                onStarted = { isPlayingWhisper = true },
                                                 onFinished = { isPlayingWhisper = false },
                                                 onError = {
                                                     isPlayingWhisper = false
                                                     whisperError = context.getString(R.string.wear_whisper_error)
                                                 }
                                             )
-                                            isPlayingWhisper = started
                                         }
                                     },
                                     transformation = SurfaceTransformation(transformationSpec),
@@ -1153,20 +1197,17 @@ private fun WearAmorWatchApp(
                         item {
                             FilledTonalButton(
                                 onClick = {
-                                    WearStateStore.clearPairResult()
-                                    currentSection = WearSection.PAIR_CODE
+                                    linkLocalNote = null
+                                    currentSection = WearSection.LINK_STATUS
                                 },
                                 transformation = SurfaceTransformation(transformationSpec),
-                                icon = { Icon(Icons.Default.Key, contentDescription = null) },
+                                icon = { Icon(Icons.Default.Sync, contentDescription = null) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec)
                             ) {
                                 Text(
-                                    text = stringResource(
-                                        if (snapshot.isPairLinked) R.string.wear_pair_code_linked_btn
-                                        else R.string.wear_pair_code_btn
-                                    ),
+                                    text = if (snapshot.isPairLinked) "Sala vinculada" else "Sincronizar sala",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1175,7 +1216,7 @@ private fun WearAmorWatchApp(
 
                         item {
                             Text(
-                                text = "Amor Diario v${snapshot.appVersion.ifBlank { "8.0.9" }}",
+                                text = "Amor Diario v${snapshot.appVersion.ifBlank { "9.5" }}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -1747,225 +1788,134 @@ private fun WearAmorWatchApp(
                         }
                     }
 
-                    WearSection.PAIR_CODE -> {
+                    WearSection.LINK_STATUS -> {
                         item {
                             ListHeader(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .padding(horizontal = 10.dp)
                                     .transformedHeight(this, transformationSpec)
                             ) {
                                 Text(
-                                    text = stringResource(R.string.wear_pair_code_title),
-                                    textAlign = TextAlign.Center
+                                    text = "Sala vinculada",
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2
                                 )
                             }
                         }
 
                         item {
-                            WearPairCodeSection(
-                                snapshot = snapshot,
-                                onClearFeedback = { WearStateStore.clearPairResult() }
-                            )
+                            Card(
+                                onClick = {},
+                                transformation = SurfaceTransformation(transformationSpec),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp)
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = if (snapshot.isPairLinked) "Conectada por Data Layer" else "Sin vincular",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (snapshot.isPairLinked) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = snapshot.lastPairedCoupleId.ifBlank { "Abre Amor Diario en el móvil para sincronizar tu sala." },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (snapshot.isPairLinked) {
+                                        Text(
+                                            text = "Última sync: $lastSyncText",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Button(
+                                onClick = {
+                                    WearHaptics.performHeartbeatPulse(context)
+                                    linkLocalNote = "Sincronizando con el móvil…"
+                                    onForceSync()
+                                },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                icon = { Icon(Icons.Default.Sync, contentDescription = null) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp)
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text(
+                                    text = "Sincronizar con móvil",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (!linkLocalNote.isNullOrBlank()) {
+                            item {
+                                Text(
+                                    text = linkLocalNote.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        if (snapshot.isPairLinked) {
+                            item {
+                                FilledTonalButton(
+                                    onClick = {
+                                        WearHaptics.performSoftTap(context)
+                                        WearStateStore.clearLocalPairLink(context)
+                                        linkLocalNote = "Reloj desvinculado localmente."
+                                    },
+                                    transformation = SurfaceTransformation(transformationSpec),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp)
+                                        .transformedHeight(this, transformationSpec)
+                                ) {
+                                    Text(
+                                        text = "Desvincular reloj",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        item {
+                            Spacer(modifier = Modifier.height(28.dp))
                         }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun WearPairCodeSection(
-    snapshot: WearCoupleSnapshot,
-    onClearFeedback: () -> Unit
-) {
-    val context = LocalContext.current
-    val pairResult by WearStateStore.pairResult.collectAsStateWithLifecycle()
-    var code by remember { mutableStateOf("") }
-    var sending by remember { mutableStateOf(false) }
-    var timedOut by remember { mutableStateOf(false) }
-    var localNote by remember { mutableStateOf<String?>(null) }
-    var lastIsError by remember { mutableStateOf(false) }
-
-    DisposableEffect(Unit) {
-        onDispose { onClearFeedback() }
-    }
-
-    LaunchedEffect(pairResult) {
-        val result = pairResult ?: return@LaunchedEffect
-        sending = false
-        timedOut = false
-        lastIsError = !result.ok
-        val lowerMsg = result.message.lowercase()
-        localNote = if (!result.ok && (lowerMsg.contains("uid") || lowerMsg.contains("mismatch") || lowerMsg.contains("no coincide"))) {
-            context.getString(R.string.wear_pair_code_uid_mismatch)
-        } else {
-            result.message
-        }
-    }
-
-    LaunchedEffect(sending) {
-        if (sending) {
-            timedOut = false
-            kotlinx.coroutines.delay(12_000L)
-            if (sending) {
-                sending = false
-                timedOut = true
-                lastIsError = true
-                localNote = context.getString(R.string.wear_pair_code_timeout)
-            }
-        }
-    }
-
-    fun submitCode() {
-        val clean = code.filter { it in '0'..'9' }.take(6)
-        if (clean.length != 6) {
-            lastIsError = true
-            localNote = context.getString(R.string.wear_pair_code_invalid)
-            return
-        }
-        WearHaptics.performHeartbeatPulse(context)
-        timedOut = false
-        lastIsError = false
-        sending = true
-        localNote = context.getString(R.string.wear_pair_code_sending)
-        WearStateStore.sendPairCodeToPhone(context, clean) { dispatched ->
-            if (!dispatched) {
-                sending = false
-                timedOut = true
-                lastIsError = true
-                localNote = context.getString(R.string.wear_pair_code_offline)
-            }
-        }
-    }
-
-    val formatted = code.padEnd(6, '•').let { "${it.substring(0, 3)} ${it.substring(3, 6)}" }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Text(
-            text = stringResource(
-                if (snapshot.isPairLinked) R.string.wear_pair_code_linked_badge
-                else R.string.wear_pair_code_unlinked_badge
-            ),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = if (snapshot.isPairLinked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Text(
-            text = stringResource(R.string.wear_pair_code_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-        Card(
-            onClick = {},
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = formatted,
-                style = MaterialTheme.typography.titleMedium.copy(letterSpacing = 2.sp),
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        val rows = listOf(
-            listOf("1", "2", "3"),
-            listOf("4", "5", "6"),
-            listOf("7", "8", "9"),
-            listOf("C", "0", "⌫")
-        )
-        rows.forEach { rowKeys ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                rowKeys.forEach { keyLabel ->
-                    FilledTonalButton(
-                        onClick = {
-                            WearHaptics.performSoftTap(context)
-                            when (keyLabel) {
-                                "C" -> {
-                                    code = ""
-                                    timedOut = false
-                                    lastIsError = false
-                                    localNote = null
-                                    onClearFeedback()
-                                }
-                                "⌫" -> {
-                                    if (code.isNotEmpty()) code = code.dropLast(1)
-                                }
-                                else -> {
-                                    if (code.length < 6) code += keyLabel
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 38.dp)
-                    ) {
-                        Text(keyLabel, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-
-        Button(
-            enabled = !sending && code.length == 6,
-            onClick = { submitCode() },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = stringResource(
-                    if (timedOut) R.string.wear_pair_code_retry
-                    else R.string.wear_pair_code_submit
-                ),
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        if (snapshot.isPairLinked) {
-            FilledTonalButton(
-                onClick = {
-                    WearHaptics.performSoftTap(context)
-                    sending = false
-                    timedOut = false
-                    code = ""
-                    WearStateStore.clearLocalPairLink(context)
-                    lastIsError = false
-                    localNote = context.getString(R.string.wear_pair_code_disconnected)
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = stringResource(R.string.wear_pair_code_disconnect),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        if (!localNote.isNullOrBlank()) {
-            Text(
-                text = localNote.orEmpty(),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (!lastIsError && (pairResult?.ok == true || snapshot.isPairLinked)) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.secondary
-                },
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        Spacer(modifier = Modifier.height(10.dp))
     }
 }

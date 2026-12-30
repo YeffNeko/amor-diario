@@ -142,8 +142,15 @@
     <string name="wear_pair_code_disconnect">Desvincular reloj</string>
     <string name="wear_pair_code_disconnected">Reloj desvinculado localmente.</string>
     <string name="wear_pair_code_retry">Reintentar</string>
-    <string name="wear_pair_code_timeout">Tiempo agotado. Verifica el móvil y reintenta.</string>
+    <string name="wear_pair_code_timeout">Tiempo agotado. Verifica conexión en el móvil y reintenta.</string>
+    <string name="wear_pair_code_ack">Móvil conectado. Validando en Firestore…</string>
+    <string name="wear_pair_code_expired">Código vencido o usado. Genera uno nuevo en el móvil.</string>
+    <string name="wear_pair_code_permission">Permiso denegado (código vencido o sala llena).</string>
+    <string name="wear_pair_code_not_found">Código o sala no encontrada. Revisa los 6 dígitos.</string>
+    <string name="wear_pair_code_no_session">Inicia sesión con Google en el móvil primero.</string>
+    <string name="wear_pair_code_clock_skew">Hora desfasada o vencimiento inválido. Genera otro código.</string>
     <string name="wear_pair_code_invalid">Ingresa exactamente 6 dígitos.</string>
     <string name="wear_pair_code_uid_mismatch">La sesión no coincide con el código. Revisa tu cuenta.</string>
+    <string name="wear_pair_code_new_code_hint">Este código ya no sirve. Ingresa uno nuevo.</string>
     <string name="wear_pair_code_linked_btn">✅ Vinculado</string>
 </resources>

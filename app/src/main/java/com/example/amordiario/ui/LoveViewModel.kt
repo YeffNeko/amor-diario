@@ -20,12 +20,10 @@ import com.example.amordiario.call.CallToneAndVibrationController
 import com.example.amordiario.call.CallType
 import com.example.amordiario.call.CoupleCallDoc
 import com.example.amordiario.call.WebRtcCallEngine
-import com.example.amordiario.data.ActivePairCodeState
 import com.example.amordiario.data.AmorThemePreset
 import com.example.amordiario.data.AppFontPreset
 import com.example.amordiario.data.AppLanguage
 import com.example.amordiario.data.AutoSleepTrackerState
-import com.example.amordiario.data.PairCodeHelper
 import org.webrtc.SurfaceViewRenderer
 import java.util.Locale
 import com.example.amordiario.R
@@ -121,6 +119,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -242,16 +241,6 @@ class LoveViewModel(
 
     private val _unlinkBusy = MutableStateFlow(false)
     val unlinkBusy: StateFlow<Boolean> = _unlinkBusy.asStateFlow()
-
-    // 6-digit pairing code state (5-minute TTL, single use)
-    private val _pairCodeBusy = MutableStateFlow(false)
-    val pairCodeBusy: StateFlow<Boolean> = _pairCodeBusy.asStateFlow()
-
-    private val _pairCodeError = MutableStateFlow<String?>(null)
-    val pairCodeError: StateFlow<String?> = _pairCodeError.asStateFlow()
-
-    private val _pairCodeSuccess = MutableStateFlow<String?>(null)
-    val pairCodeSuccess: StateFlow<String?> = _pairCodeSuccess.asStateFlow()
 
     private val _watchConnectedNodes = MutableStateFlow(0)
     val watchConnectedNodes: StateFlow<Int> = _watchConnectedNodes.asStateFlow()
@@ -399,12 +388,6 @@ class LoveViewModel(
     val specialDateMillis: StateFlow<Long> = preferences.specialDateMillisFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 0L)
 
-    val activePairCode: StateFlow<ActivePairCodeState?> = preferences.activePairCodeFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
-
-    val activePairCodeOwnerUid: StateFlow<String> = preferences.activePairCodeOwnerUidFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), "")
-
     val watchPaired: StateFlow<Boolean> = preferences.watchPairedFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
@@ -479,10 +462,11 @@ class LoveViewModel(
         _seededUserProfile
     ) { observed, seeded ->
         when {
-            observed != null && (observed.username.isNotBlank() || observed.handle.isNotBlank()) -> observed
-            observed != null && seeded != null && (seeded.username.isNotBlank() || seeded.handle.isNotBlank()) ->
+            observed != null && (observed.username.isNotBlank() || observed.usernameLower.isNotBlank() || observed.handle.isNotBlank()) -> observed
+            observed != null && seeded != null && (seeded.username.isNotBlank() || seeded.usernameLower.isNotBlank() || seeded.handle.isNotBlank()) ->
                 observed.copy(
                     username = seeded.username,
+                    usernameLower = seeded.usernameLower.ifBlank { seeded.username },
                     handle = seeded.handle,
                     handleKey = seeded.handleKey
                 )
@@ -513,21 +497,55 @@ class LoveViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
+    private var lastObservedCoupleId: String = ""
+
     private val activeCoupleIdFlow = combine(
         canObserveFirestore,
-        userProfile.map { it?.coupleId.orEmpty() }
+        userProfile.map { it?.coupleId.orEmpty().trim() }
     ) { ready, coupleId ->
         if (ready) coupleId else ""
     }.distinctUntilChanged()
+        .onEach { nextId ->
+            if (lastObservedCoupleId.isNotBlank() && lastObservedCoupleId != nextId) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    runCatching {
+                        preferences.clearSessionAndRoomCaches(
+                            clearSelfAvatar = false,
+                            clearPairState = nextId.isBlank()
+                        )
+                    }
+                }
+            }
+            if (nextId.isNotBlank() || !_isSigningOut.value) {
+                lastObservedCoupleId = nextId
+            }
+        }
+
+    private var lastVerifiedCoupleRoom: CoupleRoomDoc? = null
 
     val coupleRoom: StateFlow<CoupleRoomDoc?> = activeCoupleIdFlow
         .flatMapLatest { coupleId ->
-            if (coupleId.isBlank()) flowOf(null)
-            else repository.observeCoupleRoom(coupleId, currentUserId)
-                .catch { error ->
-                    unwrapFirestoreError(tr(R.string.vm_err_open_room), error, "sala (couples/$coupleId)", attemptAutoRepair = true)
-                    emit(null)
-                }
+            if (coupleId.isBlank()) {
+                lastVerifiedCoupleRoom = null
+                flowOf(null)
+            } else {
+                repository.observeCoupleRoom(coupleId, currentUserId)
+                    .onEach { room ->
+                        if (room != null) lastVerifiedCoupleRoom = room
+                    }
+                    .catch { error ->
+                        if (LoveRepository.isTransientFirestoreError(error)) {
+                            Log.w(TAG, "Preserving active room couples/$coupleId during transient error: ${error.message}")
+                            val cached = lastVerifiedCoupleRoom?.takeIf { it.id == coupleId }
+                            if (cached != null) {
+                                emit(cached)
+                                return@catch
+                            }
+                        }
+                        unwrapFirestoreError(tr(R.string.vm_err_open_room), error, "sala (couples/$coupleId)", attemptAutoRepair = true)
+                        emit(lastVerifiedCoupleRoom?.takeIf { it.id == coupleId })
+                    }
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
@@ -1327,6 +1345,15 @@ class LoveViewModel(
         lastPartnerHugMillis = null
         lastTypingWriteMillis = 0L
         lastReadSentMillis = 0L
+        lastObservedCoupleId = ""
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                preferences.clearSessionAndRoomCaches(
+                    clearSelfAvatar = true,
+                    clearPairState = true
+                )
+            }
+        }
         teardownLocalCallResources(endedCallId = activeCallId)
     }
 
@@ -1795,19 +1822,20 @@ class LoveViewModel(
             _isSavingUsername.value = false
             if (result.isSuccess) {
                 val savedUsername = result.getOrThrow()
-                val savedHandle = "@$savedUsername"
+                val savedHandleDisplay = "@$savedUsername"
                 val baseProfile = _seededUserProfile.value ?: userProfile.value
                 if (baseProfile != null) {
                     _seededUserProfile.value = baseProfile.copy(
                         username = savedUsername,
-                        handle = savedHandle,
+                        usernameLower = savedUsername,
+                        handle = savedUsername,
                         handleKey = HandleHelper.normalizeHandleKey(savedUsername).ifBlank { savedUsername }
                     )
                 }
                 _usernameAvailability.value = UsernameAvailabilityState.SameAsCurrent(savedUsername)
                 _usernameSaveError.value = null
                 emitSound(AppSoundEffect.HANDLE_SAVED)
-                _statusBanner.value = tr(R.string.vm_banner_handle_updated_fmt, savedHandle)
+                _statusBanner.value = tr(R.string.vm_banner_handle_updated_fmt, savedHandleDisplay)
             } else {
                 val err = result.exceptionOrNull()
                 val msg = when {
@@ -1851,13 +1879,15 @@ class LoveViewModel(
             _searchHandleLoading.value = true
             _searchHandleError.value = null
             _searchHandleResult.value = null
-            val cleanUsername = UsernameHelper.normalize(query)
-            val displayQuery = if (cleanUsername.isNotBlank()) {
-                "@$cleanUsername"
+            val rawTrimmed = query.trim()
+            val isDirectUid = LoveRepository.isValidDirectUidInput(rawTrimmed)
+            val displayQuery = if (isDirectUid) {
+                rawTrimmed
             } else {
-                HandleHelper.formatHandleDisplay(query)
+                val cleanUsername = UsernameHelper.normalize(rawTrimmed)
+                if (cleanUsername.isNotBlank()) "@$cleanUsername" else HandleHelper.formatHandleDisplay(rawTrimmed).ifBlank { rawTrimmed }
             }
-            val result = repository.searchUserByHandle(displayQuery)
+            val result = repository.searchUserByHandle(if (isDirectUid) rawTrimmed else displayQuery)
             _searchHandleLoading.value = false
             if (result.isSuccess) {
                 val found = result.getOrNull()
@@ -1866,7 +1896,11 @@ class LoveViewModel(
                     _searchHandleError.value = "No encontramos a nadie con el usuario $displayQuery."
                 } else if (found.ownerUid == currentUserId) {
                     emitSound(AppSoundEffect.ERROR)
-                    _searchHandleError.value = "Ese es tu propio usuario (${found.handle}). Busca el de tu pareja."
+                    _searchHandleError.value = if (isDirectUid) {
+                        "Ese es tu propio UID. Pega el UID o @usuario de tu pareja."
+                    } else {
+                        "Ese es tu propio usuario (${found.handle}). Busca el de tu pareja."
+                    }
                 } else {
                     emitSound(AppSoundEffect.SUCCESS)
                     _searchHandleResult.value = found
@@ -1877,7 +1911,7 @@ class LoveViewModel(
                 _searchHandleError.value = if (err != null) {
                     fmtErr(err, R.string.vm_err_search_username)
                 } else {
-                    "No pudimos buscar ese @usuario."
+                    "No pudimos buscar ese @usuario o UID."
                 }
             }
         }
@@ -1925,7 +1959,8 @@ class LoveViewModel(
     fun sendCoupleRequest(target: UserHandleDoc, mode: String) {
         viewModelScope.launch {
             val prof = userProfile.value
-            val senderHandle = prof?.effectiveHandleDisplay()?.ifBlank { "@amor26" } ?: "@amor26"
+            val senderHandle = prof?.effectiveNormalizedUsername()?.ifBlank { "uid:${currentUserId.take(8)}" }
+                ?: "uid:${currentUserId.take(8)}"
             val senderName = prof?.boyfriendName?.ifBlank { "Tú" } ?: "Tú"
             val res = repository.sendFriendshipRequest(
                 targetHandleDoc = target,
@@ -1999,11 +2034,6 @@ class LoveViewModel(
         }
     }
 
-    fun clearPairCodeFeedback() {
-        _pairCodeError.value = null
-        _pairCodeSuccess.value = null
-    }
-
     fun refreshWatchConnectionStatus() {
         viewModelScope.launch(Dispatchers.IO) {
             val count = com.example.amordiario.wear.PhoneWearSyncManager.checkConnectedWatchNodes(appContext)
@@ -2013,202 +2043,27 @@ class LoveViewModel(
 
     fun markWatchSynced() {
         viewModelScope.launch(Dispatchers.IO) {
-            preferences.saveWatchLastSyncMs(System.currentTimeMillis())
+            val uid = currentUserId.orEmpty()
+            val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+                ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
+                .orEmpty()
+            val now = System.currentTimeMillis()
+            if (coupleId.isNotBlank() && uid.isNotBlank()) {
+                preferences.saveWatchLinkState(paired = true, ownerUid = uid, coupleId = coupleId, syncedAtMs = now)
+            } else {
+                preferences.saveWatchLastSyncMs(now)
+            }
             refreshWatchConnectionStatus()
-        }
-    }
-
-    fun generatePairCode(requireLinkedCouple: Boolean = false) {
-        if (_pairCodeBusy.value) return
-        val uid = currentUserId.orEmpty()
-        if (uid.isBlank()) {
-            _pairCodeError.value = tr(R.string.watch_pair_err_no_session)
-            _pairCodeSuccess.value = null
-            emitSound(AppSoundEffect.ERROR)
-            return
-        }
-        val existingCouple = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
-            ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
-        val isLinked = !existingCouple.isNullOrBlank() && (coupleRoom.value?.memberUids?.size ?: 0) >= 2
-        if (requireLinkedCouple && !isLinked) {
-            _pairCodeError.value = tr(R.string.watch_pair_err_no_link)
-            _pairCodeSuccess.value = null
-            emitSound(AppSoundEffect.ERROR)
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            _pairCodeBusy.value = true
-            _pairCodeError.value = null
-            _pairCodeSuccess.value = null
-            try {
-                val prof = userProfile.value
-                val myHandle = prof?.effectiveHandleDisplay().orEmpty().ifBlank { "@amor" }
-                val myName = prof?.boyfriendName?.takeIf { it.isNotBlank() } ?: "Tú"
-                val mode = coupleRoom.value?.relationshipMode ?: "distance"
-                val prevCode = activePairCode.value?.code
-                val res = withTimeoutOrNull(com.example.amordiario.wear.PhoneWearSyncManager.WATCH_PAIR_TIMEOUT_MS) {
-                    repository.generatePairCode(
-                        existingCoupleId = existingCouple,
-                        myHandle = myHandle,
-                        myDisplayName = myName,
-                        relationshipMode = mode,
-                        previousCode = prevCode
-                    )
-                }
-                if (res == null) {
-                    _pairCodeError.value = tr(R.string.watch_pair_err_timeout)
-                    emitSound(AppSoundEffect.ERROR)
-                } else if (res.isSuccess) {
-                    val created = res.getOrThrow()
-                    preferences.saveActivePairCode(created.code, created.coupleId, created.expiresAtMillis, ownerUid = uid)
-                    emitSound(AppSoundEffect.HANDLE_SAVED)
-                    refreshWatchConnectionStatus()
-                } else {
-                    val msg = res.exceptionOrNull()?.localizedMessage ?: "No se pudo generar el código."
-                    _pairCodeError.value = msg
-                    emitSound(AppSoundEffect.ERROR)
-                }
-            } finally {
-                _pairCodeBusy.value = false
-            }
-        }
-    }
-
-    fun revokeActivePairCode() {
-        if (_pairCodeBusy.value) return
-        val code = activePairCode.value?.code.orEmpty()
-        val storedOwner = activePairCodeOwnerUid.value
-        val uid = currentUserId.orEmpty()
-        if (storedOwner.isNotBlank() && uid.isNotBlank() && storedOwner != uid) {
-            _pairCodeError.value = tr(R.string.watch_pair_err_uid_mismatch)
-            emitSound(AppSoundEffect.ERROR)
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            _pairCodeBusy.value = true
-            _pairCodeError.value = null
-            _pairCodeSuccess.value = null
-            try {
-                if (code.isNotBlank()) {
-                    withTimeoutOrNull(com.example.amordiario.wear.PhoneWearSyncManager.WATCH_PAIR_TIMEOUT_MS) {
-                        repository.revokePairCode(code)
-                    }
-                }
-                preferences.clearActivePairCode()
-                _pairCodeSuccess.value = tr(R.string.watch_pair_revoked_ok)
-                emitSound(AppSoundEffect.TAP)
-            } finally {
-                _pairCodeBusy.value = false
-            }
         }
     }
 
     fun unlinkWatchFromPhone() {
         viewModelScope.launch(Dispatchers.IO) {
             preferences.clearWatchLinkState()
-            preferences.clearActivePairCode()
             com.example.amordiario.wear.PhoneWearSyncManager.sendWatchUnlink(appContext)
             _watchConnectedNodes.value = com.example.amordiario.wear.PhoneWearSyncManager.checkConnectedWatchNodes(appContext)
-            _pairCodeSuccess.value = tr(R.string.watch_pair_unlinked_ok)
             _statusBanner.value = tr(R.string.watch_pair_unlinked_ok)
             emitSound(AppSoundEffect.TAP)
-        }
-    }
-
-    fun redeemPairCode(rawCode: String) {
-        if (_pairCodeBusy.value) return
-        val clean = PairCodeHelper.sanitizeInput(rawCode)
-        if (!PairCodeHelper.isValidCode(clean)) {
-            _pairCodeError.value = tr(R.string.pair_code_err_invalid)
-            _pairCodeSuccess.value = null
-            emitSound(AppSoundEffect.ERROR)
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            _pairCodeBusy.value = true
-            _pairCodeError.value = null
-            _pairCodeSuccess.value = null
-            try {
-                val myName = userProfile.value?.boyfriendName?.takeIf { it.isNotBlank() } ?: "Tú"
-                val res = repository.redeemPairCode(clean, myName)
-                if (res.isSuccess) {
-                    val linkedCoupleId = res.getOrThrow()
-                    preferences.saveLastPairedCoupleId(linkedCoupleId)
-                    preferences.clearActivePairCode()
-                    _pairCodeSuccess.value = tr(R.string.pair_code_linked_ok)
-                    _statusBanner.value = tr(R.string.pair_code_linked_ok)
-                    emitSound(AppSoundEffect.FRIEND_ACCEPT)
-                    triggerHearts()
-                } else {
-                    val msg = res.exceptionOrNull()?.localizedMessage ?: "No se pudo vincular con ese código."
-                    _pairCodeError.value = msg
-                    emitSound(AppSoundEffect.ERROR)
-                }
-            } finally {
-                _pairCodeBusy.value = false
-            }
-        }
-    }
-
-    fun redeemPairCodeFromWatch(rawCode: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val uid = currentUserId.orEmpty()
-            if (uid.isBlank()) {
-                com.example.amordiario.wear.PhoneWearSyncManager.sendPairResultToWatch(
-                    context = appContext,
-                    ok = false,
-                    message = tr(R.string.watch_pair_err_no_session),
-                    coupleId = ""
-                )
-                return@launch
-            }
-            val clean = PairCodeHelper.sanitizeInput(rawCode)
-            if (!PairCodeHelper.isValidCode(clean)) {
-                com.example.amordiario.wear.PhoneWearSyncManager.sendPairResultToWatch(
-                    context = appContext,
-                    ok = false,
-                    message = tr(R.string.pair_code_err_invalid),
-                    coupleId = ""
-                )
-                return@launch
-            }
-            val myName = userProfile.value?.boyfriendName?.takeIf { it.isNotBlank() } ?: "Tú"
-            val res = withTimeoutOrNull(com.example.amordiario.wear.PhoneWearSyncManager.WATCH_PAIR_TIMEOUT_MS) {
-                repository.redeemPairCode(clean, myName)
-            }
-            if (res == null) {
-                com.example.amordiario.wear.PhoneWearSyncManager.sendPairResultToWatch(
-                    context = appContext,
-                    ok = false,
-                    message = tr(R.string.watch_pair_err_timeout),
-                    coupleId = ""
-                )
-                emitSound(AppSoundEffect.ERROR)
-            } else if (res.isSuccess) {
-                val linkedId = res.getOrThrow()
-                preferences.saveLastPairedCoupleId(linkedId)
-                preferences.saveWatchLinkState(paired = true, ownerUid = uid, coupleId = linkedId)
-                preferences.clearActivePairCode()
-                com.example.amordiario.wear.PhoneWearSyncManager.sendPairResultToWatch(
-                    context = appContext,
-                    ok = true,
-                    message = "¡Vinculados!",
-                    coupleId = linkedId
-                )
-                _statusBanner.value = tr(R.string.pair_code_linked_ok)
-                emitSound(AppSoundEffect.FRIEND_ACCEPT)
-                triggerHearts()
-                refreshWatchConnectionStatus()
-            } else {
-                val errMsg = res.exceptionOrNull()?.localizedMessage ?: "Código inválido o vencido."
-                com.example.amordiario.wear.PhoneWearSyncManager.sendPairResultToWatch(
-                    context = appContext,
-                    ok = false,
-                    message = errMsg.take(80),
-                    coupleId = ""
-                )
-                emitSound(AppSoundEffect.ERROR)
-            }
         }
     }
 
@@ -3288,18 +3143,24 @@ class LoveViewModel(
         val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
             ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
             ?: return
-        val resolvedPhotoUrl = if (avatarBase64 == null && photoUrl.isNullOrBlank()) {
+        val cleanB64 = avatarBase64?.trim()?.ifBlank { null }
+        if (cleanB64 != null && cleanB64.length > 120_000) {
+            emitSound(GameSoundEffect.ERROR)
+            _statusBanner.value = "La foto es demasiado grande (máximo 120 KB en base64). Elige otra."
+            return
+        }
+        val resolvedPhotoUrl = if (cleanB64 == null && photoUrl.isNullOrBlank()) {
             auth.currentUser?.photoUrl?.toString()?.take(500)?.ifBlank { null }
         } else {
             photoUrl?.take(500)?.ifBlank { null }
         }
         viewModelScope.launch {
-            val result = repository.updateMyAvatar(coupleId, avatarBase64, resolvedPhotoUrl)
+            val result = repository.updateMyAvatar(coupleId, cleanB64, resolvedPhotoUrl)
             if (result.isSuccess) {
-                runCatching { preferences.cacheSelfAvatar(avatarBase64, resolvedPhotoUrl) }
+                runCatching { preferences.cacheSelfAvatar(cleanB64, resolvedPhotoUrl) }
                 emitSound(GameSoundEffect.SUCCESS)
                 triggerHearts()
-                _statusBanner.value = if (avatarBase64 != null) {
+                _statusBanner.value = if (cleanB64 != null) {
                     "Tu foto de perfil se actualizó 📸💖"
                 } else {
                     "Foto de perfil restaurada ✨"

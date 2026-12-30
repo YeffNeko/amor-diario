@@ -15,13 +15,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.nio.charset.StandardCharsets
 
-data class WearPairResult(
-    val ok: Boolean,
-    val message: String,
-    val coupleId: String = "",
-    val timestampMillis: Long = System.currentTimeMillis()
-)
-
 data class WearCoupleSnapshot(
     val coupleTitle: String = "Amor Diario",
     val daysTogether: Long = 1L,
@@ -48,7 +41,7 @@ data class WearCoupleSnapshot(
     val myQuestionAnswered: Boolean = false,
     val partnerQuestionAnswered: Boolean = false,
     val recentMessagesCompact: String = "",
-    val appVersion: String = "8.0.9",
+    val appVersion: String = "9.5",
     val bondMode: String = "couple",
     val mySleepSummary: String = "",
     val partnerSleepSummary: String = "",
@@ -141,9 +134,6 @@ object WearStateStore {
     private val _snapshot = MutableStateFlow(WearCoupleSnapshot())
     val snapshot = _snapshot.asStateFlow()
 
-    private val _pairResult = MutableStateFlow<WearPairResult?>(null)
-    val pairResult = _pairResult.asStateFlow()
-
     fun load(context: Context): WearCoupleSnapshot {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val rawDist = prefs.getString(KEY_DISTANCE_KM, "-1.0")?.toDoubleOrNull() ?: -1.0
@@ -173,7 +163,7 @@ object WearStateStore {
             myQuestionAnswered = prefs.getBoolean(KEY_MY_Q_ANSWERED, false),
             partnerQuestionAnswered = prefs.getBoolean(KEY_PARTNER_Q_ANSWERED, false),
             recentMessagesCompact = prefs.getString(KEY_RECENT_MSGS, "") ?: "",
-            appVersion = prefs.getString(KEY_APP_VERSION, "8.0.9") ?: "8.0.9",
+            appVersion = prefs.getString(KEY_APP_VERSION, "9.5") ?: "9.5",
             bondMode = prefs.getString(KEY_BOND_MODE, "couple") ?: "couple",
             mySleepSummary = prefs.getString(KEY_MY_SLEEP, "") ?: "",
             partnerSleepSummary = prefs.getString(KEY_PARTNER_SLEEP, "") ?: "",
@@ -415,6 +405,18 @@ object WearStateStore {
 
     fun applyDataMap(context: Context, map: DataMap) {
         val existing = _snapshot.value
+        val hasCoupleIdKey = map.containsKey("coupleId")
+        val incomingCoupleId = map.getString("coupleId", "").trim()
+        val roomUnlinked = hasCoupleIdKey && incomingCoupleId.isBlank()
+        val roomSwitched = roomUnlinked || (
+            incomingCoupleId.isNotBlank() &&
+                existing.lastPairedCoupleId.isNotBlank() &&
+                existing.lastPairedCoupleId != incomingCoupleId
+            )
+        if (roomSwitched) {
+            WearMediaCache.clear()
+        }
+        val resolvedCoupleId = if (hasCoupleIdKey) incomingCoupleId else existing.lastPairedCoupleId
         val fallbackLoc = map.getLong("locationUpdatedAtMillis", 0L)
         save(
             context = context.applicationContext,
@@ -438,20 +440,20 @@ object WearStateStore {
                 selfLocationUpdatedAtMillis = map.getLong("selfLocationUpdatedAtMillis", fallbackLoc),
                 partnerLocationUpdatedAtMillis = map.getLong("partnerLocationUpdatedAtMillis", fallbackLoc),
                 partnerStatusUpdatedAtMillis = map.getLong("partnerStatusUpdatedAtMillis", 0L),
-                tileHeartbeatAtMillis = existing.tileHeartbeatAtMillis,
+                tileHeartbeatAtMillis = if (roomSwitched) 0L else existing.tileHeartbeatAtMillis,
                 partnerPresenceLabel = map.getString("partnerPresenceLabel", "Conectados"),
                 dailyQuestionText = map.getString("dailyQuestionText", ""),
                 myQuestionAnswered = map.getBoolean("myQuestionAnswered", false),
                 partnerQuestionAnswered = map.getBoolean("partnerQuestionAnswered", false),
                 recentMessagesCompact = map.getString("recentMessagesCompact", ""),
-                appVersion = map.getString("appVersion", "7.4"),
+                appVersion = map.getString("appVersion", "9.5"),
                 bondMode = map.getString("bondMode", "couple"),
                 mySleepSummary = map.getString("mySleepSummary", ""),
                 partnerSleepSummary = map.getString("partnerSleepSummary", ""),
                 sleepSourceLabel = map.getString("sleepSourceLabel", ""),
-                sharedStreak = map.getLong("sharedStreak", existing.sharedStreak),
-                lastAffectionSentAtMillis = existing.lastAffectionSentAtMillis,
-                lastSyncRequestedAtMillis = existing.lastSyncRequestedAtMillis,
+                sharedStreak = map.getLong("sharedStreak", if (roomSwitched) 0L else existing.sharedStreak),
+                lastAffectionSentAtMillis = if (roomSwitched) 0L else existing.lastAffectionSentAtMillis,
+                lastSyncRequestedAtMillis = if (roomSwitched) 0L else existing.lastSyncRequestedAtMillis,
                 thinkingText = map.getString("thinkingText", ""),
                 thinkingExpiresAtMillis = map.getLong("thinkingExpiresAtMillis", 0L),
                 myThinkingText = map.getString("myThinkingText", ""),
@@ -461,8 +463,8 @@ object WearStateStore {
                 weeklyGoalTarget = map.getInt("weeklyGoalTarget", 14),
                 weeklyActiveDays = map.getInt("weeklyActiveDays", 0),
                 windDownActive = map.getBoolean("windDownActive", false),
-                lastPairedCoupleId = map.getString("coupleId", existing.lastPairedCoupleId).ifBlank { existing.lastPairedCoupleId },
-                lastPairStatus = existing.lastPairStatus
+                lastPairedCoupleId = resolvedCoupleId,
+                lastPairStatus = if (roomSwitched) "" else existing.lastPairStatus
             )
         )
     }
@@ -541,27 +543,6 @@ object WearStateStore {
         }
     }
 
-    fun recordPairResult(context: Context, ok: Boolean, message: String, coupleId: String) {
-        val appCtx = context.applicationContext
-        val cleanMsg = message.trim().take(90)
-        val cleanId = coupleId.trim().take(64)
-        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().apply {
-            if (ok && cleanId.isNotBlank()) putString(KEY_LAST_PAIR_COUPLE_ID, cleanId)
-            putString(KEY_LAST_PAIR_STATUS, cleanMsg)
-        }.apply()
-        val current = _snapshot.value
-        val nextCoupleId = if (ok && cleanId.isNotBlank()) cleanId else current.lastPairedCoupleId
-        _snapshot.value = current.copy(
-            lastPairedCoupleId = nextCoupleId,
-            lastPairStatus = cleanMsg
-        )
-        _pairResult.value = WearPairResult(ok = ok, message = cleanMsg, coupleId = cleanId)
-        if (ok) {
-            syncFromDataLayer(appCtx)
-        }
-    }
-
     fun clearLocalPairLink(context: Context) {
         val appCtx = context.applicationContext
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -569,41 +550,12 @@ object WearStateStore {
             .remove(KEY_LAST_PAIR_COUPLE_ID)
             .remove(KEY_LAST_PAIR_STATUS)
             .apply()
-        _pairResult.value = null
+        WearMediaCache.clear()
         _snapshot.value = _snapshot.value.copy(
             lastPairedCoupleId = "",
             lastPairStatus = ""
         )
         requestTileRefresh(appCtx)
         requestComplicationRefresh(appCtx)
-    }
-
-    fun clearPairResult() {
-        _pairResult.value = null
-    }
-
-    fun sendPairCodeToPhone(
-        context: Context,
-        rawCode: String,
-        onDispatched: (Boolean) -> Unit
-    ) {
-        val appCtx = context.applicationContext
-        val clean = rawCode.filter { it in '0'..'9' }.take(6)
-        if (clean.length != 6) {
-            _pairResult.value = WearPairResult(
-                ok = false,
-                message = appCtx.getString(R.string.wear_pair_code_invalid)
-            )
-            onDispatched(false)
-            return
-        }
-        _pairResult.value = null
-        sendActionToPhone(
-            context = appCtx,
-            type = "pair_code",
-            emojiOrValue = clean,
-            label = "PairCode",
-            onResult = onDispatched
-        )
     }
 }

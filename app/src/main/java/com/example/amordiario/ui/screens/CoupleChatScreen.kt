@@ -283,7 +283,6 @@ fun CoupleChatScreen(
     val playSound = rememberPlaySound()
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    var messageInput by remember { mutableStateOf("") }
     var showLetterPicker by remember { mutableStateOf(false) }
     var showAnimalSoundSheet by remember { mutableStateOf(false) }
     var showHeaderMenu by remember { mutableStateOf(false) }
@@ -1765,247 +1764,69 @@ fun CoupleChatScreen(
                     listState.animateScrollToItem(displayedMessages.lastIndex)
                 }
             }
-            val pillShape = if (isPipBoy) RoundedCornerShape(10.dp) else RoundedCornerShape(26.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .bringIntoViewRequester(composerBringIntoView)
-                    .padding(
-                        start = 10.dp,
-                        end = 10.dp,
-                        top = if (isLandscape) 4.dp else 6.dp,
-                        bottom = if (isImeVisible) 8.dp else if (isLandscape) 8.dp else 6.dp
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    tonalElevation = 0.dp,
-                    shadowElevation = if (isGlass) 0.dp else 4.dp,
-                    shape = pillShape,
-                    color = when {
-                        isGlass -> Color.White.copy(alpha = 0.74f)
-                        isPipBoy -> MaterialTheme.colorScheme.surface
-                        isDark -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.64f)
-                        else -> Color.White.copy(alpha = 0.78f)
-                    },
-                    border = when {
-                        isGlass -> liquidGlassSpecularBorder(0.95f)
-                        isPipBoy -> amorCardBorder()
-                        isInputFocused -> androidx.compose.foundation.BorderStroke(
-                            width = 1.2.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.68f else 0.54f)
+            ChatComposerBar(
+                isPipBoy = isPipBoy,
+                isGlass = isGlass,
+                isDark = isDark,
+                isLandscape = isLandscape,
+                isImeVisible = isImeVisible,
+                isRecording = isRecording,
+                isSendCooldown = isSendCooldown,
+                animationsEnabled = animationsEnabled,
+                hasMessages = displayedMessages.isNotEmpty(),
+                lastMessageIndex = displayedMessages.lastIndex,
+                listState = listState,
+                composerBringIntoView = composerBringIntoView,
+                sendBtnPulse = sendBtnPulse,
+                sendIconKick = sendIconKick,
+                onInputFocusChanged = { focused -> isInputFocused = focused },
+                onTypingChanged = onTypingChanged,
+                onOpenAnimalSoundSheet = {
+                    playSound(AppSoundEffect.CARD_OPEN)
+                    showAnimalSoundSheet = true
+                },
+                onOpenNoteItStudio = {
+                    playSound(AppSoundEffect.CARD_OPEN)
+                    onOpenNoteItStudio()
+                },
+                onSendText = { trimmed ->
+                    sendWithReply(trimmed, null, "text")
+                },
+                onStopRecording = {
+                    val recorded = voiceRecorder.stopAndEncodeBase64()
+                    isRecording = false
+                    if (recorded != null) {
+                        sendWithReply(
+                            text = context.getString(R.string.chat_voice_sent_fmt, recorded.second),
+                            stickerEmoji = null,
+                            msgType = "voice",
+                            audioBase64 = recorded.first,
+                            audioDurationSec = recorded.second
                         )
-                        else -> liquidGlassSpecularBorder(alphaScale = 0.90f)
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 2.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = {
-                                playSound(AppSoundEffect.CARD_OPEN)
-                                showAnimalSoundSheet = true
-                            },
-                            enabled = !isRecording,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("chat_animal_sound_picker_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Pets,
-                                contentDescription = "Sonidos 3D de animales",
-                                tint = if (isDark) {
-                                    lerp(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, 0.18f)
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                                modifier = Modifier.size(21.dp)
-                            )
+                    } else {
+                        voiceError = context.getString(R.string.chat_voice_too_long_empty)
+                    }
+                },
+                onStartRecording = {
+                    val hasMic = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasMic) {
+                        voiceError = null
+                        isRecording = voiceRecorder.startRecording()
+                        if (isRecording) {
+                            playSound(AppSoundEffect.WHISPER)
+                        } else {
+                            playSound(AppSoundEffect.ERROR)
+                            voiceError = context.getString(R.string.chat_mic_open_error)
                         }
-
-                        BasicTextField(
-                            value = messageInput,
-                            onValueChange = { next ->
-                                messageInput = next
-                                onTypingChanged(next.isNotBlank())
-                            },
-                            enabled = !isRecording,
-                            maxLines = if (isLandscape) 2 else 5,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontFamily = AmorReadableBodyFont,
-                                lineHeight = 20.sp
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 40.dp)
-                                .padding(horizontal = 2.dp, vertical = 8.dp)
-                                .onFocusChanged { focusState ->
-                                    isInputFocused = focusState.isFocused
-                                    if (focusState.isFocused) {
-                                        coroutineScope.launch {
-                                            composerBringIntoView.bringIntoView()
-                                            if (displayedMessages.isNotEmpty()) {
-                                                delay(180L)
-                                                listState.animateScrollToItem(displayedMessages.lastIndex)
-                                            }
-                                        }
-                                    }
-                                }
-                                .testTag("chat_message_input"),
-                            decorationBox = { innerTextField ->
-                                Box(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    if (messageInput.isEmpty()) {
-                                        Text(
-                                            text = stringResource(
-                                                if (isRecording) R.string.chat_recording_placeholder
-                                                else R.string.chat_input_placeholder
-                                            ),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontFamily = AmorReadableBodyFont,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    innerTextField()
-                                }
-                            }
-                        )
-
-                        IconButton(
-                            onClick = {
-                                playSound(AppSoundEffect.CARD_OPEN)
-                                onOpenNoteItStudio()
-                            },
-                            enabled = !isRecording,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("chat_noteit_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Brush,
-                                contentDescription = stringResource(R.string.chat_noteit_desc),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                    } else {
+                        playSound(AppSoundEffect.TAP)
+                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 }
-
-                val hasDraft = messageInput.isNotBlank()
-                FilledIconButton(
-                    onClick = {
-                        when {
-                            isRecording -> {
-                                val recorded = voiceRecorder.stopAndEncodeBase64()
-                                isRecording = false
-                                if (recorded != null) {
-                                    sendWithReply(
-                                        text = context.getString(R.string.chat_voice_sent_fmt, recorded.second),
-                                        stickerEmoji = null,
-                                        msgType = "voice",
-                                        audioBase64 = recorded.first,
-                                        audioDurationSec = recorded.second
-                                    )
-                                } else {
-                                    voiceError = context.getString(R.string.chat_voice_too_long_empty)
-                                }
-                            }
-                            hasDraft -> {
-                                val trimmed = messageInput.trim()
-                                if (trimmed.isNotEmpty() && !isSendCooldown) {
-                                    sendWithReply(trimmed, null, "text")
-                                    messageInput = ""
-                                    onTypingChanged(false)
-                                }
-                            }
-                            else -> {
-                                val hasMic = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.RECORD_AUDIO
-                                ) == PackageManager.PERMISSION_GRANTED
-                                if (hasMic) {
-                                    voiceError = null
-                                    isRecording = voiceRecorder.startRecording()
-                                    if (isRecording) {
-                                        playSound(AppSoundEffect.WHISPER)
-                                    } else {
-                                        playSound(AppSoundEffect.ERROR)
-                                        voiceError = context.getString(R.string.chat_mic_open_error)
-                                    }
-                                } else {
-                                    playSound(AppSoundEffect.TAP)
-                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                }
-                            }
-                        }
-                    },
-                    enabled = !(hasDraft && isSendCooldown),
-                    shape = if (isPipBoy) RoundedCornerShape(10.dp) else CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = if (isRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                        contentColor = if (isRecording) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier
-                        .size(50.dp)
-                        .graphicsLayer {
-                            scaleX = sendBtnPulse.value
-                            scaleY = sendBtnPulse.value
-                        }
-                        .testTag("chat_send_button")
-                ) {
-                    AnimatedContent(
-                        targetState = when {
-                            isRecording -> 2
-                            hasDraft -> 1
-                            else -> 0
-                        },
-                        transitionSpec = {
-                            if (animationsEnabled) {
-                                fadeIn(tween(150)) togetherWith fadeOut(tween(110))
-                            } else {
-                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                            }
-                        },
-                        label = "send_mic_icon_morph"
-                    ) { mode ->
-                        Icon(
-                            imageVector = when (mode) {
-                                2 -> Icons.Default.Stop
-                                1 -> Icons.AutoMirrored.Filled.Send
-                                else -> Icons.Default.Mic
-                            },
-                            contentDescription = stringResource(
-                                when (mode) {
-                                    2 -> R.string.chat_stop_voice_desc
-                                    1 -> R.string.chat_send_msg_desc
-                                    else -> R.string.chat_record_voice_desc
-                                }
-                            ),
-                            modifier = Modifier
-                                .size(21.dp)
-                                .graphicsLayer {
-                                    if (mode == 1) {
-                                        val kick = sendIconKick.value
-                                        translationX = kick * 4.dp.toPx()
-                                        translationY = -kick * 2.dp.toPx()
-                                        rotationZ = -kick * 14f
-                                    }
-                                }
-                        )
-                    }
-                }
-            }
+            )
         }
     }
 
@@ -3268,3 +3089,252 @@ private fun ChatTypingIndicatorBubble(
     }
 }
 
+/**
+ * Isolated chat input bar owning its own draft state so typing a character never
+ * recomposes the parent screen, header, or message LazyColumn.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChatComposerBar(
+    isPipBoy: Boolean,
+    isGlass: Boolean,
+    isDark: Boolean,
+    isLandscape: Boolean,
+    isImeVisible: Boolean,
+    isRecording: Boolean,
+    isSendCooldown: Boolean,
+    animationsEnabled: Boolean,
+    hasMessages: Boolean,
+    lastMessageIndex: Int,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    composerBringIntoView: BringIntoViewRequester,
+    sendBtnPulse: Animatable<Float, *>,
+    sendIconKick: Animatable<Float, *>,
+    onInputFocusChanged: (Boolean) -> Unit,
+    onTypingChanged: (Boolean) -> Unit,
+    onOpenAnimalSoundSheet: () -> Unit,
+    onOpenNoteItStudio: () -> Unit,
+    onSendText: (String) -> Unit,
+    onStopRecording: () -> Unit,
+    onStartRecording: () -> Unit
+) {
+    var messageInput by remember { mutableStateOf("") }
+    var lastTypingFlag by remember { mutableStateOf(false) }
+    var localFocused by remember { mutableStateOf(false) }
+    val composerScope = rememberCoroutineScope()
+    val pillShape = if (isPipBoy) RoundedCornerShape(10.dp) else RoundedCornerShape(26.dp)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(composerBringIntoView)
+            .padding(
+                start = 10.dp,
+                end = 10.dp,
+                top = if (isLandscape) 4.dp else 6.dp,
+                bottom = if (isImeVisible) 8.dp else if (isLandscape) 8.dp else 6.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            tonalElevation = 0.dp,
+            shadowElevation = if (isGlass) 0.dp else 4.dp,
+            shape = pillShape,
+            color = when {
+                isGlass -> Color.White.copy(alpha = 0.74f)
+                isPipBoy -> MaterialTheme.colorScheme.surface
+                isDark -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.64f)
+                else -> Color.White.copy(alpha = 0.78f)
+            },
+            border = when {
+                isGlass -> liquidGlassSpecularBorder(0.95f)
+                isPipBoy -> amorCardBorder()
+                localFocused -> androidx.compose.foundation.BorderStroke(
+                    width = 1.2.dp,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.68f else 0.54f)
+                )
+                else -> liquidGlassSpecularBorder(alphaScale = 0.90f)
+            },
+            modifier = Modifier.weight(1f)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onOpenAnimalSoundSheet,
+                    enabled = !isRecording,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("chat_animal_sound_picker_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Pets,
+                        contentDescription = "Sonidos 3D de animales",
+                        tint = if (isDark) {
+                            lerp(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, 0.18f)
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+
+                BasicTextField(
+                    value = messageInput,
+                    onValueChange = { next ->
+                        messageInput = next
+                        val isTypingNow = next.isNotBlank()
+                        if (isTypingNow != lastTypingFlag) {
+                            lastTypingFlag = isTypingNow
+                            onTypingChanged(isTypingNow)
+                        }
+                    },
+                    enabled = !isRecording,
+                    maxLines = if (isLandscape) 2 else 5,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontFamily = AmorReadableBodyFont,
+                        lineHeight = 20.sp
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .padding(horizontal = 2.dp, vertical = 8.dp)
+                        .onFocusChanged { focusState ->
+                            val focused = focusState.isFocused
+                            if (focused != localFocused) {
+                                localFocused = focused
+                                onInputFocusChanged(focused)
+                            }
+                            if (focused) {
+                                composerScope.launch {
+                                    composerBringIntoView.bringIntoView()
+                                    if (hasMessages && lastMessageIndex >= 0) {
+                                        delay(140L)
+                                        listState.animateScrollToItem(lastMessageIndex)
+                                    }
+                                }
+                            }
+                        }
+                        .testTag("chat_message_input"),
+                    decorationBox = { innerTextField ->
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (messageInput.isEmpty()) {
+                                Text(
+                                    text = stringResource(
+                                        if (isRecording) R.string.chat_recording_placeholder
+                                        else R.string.chat_input_placeholder
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontFamily = AmorReadableBodyFont,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
+                )
+
+                IconButton(
+                    onClick = onOpenNoteItStudio,
+                    enabled = !isRecording,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("chat_noteit_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Brush,
+                        contentDescription = stringResource(R.string.chat_noteit_desc),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
+        val hasDraft = messageInput.isNotBlank()
+        FilledIconButton(
+            onClick = {
+                when {
+                    isRecording -> onStopRecording()
+                    hasDraft -> {
+                        val trimmed = messageInput.trim()
+                        if (trimmed.isNotEmpty() && !isSendCooldown) {
+                            onSendText(trimmed)
+                            messageInput = ""
+                            if (lastTypingFlag) {
+                                lastTypingFlag = false
+                                onTypingChanged(false)
+                            }
+                        }
+                    }
+                    else -> onStartRecording()
+                }
+            },
+            enabled = !(hasDraft && isSendCooldown),
+            shape = if (isPipBoy) RoundedCornerShape(10.dp) else CircleShape,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = if (isRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                contentColor = if (isRecording) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
+            ),
+            modifier = Modifier
+                .size(50.dp)
+                .graphicsLayer {
+                    scaleX = sendBtnPulse.value
+                    scaleY = sendBtnPulse.value
+                }
+                .testTag("chat_send_button")
+        ) {
+            AnimatedContent(
+                targetState = when {
+                    isRecording -> 2
+                    hasDraft -> 1
+                    else -> 0
+                },
+                transitionSpec = {
+                    if (animationsEnabled) {
+                        fadeIn(tween(150)) togetherWith fadeOut(tween(110))
+                    } else {
+                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                    }
+                },
+                label = "send_mic_icon_morph"
+            ) { mode ->
+                Icon(
+                    imageVector = when (mode) {
+                        2 -> Icons.Default.Stop
+                        1 -> Icons.AutoMirrored.Filled.Send
+                        else -> Icons.Default.Mic
+                    },
+                    contentDescription = stringResource(
+                        when (mode) {
+                            2 -> R.string.chat_stop_voice_desc
+                            1 -> R.string.chat_send_msg_desc
+                            else -> R.string.chat_record_voice_desc
+                        }
+                    ),
+                    modifier = Modifier
+                        .size(21.dp)
+                        .graphicsLayer {
+                            if (mode == 1) {
+                                val kick = sendIconKick.value
+                                translationX = kick * 4.dp.toPx()
+                                translationY = -kick * 2.dp.toPx()
+                                rotationZ = -kick * 14f
+                            }
+                        }
+                )
+            }
+        }
+    }
+}

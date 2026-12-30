@@ -12,16 +12,51 @@ export const THEME_PREF_KEYS = {
 
 // Exact ThemeCategory order & titles from LoveModels.kt
 export const THEME_CATEGORIES = [
-  { key: "couple", ordinal: 0, title: "Pareja", emoji: "💞" },
-  { key: "scenic", ordinal: 1, title: "Paisajes", emoji: "🏞️" },
-  { key: "gaming", ordinal: 2, title: "Videojuegos", emoji: "🎮" },
-  { key: "animals", ordinal: 3, title: "Animalitos", emoji: "🐾" }
+  { key: "special", ordinal: 0, title: "Especiales", emoji: "🕷️" },
+  { key: "couple", ordinal: 1, title: "Pareja", emoji: "💞" },
+  { key: "scenic", ordinal: 2, title: "Paisajes", emoji: "🏞️" },
+  { key: "gaming", ordinal: 3, title: "Videojuegos", emoji: "🎮" },
+  { key: "animals", ordinal: 4, title: "Animalitos", emoji: "🐾" }
 ];
 
 const CATEGORY_MAP = Object.fromEntries(THEME_CATEGORIES.map((c) => [c.key, c]));
 
-// Exact 20 AmorThemePreset entries & M3 palettes from LoveModels.kt / Color.kt / Theme.kt
+// Exact 25 AmorThemePreset entries & M3 palettes from LoveModels.kt / Color.kt / Theme.kt
 export const THEME_PRESETS = [
+  {
+    key: "spider_verse_red",
+    displayName: "Spider-Verse Rojo",
+    emoji: "🕷️",
+    subtitle: "Telaraña carmesí y azul urbano",
+    isDark: true,
+    category: "special",
+    swatch: "#E62429",
+    shapes: { sm: 12, md: 18, lg: 22 },
+    palette: {
+      primary: "#E62429", onPrimary: "#F8F4F5", primaryContainer: "#8E1126", onPrimaryContainer: "#F8F4F5",
+      secondary: "#2F6FE4", onSecondary: "#F8F4F5", secondaryContainer: "#15284D", onSecondaryContainer: "#DCE8FF",
+      tertiary: "#4F8BFF", onTertiary: "#061633", tertiaryContainer: "#19243A", onTertiaryContainer: "#E6EEFF",
+      background: "#12060A", onBackground: "#F8F4F5", surface: "#1E131B", onSurface: "#F8F4F5",
+      surfaceVariant: "#261621", onSurfaceVariant: "#CBB5BC", outline: "#5E3947"
+    }
+  },
+  {
+    key: "symbiote_black",
+    displayName: "Symbiote Negro",
+    emoji: "🖤",
+    subtitle: "Venas oscuras y borde plateado OLED",
+    isDark: true,
+    category: "special",
+    swatch: "#E8EDF2",
+    shapes: { sm: 12, md: 18, lg: 22 },
+    palette: {
+      primary: "#E8EDF2", onPrimary: "#090A0E", primaryContainer: "#15151B", onPrimaryContainer: "#F5F7FA",
+      secondary: "#8B95A1", onSecondary: "#0B0D11", secondaryContainer: "#1A1C24", onSecondaryContainer: "#E4E9EE",
+      tertiary: "#CBD4DF", onTertiary: "#0A0C10", tertiaryContainer: "#181A22", onTertiaryContainer: "#F0F4F8",
+      background: "#050507", onBackground: "#F5F7FA", surface: "#101016", onSurface: "#F5F7FA",
+      surfaceVariant: "#16161F", onSurfaceVariant: "#A4AEB9", outline: "#404854"
+    }
+  },
   {
     key: "rose_classic",
     displayName: "Rosa Clásico",
@@ -361,6 +396,57 @@ export const THEME_PRESETS = [
       background: "#E3EDFC", onBackground: "#0F172A", surface: "#FFFFFF", onSurface: "#0F172A",
       surfaceVariant: "#EFF4FC", onSurfaceVariant: "#475569", outline: "#94A3B8"
     }
+  },
+  {
+    key: "rainy_night",
+    displayName: "Noche de Lluvia",
+    emoji: "🌧️",
+    subtitle: "Azul sereno y acento turquesa",
+    isDark: true,
+    category: "scenic",
+    swatch: "#4FD1C5",
+    shapes: { sm: 14, md: 20, lg: 24 },
+    palette: {
+      primary: "#4FD1C5", onPrimary: "#042220", primaryContainer: "#163042", onPrimaryContainer: "#E6F4F8",
+      secondary: "#63B3ED", onSecondary: "#061E33", secondaryContainer: "#162B40", onSecondaryContainer: "#D9EEFF",
+      tertiary: "#81E6D9", onTertiary: "#062624", tertiaryContainer: "#123035", onTertiaryContainer: "#D5F9F5",
+      background: "#0B1018", onBackground: "#EDF2F7", surface: "#141C27", onSurface: "#EDF2F7",
+      surfaceVariant: "#1B2635", onSurfaceVariant: "#9FB0C4", outline: "#35475E"
+    }
+  },
+  {
+    key: "warm_sunset_dark",
+    displayName: "Atardecer Cálido",
+    emoji: "🌇",
+    subtitle: "Terracota íntima y carbón suave",
+    isDark: true,
+    category: "scenic",
+    swatch: "#E07A5F",
+    shapes: { sm: 14, md: 20, lg: 24 },
+    palette: {
+      primary: "#E07A5F", onPrimary: "#280C05", primaryContainer: "#3B1E17", onPrimaryContainer: "#FBF0EC",
+      secondary: "#F2CC8F", onSecondary: "#2C1E05", secondaryContainer: "#3A2918", onSecondaryContainer: "#FFEBD0",
+      tertiary: "#D98A73", onTertiary: "#2A0F08", tertiaryContainer: "#321E1A", onTertiaryContainer: "#F8E5DF",
+      background: "#120E0D", onBackground: "#F7EFEC", surface: "#1F1715", onSurface: "#F7EFEC",
+      surfaceVariant: "#291E1B", onSurfaceVariant: "#C7AFA8", outline: "#57423C"
+    }
+  },
+  {
+    key: "night_forest",
+    displayName: "Bosque Nocturno",
+    emoji: "🌲",
+    subtitle: "Pino profundo y salvia luminosa",
+    isDark: true,
+    category: "scenic",
+    swatch: "#52B788",
+    shapes: { sm: 14, md: 20, lg: 24 },
+    palette: {
+      primary: "#52B788", onPrimary: "#052116", primaryContainer: "#19382C", onPrimaryContainer: "#E6F6EE",
+      secondary: "#74C69D", onSecondary: "#082417", secondaryContainer: "#173327", onSecondaryContainer: "#D6F2E4",
+      tertiary: "#95D5B2", onTertiary: "#0A2418", tertiaryContainer: "#162D23", onTertiaryContainer: "#DCF6E8",
+      background: "#0A120F", onBackground: "#ECF4F0", surface: "#13201B", onSurface: "#ECF4F0",
+      surfaceVariant: "#1A2B24", onSurfaceVariant: "#9AB5A8", outline: "#2F4A3E"
+    }
   }
 ];
 
@@ -455,6 +541,8 @@ export const FONT_PRESETS = [
 const FONT_MAP = Object.fromEntries(FONT_PRESETS.map((f) => [f.key, f]));
 
 export const QUICK_THEME_CHIPS = [
+  { key: "spider_verse_red", label: "🕷️ Spider-Verse" },
+  { key: "symbiote_black", label: "🖤 Symbiote" },
   { key: "rose_classic", label: "💗 Base" },
   { key: "liquid_glass", label: "💧 Liquid Glass" },
   { key: "fallout_vault3", label: "☢️ Pip-Boy" },
@@ -479,6 +567,7 @@ export function getCategoryMeta(key) {
 
 // Exact match with SettingsScreen.kt toneTag
 export function getToneTag(preset) {
+  if (preset.key === "spider_verse_red" || preset.key === "symbiote_black") return "Especial";
   if (preset.key === "liquid_glass") return "Cristal iOS";
   if (preset.key === "pokedex_trainer") return "Pokédex HUD";
   return preset.isDark ? "Oscuro" : "Luminoso";
@@ -722,10 +811,13 @@ export function applyThemeToDocument(prefs) {
   const root = document.documentElement;
 
   root.dataset.theme = preset.key;
+  root.dataset.themePreset = preset.key;
   root.dataset.themeDark = isDark ? "true" : "false";
+  root.dataset.mode = isDark ? "dark" : "light";
   root.dataset.themeGlass = isGlass ? "true" : "false";
   root.dataset.universalGlass = isUniversalGlass ? "true" : "false";
   root.dataset.quietMode = quietModeEnabled ? "true" : "false";
+  root.dataset.themeQuiet = quietModeEnabled ? "true" : "false";
   root.dataset.font = font.key;
   root.style.colorScheme = isDark ? "dark" : "light";
 
@@ -750,32 +842,50 @@ export function applyThemeToDocument(prefs) {
     : isDark
       ? palette.surfaceVariant
       : hexToRgba(palette.primaryContainer, 0.45);
+  const isSpiderVerse = preset.key === "spider_verse_red";
+  const isSymbiote = preset.key === "symbiote_black";
   const borderColor = isUniversalGlass
     ? isDark
       ? "rgba(255, 255, 255, 0.14)"
       : "rgba(255, 255, 255, 0.82)"
-    : hexToRgba(palette.outline, isDark ? 0.55 : 0.45);
+    : isSymbiote
+      ? "rgba(232, 237, 242, 0.24)"
+      : isSpiderVerse
+        ? "rgba(230, 36, 41, 0.34)"
+        : hexToRgba(palette.outline, isDark ? 0.55 : 0.45);
   const borderStrong = isUniversalGlass
     ? isDark
       ? hexToRgba(palette.primary, 0.48)
       : hexToRgba(palette.primary, 0.34)
-    : preset.key === "fallout_vault3" || preset.key === "pokedex_trainer"
-      ? palette.outline
-      : hexToRgba(palette.primary, isDark ? 0.7 : 0.45);
+    : isSymbiote
+      ? "rgba(232, 237, 242, 0.46)"
+      : isSpiderVerse
+        ? "rgba(230, 36, 41, 0.68)"
+        : preset.key === "fallout_vault3" || preset.key === "pokedex_trainer"
+          ? palette.outline
+          : hexToRgba(palette.primary, isDark ? 0.7 : 0.45);
   const cardShadow = isUniversalGlass
     ? isDark
       ? "0 12px 32px rgba(4, 3, 12, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.16)"
       : "0 10px 30px rgba(30, 41, 59, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92)"
-    : isDark
-      ? preset.key === "fallout_vault3"
-        ? `0 0 18px ${hexToRgba(palette.primary, 0.16)}`
-        : "0 10px 28px rgba(0, 0, 0, 0.45)"
-      : `0 6px 20px ${hexToRgba(palette.onSurface, 0.08)}`;
+    : isSymbiote
+      ? "0 10px 26px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(232, 237, 242, 0.08)"
+      : isSpiderVerse
+        ? "0 10px 28px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(47, 111, 228, 0.18)"
+        : isDark
+          ? preset.key === "fallout_vault3"
+            ? `0 0 18px ${hexToRgba(palette.primary, 0.16)}`
+            : "0 10px 28px rgba(0, 0, 0, 0.45)"
+          : `0 6px 20px ${hexToRgba(palette.onSurface, 0.08)}`;
   const glowShadow = preset.key === "fallout_vault3"
     ? `0 0 14px ${hexToRgba(palette.primary, 0.35)}`
-    : isDark
-      ? `0 0 22px ${hexToRgba(palette.primary, 0.20)}`
-      : "none";
+    : isSpiderVerse
+      ? "0 0 18px rgba(230, 36, 41, 0.28)"
+      : isSymbiote
+        ? "0 0 14px rgba(232, 237, 242, 0.14)"
+        : isDark
+          ? `0 0 22px ${hexToRgba(palette.primary, 0.20)}`
+          : "none";
 
   const onBgMain = palette.onBackground;
   const bubbleBg = isUniversalGlass
@@ -873,28 +983,44 @@ export function applyThemeToDocument(prefs) {
     "--bnav-border": "transparent",
     "--bnav-active-bg": preset.key === "fallout_vault3"
       ? palette.primary
-      : preset.key === "pokedex_trainer"
-        ? hexToRgba(palette.primary, 0.28)
-        : isGlass
-          ? hexToRgba(palette.primaryContainer, 0.86)
-          : hexToRgba(palette.primaryContainer, isDark ? 0.88 : 0.90),
+      : isSpiderVerse
+        ? "rgba(230, 36, 41, 0.34)"
+        : isSymbiote
+          ? "#1B1D26"
+          : preset.key === "pokedex_trainer"
+            ? hexToRgba(palette.primary, 0.28)
+            : isGlass
+              ? hexToRgba(palette.primaryContainer, 0.86)
+              : hexToRgba(palette.primaryContainer, isDark ? 0.88 : 0.90),
     "--bnav-active-fg": preset.key === "fallout_vault3"
       ? palette.onPrimary
-      : preset.key === "pokedex_trainer"
-        ? palette.secondary
-        : isDark
-          ? palette.onPrimaryContainer
-          : palette.primary,
+      : isSpiderVerse
+        ? "#F8F4F5"
+        : isSymbiote
+          ? "#F5F7FA"
+          : preset.key === "pokedex_trainer"
+            ? palette.secondary
+            : isDark
+              ? palette.onPrimaryContainer
+              : palette.primary,
     "--bnav-active-border": preset.key === "fallout_vault3"
       ? palette.primary
-      : preset.key === "pokedex_trainer"
-        ? hexToRgba(palette.secondary, 0.90)
-        : hexToRgba(palette.primary, isDark ? 0.45 : 0.30),
+      : isSpiderVerse
+        ? "rgba(230, 36, 41, 0.72)"
+        : isSymbiote
+          ? "rgba(232, 237, 242, 0.44)"
+          : preset.key === "pokedex_trainer"
+            ? hexToRgba(palette.secondary, 0.90)
+            : hexToRgba(palette.primary, isDark ? 0.45 : 0.30),
     "--bnav-inactive-fg": preset.key === "fallout_vault3"
       ? hexToRgba(palette.primary, 0.88)
-      : preset.key === "pokedex_trainer"
-        ? "#D0E0F5"
-        : hexToRgba(palette.onBackground, isDark ? 0.88 : 0.78),
+      : isSpiderVerse
+        ? "#CCB9BF"
+        : isSymbiote
+          ? "#A4AEB9"
+          : preset.key === "pokedex_trainer"
+            ? "#D0E0F5"
+            : hexToRgba(palette.onBackground, isDark ? 0.88 : 0.78),
 
     "--radius-sm": `${shapes.sm}px`,
     "--radius-md": `${shapes.md}px`,

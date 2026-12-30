@@ -74,8 +74,6 @@ object PhoneWearSyncManager {
     private const val TAG = "PhoneWearSync"
     const val PATH_SUMMARY = "/amor_summary"
     const val PATH_WEAR_ACTION = "/amor_wear_action"
-    const val PATH_PAIR_RESULT = "/amor_pair_result"
-    const val WATCH_PAIR_TIMEOUT_MS = 12_000L
 
     suspend fun pushSummaryToWatch(context: Context, payload: WearSummaryPayload): Boolean {
         return try {
@@ -118,9 +116,7 @@ object PhoneWearSyncManager {
                 dataMap.putInt("weeklyGoalTarget", payload.weeklyGoalTarget)
                 dataMap.putInt("weeklyActiveDays", payload.weeklyActiveDays)
                 dataMap.putBoolean("windDownActive", payload.windDownActive)
-                if (payload.coupleId.isNotBlank()) {
-                    dataMap.putString("coupleId", payload.coupleId)
-                }
+                dataMap.putString("coupleId", payload.coupleId.trim())
                 dataMap.putLong("updatedAt", System.currentTimeMillis())
             }.asPutDataRequest().setUrgent()
 
@@ -136,28 +132,6 @@ object PhoneWearSyncManager {
                 Log.d(TAG, "Wear OS sync skipped (Wear API unavailable): ${e.message}")
             }
             false
-        }
-    }
-
-    fun sendPairResultToWatch(context: Context, ok: Boolean, message: String, coupleId: String) {
-        try {
-            val cleanMsg = message.replace("|", " ").take(90)
-            val cleanId = coupleId.replace("|", "").take(64)
-            val payload = "${if (ok) "ok" else "err"}|$cleanMsg|$cleanId".toByteArray(Charsets.UTF_8)
-            val appCtx = context.applicationContext
-            val messageClient = Wearable.getMessageClient(appCtx)
-            Wearable.getNodeClient(appCtx).connectedNodes
-                .addOnSuccessListener { nodes ->
-                    nodes.forEach { node ->
-                        runCatching {
-                            messageClient.sendMessage(node.id, PATH_PAIR_RESULT, payload)
-                        }
-                    }
-                }
-        } catch (e: Throwable) {
-            if (BuildConfig.DEBUG) {
-                Log.d(TAG, "Wear pair result skipped: ${e.message}")
-            }
         }
     }
 
@@ -181,8 +155,13 @@ object PhoneWearSyncManager {
     suspend fun sendWatchUnlink(context: Context, message: String = "Desvinculado desde el teléfono."): Boolean {
         return try {
             val cleanMsg = message.replace("|", " ").take(90)
-            val payload = "err|$cleanMsg|".toByteArray(Charsets.UTF_8)
+            val payload = "unlink|$cleanMsg".toByteArray(Charsets.UTF_8)
             val appCtx = context.applicationContext
+            val request = PutDataMapRequest.create(PATH_SUMMARY).apply {
+                dataMap.putString("coupleId", "")
+                dataMap.putLong("updatedAt", System.currentTimeMillis())
+            }.asPutDataRequest().setUrgent()
+            runCatching { awaitTaskBoolean(Wearable.getDataClient(appCtx).putDataItem(request)) }
             val nodeCount = checkConnectedWatchNodes(appCtx)
             if (nodeCount == 0) return false
             val messageClient = Wearable.getMessageClient(appCtx)
@@ -196,7 +175,7 @@ object PhoneWearSyncManager {
                         var sentAny = false
                         var remaining = nodes.size
                         nodes.forEach { node ->
-                            messageClient.sendMessage(node.id, PATH_PAIR_RESULT, payload)
+                            messageClient.sendMessage(node.id, PATH_SUMMARY, payload)
                                 .addOnSuccessListener {
                                     sentAny = true
                                     remaining--

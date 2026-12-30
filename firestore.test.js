@@ -999,17 +999,31 @@ test("Usernames index enforces format (a-z0-9._, 3..20), uniqueness, atomic swap
     aliceDb.collection("usernames").doc("a".repeat(21)).set({ uid: ALICE_UID, updatedAt: now })
   );
 
-  // Valid normalized username with dot & underscore succeeds
+  // Valid normalized username with dot & underscore (stored without @) succeeds
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
       myLoveId: "AMOR-1001",
-      handle: "@alice.26_ok",
+      handle: "alice.26_ok",
       handleKey: "alice26_ok",
       username: "alice.26_ok",
+      usernameLower: "alice.26_ok",
       boyfriendName: "Alice",
       createdAt: now,
       updatedAt: now,
+    })
+  );
+  // Invalid usernameLower (leading @, uppercase, spaces) denied
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      usernameLower: "@Alice.26",
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      usernameLower: "ab",
+      updatedAt: new Date(Date.now() - 800),
     })
   );
   await assertSucceeds(
@@ -1047,7 +1061,12 @@ test("Usernames index enforces format (a-z0-9._, 3..20), uniqueness, atomic swap
 
       const ts = new Date(Date.now() - 500);
       tx.set(newRef, { uid: ALICE_UID, username: "alice_new.27", displayName: "Alice", updatedAt: ts });
-      tx.update(userRef, { username: "alice_new.27", handle: "@alice_new.27", updatedAt: ts });
+      tx.update(userRef, {
+        username: "alice_new.27",
+        usernameLower: "alice_new.27",
+        handle: "alice_new.27",
+        updatedAt: ts
+      });
       if (oldSnap.exists) tx.delete(oldRef);
     })
   );
@@ -1152,141 +1171,47 @@ test("Atomic @username change supports brand-new users without prior handle and 
   );
 });
 
-test("PairCodes enforce auth, 6-digit format with leading zeros, owner-scoped list, expiry, and single-use redeem", async () => {
-  const unauthDb = testEnv.unauthenticatedContext().firestore();
+test("Legacy pairCodes collection is denied and direct UID friendshipRequests work", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const eveDb = testEnv.authenticatedContext(EVE_UID).firestore();
+  const now = new Date(Date.now() - 1000);
 
-  const createdAt = new Date(Date.now() - 2000);
-  const expiresAt = new Date(createdAt.getTime() + 5 * 60 * 1000);
-  const validCode = "004821";
-
-  // Unauthenticated denied
-  await assertFails(unauthDb.collection("pairCodes").doc(validCode).get());
-
-  // Invalid formats denied
+  // Legacy pairCodes collection is completely closed
+  await assertFails(aliceDb.collection("pairCodes").doc("123456").get());
   await assertFails(
-    aliceDb.collection("pairCodes").doc("12345").set({
-      code: "12345",
+    aliceDb.collection("pairCodes").doc("123456").set({
+      code: "123456",
       ownerUid: ALICE_UID,
-      ownerHandle: "@alice26",
       coupleId: "PAREJA-ALICE1",
-      createdAt,
-      expiresAt,
-      used: false,
-    })
-  );
-  await assertFails(
-    aliceDb.collection("pairCodes").doc("12A456").set({
-      code: "12A456",
-      ownerUid: ALICE_UID,
-      ownerHandle: "@alice26",
-      coupleId: "PAREJA-ALICE1",
-      createdAt,
-      expiresAt,
-      used: false,
-    })
-  );
-  // Shadow field denied
-  await assertFails(
-    aliceDb.collection("pairCodes").doc(validCode).set({
-      code: validCode,
-      ownerUid: ALICE_UID,
-      ownerHandle: "@alice26",
-      coupleId: "PAREJA-ALICE1",
-      createdAt,
-      expiresAt,
-      used: false,
-      extraSecret: "nope",
-    })
-  );
-  // TTL > 6 min denied
-  await assertFails(
-    aliceDb.collection("pairCodes").doc("009999").set({
-      code: "009999",
-      ownerUid: ALICE_UID,
-      ownerHandle: "@alice26",
-      coupleId: "PAREJA-ALICE1",
-      createdAt,
-      expiresAt: new Date(createdAt.getTime() + 10 * 60 * 1000),
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 5 * 60 * 1000),
       used: false,
     })
   );
 
-  // Alice creates valid 6-digit code with leading zeros
+  // Direct UID request creation and acceptance succeed without reading other users' private profile
+  const reqId = "req_direct_uid_test";
   await assertSucceeds(
-    aliceDb.collection("pairCodes").doc(validCode).set({
-      code: validCode,
-      ownerUid: ALICE_UID,
-      ownerHandle: "@alice26",
-      coupleId: "PAREJA-ALICE1",
-      createdAt,
-      expiresAt,
-      used: false,
+    aliceDb.collection("friendshipRequests").doc(reqId).set({
+      fromUid: ALICE_UID,
+      fromHandle: "@alice26",
+      fromName: "Alice",
+      toUid: BOB_UID,
+      toHandle: "uid_bob",
+      toName: "Pareja",
+      relationshipMode: "distance",
+      status: "pending",
+      createdAt: now,
+      updatedAt: now,
     })
   );
 
-  // Owner can list own codes; others cannot scrape list
   await assertSucceeds(
-    aliceDb.collection("pairCodes").where("ownerUid", "==", ALICE_UID).get()
-  );
-  await assertFails(bobDb.collection("pairCodes").get());
-
-  // Exact lookup allowed for authenticated Bob
-  await assertSucceeds(bobDb.collection("pairCodes").doc(validCode).get());
-
-  // Owner cannot redeem own code
-  await assertFails(
-    aliceDb.collection("pairCodes").doc(validCode).update({
-      used: true,
-      usedByUid: ALICE_UID,
-      usedAt: new Date(Date.now() - 200),
-    })
-  );
-
-  // Bob redeems valid code once
-  await assertSucceeds(
-    bobDb.collection("pairCodes").doc(validCode).update({
-      used: true,
-      usedByUid: BOB_UID,
-      usedAt: new Date(Date.now() - 200),
-    })
-  );
-
-  // Replay / second redeem by Eve denied
-  await assertFails(
-    eveDb.collection("pairCodes").doc(validCode).update({
-      used: true,
-      usedByUid: EVE_UID,
-      usedAt: new Date(Date.now() - 100),
-    })
-  );
-
-  // Expired code cannot be redeemed
-  await testEnv.withSecurityRulesDisabled(async (ctx) => {
-    const adminDb = ctx.firestore();
-    const pastCreated = new Date(Date.now() - 10 * 60 * 1000);
-    const pastExpired = new Date(Date.now() - 5 * 60 * 1000);
-    await adminDb.collection("pairCodes").doc("654321").set({
-      code: "654321",
-      ownerUid: ALICE_UID,
-      ownerHandle: "@alice26",
-      coupleId: "PAREJA-ALICE2",
-      createdAt: pastCreated,
-      expiresAt: pastExpired,
-      used: false,
-    });
-  });
-
-  await assertFails(
-    bobDb.collection("pairCodes").doc("654321").update({
-      used: true,
-      usedByUid: BOB_UID,
-      usedAt: new Date(Date.now() - 100),
+    bobDb.collection("friendshipRequests").doc(reqId).update({
+      status: "accepted",
+      coupleId: "PAREJA-705E156323",
+      toName: "Bob",
+      updatedAt: new Date(Date.now() - 200),
     })
   );
 });
-
-
-

@@ -59,15 +59,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.amordiario.R
-import com.example.amordiario.data.ActivePairCodeState
 import com.example.amordiario.data.FriendshipRequestDoc
-import com.example.amordiario.data.PairCodeHelper
+import com.example.amordiario.data.HandleHelper
 import com.example.amordiario.data.UserHandleDoc
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.LocalSoundManager
-import kotlinx.coroutines.delay
 
 @Composable
 fun FriendRequestDialog(
@@ -89,12 +87,7 @@ fun FriendRequestDialog(
     isAccountLoading: Boolean = false,
     accountErrorMessage: String? = null,
     onRetryAccountSetup: () -> Unit = {},
-    activePairCode: ActivePairCodeState? = null,
-    pairCodeBusy: Boolean = false,
-    pairCodeError: String? = null,
-    pairCodeSuccess: String? = null,
-    onGeneratePairCode: () -> Unit = {},
-    onRedeemPairCode: (String) -> Unit = {},
+    myUid: String = "",
     partnerHandle: String = "",
     unlinkBusy: Boolean = false,
     onUnlinkPartner: () -> Unit = {}
@@ -269,9 +262,10 @@ fun FriendRequestDialog(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                val formattedPartnerHandle = HandleHelper.formatHandleDisplay(partnerHandle)
                                 Text(
-                                    text = if (partnerHandle.isNotBlank()) {
-                                        "$partnerDisplayName ($partnerHandle)"
+                                    text = if (formattedPartnerHandle.isNotBlank()) {
+                                        "$partnerDisplayName ($formattedPartnerHandle)"
                                     } else {
                                         partnerDisplayName
                                     },
@@ -307,58 +301,38 @@ fun FriendRequestDialog(
                     }
                 }
 
-                // 6-digit single-use pairing code (5 min) for Mobile / Wear OS / Web copy & paste
-                var pairCodeInput by remember { mutableStateOf("") }
-                var nowMillis by remember(activePairCode?.code, activePairCode?.expiresAtMillis) {
-                    mutableLongStateOf(System.currentTimeMillis())
-                }
-                LaunchedEffect(activePairCode?.code, activePairCode?.expiresAtMillis) {
-                    if (activePairCode != null && activePairCode.expiresAtMillis > 0L) {
-                        while (true) {
-                            val current = System.currentTimeMillis()
-                            nowMillis = current
-                            if (current >= activePairCode.expiresAtMillis) break
-                            delay(1000L)
-                        }
-                    }
-                }
-                val codeRemainingMs = activePairCode?.let {
-                    PairCodeHelper.remainingMillis(it.expiresAtMillis, nowMillis)
-                } ?: 0L
-                val isCodeActive = activePairCode != null && !activePairCode.used && codeRemainingMs > 0L
-
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.50f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                // Direct UID sharing card (replaces legacy 6-digit temporary pair codes)
+                if (myUid.isNotBlank()) {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.50f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Key,
-                                contentDescription = stringResource(R.string.pair_code_section_title),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Key,
+                                    contentDescription = "Tu UID directo",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Tu UID directo",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                             Text(
-                                text = stringResource(R.string.pair_code_section_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
+                                text = "Compártelo si tu pareja prefiere vincularte pegando tu UID sin esperar códigos.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                        Text(
-                            text = stringResource(R.string.pair_code_section_sub),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        if (activePairCode != null) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surface,
@@ -367,150 +341,40 @@ fun FriendRequestDialog(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = PairCodeHelper.formatDisplay(activePairCode.code),
-                                            style = MaterialTheme.typography.headlineSmall.copy(
-                                                fontFamily = AmorMetaSnasmFont,
-                                                letterSpacing = 2.sp
-                                            ),
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = if (isCodeActive) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            }
-                                        )
-                                        Text(
-                                            text = if (isCodeActive) {
-                                                stringResource(
-                                                    R.string.pair_code_countdown_fmt,
-                                                    PairCodeHelper.formatCountdown(codeRemainingMs)
-                                                )
-                                            } else {
-                                                stringResource(R.string.pair_code_expired)
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (isCodeActive) {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            } else {
-                                                MaterialTheme.colorScheme.error
-                                            }
-                                        )
-                                    }
+                                    Text(
+                                        text = myUid,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     OutlinedButton(
-                                        enabled = isCodeActive,
                                         onClick = {
                                             soundManager?.play(AppSoundEffect.COPY_LINK)
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            cm.setPrimaryClip(ClipData.newPlainText("AmorPairCode", activePairCode.code))
+                                            cm.setPrimaryClip(ClipData.newPlainText("AmorUID", myUid))
                                             Toast.makeText(
                                                 context,
-                                                context.getString(R.string.pair_code_copied_fmt, activePairCode.code),
+                                                "UID copiado",
                                                 Toast.LENGTH_SHORT
                                             ).show()
                                         },
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .heightIn(min = 48.dp)
-                                            .testTag("copy_pair_code_button")
+                                            .testTag("copy_my_uid_button")
                                     ) {
-                                        Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.pair_code_btn_copy), modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.ContentCopy, contentDescription = "Copiar UID", modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text(stringResource(R.string.pair_code_btn_copy), fontFamily = AmorMetaSnasmFont)
+                                        Text("Copiar", fontFamily = AmorMetaSnasmFont)
                                     }
                                 }
                             }
-                        }
-
-                        Button(
-                            onClick = {
-                                soundManager?.play(AppSoundEffect.TAP)
-                                onGeneratePairCode()
-                            },
-                            enabled = !pairCodeBusy,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("generate_pair_code_button")
-                        ) {
-                            if (pairCodeBusy && activePairCode == null) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                            }
-                            Text(
-                                text = stringResource(
-                                    if (activePairCode == null) R.string.pair_code_btn_generate
-                                    else R.string.pair_code_btn_regenerate
-                                ),
-                                fontFamily = AmorMetaSnasmFont
-                            )
-                        }
-
-                        HorizontalDivider()
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = pairCodeInput,
-                                onValueChange = { pairCodeInput = PairCodeHelper.sanitizeInput(it) },
-                                label = { Text(stringResource(R.string.pair_code_input_label)) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("pair_code_input")
-                            )
-                            Button(
-                                onClick = {
-                                    soundManager?.play(AppSoundEffect.TAP)
-                                    onRedeemPairCode(pairCodeInput)
-                                },
-                                enabled = !pairCodeBusy && PairCodeHelper.isValidCode(pairCodeInput),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 52.dp)
-                                    .testTag("redeem_pair_code_button")
-                            ) {
-                                if (pairCodeBusy) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                } else {
-                                    Text(stringResource(R.string.pair_code_btn_link), fontFamily = AmorMetaSnasmFont)
-                                }
-                            }
-                        }
-
-                        AnimatedVisibility(visible = !pairCodeError.isNullOrBlank()) {
-                            Text(
-                                text = pairCodeError.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                        AnimatedVisibility(visible = !pairCodeSuccess.isNullOrBlank()) {
-                            Text(
-                                text = pairCodeSuccess.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
                         }
                     }
                 }
@@ -603,9 +467,9 @@ fun FriendRequestDialog(
                     HorizontalDivider()
                 }
 
-                // Search Connection by @Handle
+                // Search Connection by @Handle or UID
                 Text(
-                    text = stringResource(R.string.connect_search_title),
+                    text = "Buscar por @usuario o UID",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -617,7 +481,7 @@ fun FriendRequestDialog(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        label = { Text(stringResource(R.string.connect_search_placeholder)) },
+                        label = { Text("@usuario o UID de tu pareja") },
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
@@ -797,8 +661,9 @@ fun FriendRequestDialog(
                 )
             },
             text = {
-                val targetLabel = if (partnerHandle.isNotBlank()) {
-                    "$partnerDisplayName ($partnerHandle)"
+                val formattedPartnerHandle = HandleHelper.formatHandleDisplay(partnerHandle)
+                val targetLabel = if (formattedPartnerHandle.isNotBlank()) {
+                    "$partnerDisplayName ($formattedPartnerHandle)"
                 } else {
                     partnerDisplayName
                 }

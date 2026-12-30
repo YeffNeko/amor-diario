@@ -77,18 +77,6 @@ import {
   stopGamesRuntime
 } from "./games.js";
 import {
-  clearCachedPairCode,
-  copyPairCodeText,
-  formatPairCodeCountdown,
-  formatPairCodeDisplay,
-  generatePairCodeInFirestore,
-  isValidPairCode,
-  loadCachedPairCode,
-  redeemPairCodeInFirestore,
-  remainingPairCodeMs,
-  sanitizePairCodeInput
-} from "./pair-code.js";
-import {
   createInitialCoupleState,
   encodeBondMode,
   extractBondMode,
@@ -101,7 +89,7 @@ const voiceRecorder = new WebVoiceRecorder();
 const voicePlayer = new WebVoicePlayer();
 
 // ---------------------------------------------------------------------------
-// Constants matching Android com.example.amordiario (v9.4)
+// Constants matching Android com.example.amordiario (v9.5)
 // ---------------------------------------------------------------------------
 const FIRESTORE_DB_ID = "ai-studio-android-amordiar-1a8c6604-314f-4792-bf00-a9ec158ac92f";
 const CACHE_KEY = "amor_diario_web_cache_v8";
@@ -371,6 +359,7 @@ function loadPrefs() {
         seasonalEffectsEnabled: p.seasonalEffectsEnabled !== false,
         readReceiptsEnabled: p.readReceiptsEnabled !== false,
         nightReminderEnabled: p.nightReminderEnabled !== false,
+        webNotificationsEnabled: p.webNotificationsEnabled !== false,
         treeTabVisibility: ["auto_dec", "always", "home_only"].includes(p.treeTabVisibility)
           ? p.treeTabVisibility
           : "auto_dec"
@@ -384,6 +373,7 @@ function loadPrefs() {
     seasonalEffectsEnabled: true,
     readReceiptsEnabled: true,
     nightReminderEnabled: true,
+    webNotificationsEnabled: true,
     treeTabVisibility: "auto_dec"
   };
 }
@@ -652,6 +642,68 @@ function getWebNotificationPermission() {
   } catch {
     return "unsupported";
   }
+}
+
+const _lastWebNotifByTag = new Map();
+
+async function showWebEventNotification({
+  title,
+  body,
+  tag = "amor-diario-event",
+  tab = "chat",
+  forceWhenVisible = false
+}) {
+  if (!state.prefs?.webNotificationsEnabled) return false;
+  if (getWebNotificationPermission() !== "granted") return false;
+  const hidden = typeof document !== "undefined" ? Boolean(document.hidden) : false;
+  if (!hidden && !forceWhenVisible && state.tab === tab) return false;
+  const now = Date.now();
+  const prevTs = _lastWebNotifByTag.get(tag) || 0;
+  if (now - prevTs < 3500) return false;
+  _lastWebNotifByTag.set(tag, now);
+
+  const safeTitle = String(title || "Amor Diario 💌").slice(0, 80);
+  const safeBody = String(body || "Tienes una novedad de tu pareja.").slice(0, 220);
+  const options = {
+    body: safeBody,
+    tag: String(tag).slice(0, 64),
+    renotify: true,
+    icon: "./icons/icon-192.png",
+    badge: "./icons/icon-192.png",
+    silent: Boolean(state.themePrefs?.quietModeEnabled || isAudioMuted()),
+    data: { url: "./", tab }
+  };
+  try {
+    if ("serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && typeof reg.showNotification === "function") {
+        await reg.showNotification(safeTitle, options);
+        return true;
+      }
+    }
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      const n = new Notification(safeTitle, options);
+      n.onclick = () => {
+        try { window.focus(); } catch {}
+        if (tab) setTab(tab);
+        try { n.close(); } catch {}
+      };
+      return true;
+    }
+  } catch {
+    // Non-blocking: ignore browser notification denials or platform limits
+  }
+  return false;
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    const data = event?.data;
+    if (data && data.type === "AMOR_NAV_TAB" && typeof data.tab === "string") {
+      const allowed = new Set(["home", "tree", "moments", "games", "couple", "chat", "settings"]);
+      if (allowed.has(data.tab)) setTab(data.tab);
+    }
+  });
 }
 
 async function showWindDownNotificationWeb(plan) {
@@ -987,13 +1039,7 @@ const state = {
     unlinkBusy: false,
     incomingRequests: [],
     outgoingRequests: [],
-    completingIds: new Set(),
-    pairCode: {
-      active: loadCachedPairCode(),
-      input: "",
-      busy: false,
-      status: null // { kind: 'ok'|'err'|'info', text: string }
-    }
+    completingIds: new Set()
   },
   chat: {
     draft: "",
@@ -1820,8 +1866,14 @@ function isValidCoupleDocId(raw) {
 // ---------------------------------------------------------------------------
 const USERNAME_VALID_RE = /^[a-z0-9._]+$/;
 
-function normalizeUsername(raw) {
+function stripDiacritics(raw) {
   return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function normalizeUsername(raw) {
+  return stripDiacritics(raw)
     .trim()
     .replace(/^[@\s]+/, "")
     .replace(/\s+/g, "")
@@ -1829,10 +1881,17 @@ function normalizeUsername(raw) {
 }
 
 function sanitizeUsernameInput(raw) {
-  return String(raw || "")
+  return stripDiacritics(raw)
     .replace(/^[@\s]+/, "")
     .replace(/\s+/g, "")
     .toLowerCase()
+    .slice(0, 20);
+}
+
+function sanitizeUsernameFallback(raw) {
+  return normalizeUsername(raw)
+    .replace(/[^a-z0-9._]/g, "")
+    .replace(/^\.+|\.+$/g, "")
     .slice(0, 20);
 }
 
@@ -1851,20 +1910,37 @@ function usernameValidationError(raw) {
 }
 
 function normalizeHandleKey(raw) {
-  return String(raw || "")
+  return stripDiacritics(raw)
     .trim()
-    .replace(/^@/, "")
+    .replace(/^[@\s]+/, "")
+    .replace(/\s+/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9_]/g, "")
     .slice(0, 32);
 }
 
+function normalizeHandleForStorage(raw, fallbackUid = "") {
+  const trimmed = String(raw || "").trim();
+  if (/^uid:/i.test(trimmed)) {
+    return `uid:${trimmed.slice(4).trim().slice(0, 28)}`;
+  }
+  const clean = sanitizeUsernameFallback(trimmed);
+  if (isValidUsername(clean)) return clean;
+  const legacy = normalizeHandleKey(trimmed);
+  if (legacy.length >= 3) return legacy;
+  return fallbackUid ? `uid:${String(fallbackUid).slice(0, 8)}` : "";
+}
+
 function formatHandleDisplay(raw) {
-  const trimmed = String(raw || "")
-    .trim()
-    .replace(/^@/, "")
-    .replace(/[^a-zA-Z0-9_]/g, "");
-  return trimmed ? `@${trimmed.slice(0, 32)}` : "@Amor26";
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  if (/^uid:/i.test(trimmed)) {
+    return `uid:${trimmed.slice(4).trim().slice(0, 28)}`;
+  }
+  const clean = sanitizeUsernameFallback(trimmed);
+  if (clean) return `@${clean}`;
+  const legacy = normalizeHandleKey(trimmed);
+  return legacy ? `@${legacy}` : "";
 }
 
 function generateInternalRoomId(uid) {
@@ -1894,12 +1970,20 @@ function getResolvedDisplayName(user = state.user, profile = state.profile) {
   return "Tú";
 }
 
+function getMyActiveNormalizedUsername(profile = state.profile) {
+  const candidates = [profile?.username, profile?.usernameLower, profile?.handle, profile?.handleKey];
+  for (const raw of candidates) {
+    const norm = normalizeUsername(raw);
+    if (isValidUsername(norm)) return norm;
+  }
+  const legacy = normalizeHandleKey(profile?.handleKey || "");
+  return legacy.length >= 3 ? legacy : "";
+}
+
 function getMyActiveHandle(profile = state.profile) {
-  const norm = normalizeUsername(profile?.username || profile?.handle || "");
-  if (isValidUsername(norm)) return `@${norm}`;
-  const rawHandle = (profile?.handle || "").trim();
-  if (rawHandle.length >= 3) return formatHandleDisplay(rawHandle);
-  return "";
+  const norm = getMyActiveNormalizedUsername(profile);
+  if (norm) return `@${norm}`;
+  return formatHandleDisplay(profile?.handle || "");
 }
 
 function subscribeFriendshipRequests(user) {
@@ -2012,7 +2096,7 @@ async function saveUsernameAtomically(rawInput, rawDisplayName) {
   const { db, fsMod } = state.fb;
   const uid = state.user.uid;
   const newUsername = normalizeUsername(rawInput);
-  const newHandleDisplay = `@${newUsername}`;
+  const newHandleStored = newUsername;
   const rawLegacy = normalizeHandleKey(newUsername);
   const newLegacyKey = rawLegacy.length >= 3 ? rawLegacy : "";
   const resolvedDisplayName = (String(rawDisplayName || "").trim() || getResolvedDisplayName()).slice(0, 60);
@@ -2035,6 +2119,7 @@ async function saveUsernameAtomically(rawInput, rawDisplayName) {
       const userData = userSnap.data() || {};
       const oldCandidates = [
         normalizeUsername(userData.username || ""),
+        normalizeUsername(userData.usernameLower || ""),
         normalizeUsername(userData.handle || ""),
         normalizeUsername(userData.handleKey || "")
       ].filter((c, i, arr) => isValidUsername(c) && c !== newUsername && arr.indexOf(c) === i);
@@ -2057,7 +2142,7 @@ async function saveUsernameAtomically(rawInput, rawDisplayName) {
         throw new Error(t(state.lang, "pairAvailTaken").replace("{u}", newUsername));
       }
 
-      // 3. Atomic writes matching LoveRepository.kt
+      // 3. Atomic writes matching LoveRepository.kt (clean lowercase without @)
       tx.set(newUsernameRef, {
         uid,
         username: newUsername,
@@ -2067,7 +2152,8 @@ async function saveUsernameAtomically(rawInput, rawDisplayName) {
 
       const userUpdates = {
         username: newUsername,
-        handle: newHandleDisplay,
+        usernameLower: newUsername,
+        handle: newHandleStored,
         handleKey: newLegacyKey,
         updatedAt: fsMod.serverTimestamp()
       };
@@ -2100,7 +2186,7 @@ async function saveUsernameAtomically(rawInput, rawDisplayName) {
         if (!legacySnap.exists()) {
           await fsMod.setDoc(legacyRef, {
             ownerUid: uid,
-            handle: newHandleDisplay,
+            handle: newHandleStored,
             handleKey: newLegacyKey,
             displayName: resolvedDisplayName,
             createdAt: fsMod.serverTimestamp(),
@@ -2108,7 +2194,7 @@ async function saveUsernameAtomically(rawInput, rawDisplayName) {
           });
         } else if (legacySnap.data()?.ownerUid === uid) {
           await fsMod.updateDoc(legacyRef, {
-            handle: newHandleDisplay,
+            handle: newHandleStored,
             displayName: resolvedDisplayName,
             updatedAt: fsMod.serverTimestamp()
           });
@@ -2120,7 +2206,8 @@ async function saveUsernameAtomically(rawInput, rawDisplayName) {
       ...(state.profile || {}),
       userId: uid,
       username: newUsername,
-      handle: newHandleDisplay,
+      usernameLower: newUsername,
+      handle: newHandleStored,
       handleKey: newLegacyKey,
       boyfriendName: resolvedDisplayName
     };
@@ -2153,19 +2240,148 @@ async function saveUsernameAtomically(rawInput, rawDisplayName) {
   }
 }
 
+const PRIMARY_SHARED_ROOM_ID = "PAREJA-705E156323";
+
+function isTransientFirestoreError(err) {
+  const code = String(err?.code || "").toLowerCase();
+  const msg = String(err?.message || "").toLowerCase();
+  return (
+    code === "unavailable" ||
+    code === "deadline-exceeded" ||
+    code === "resource-exhausted" ||
+    code === "aborted" ||
+    code === "internal" ||
+    code === "cancelled" ||
+    msg.includes("offline") ||
+    msg.includes("network") ||
+    msg.includes("unavailable") ||
+    msg.includes("timeout")
+  );
+}
+
+function isValidDirectUidInput(raw) {
+  const trimmed = String(raw || "").trim();
+  if (trimmed.startsWith("@") || trimmed.includes(".")) return false;
+  return /^[A-Za-z0-9_-]{20,128}$/.test(trimmed);
+}
+
+/**
+ * Single source-of-truth verifier comparing users/{uid}.coupleId with
+ * couples/{coupleId}.memberUids. Automatically recognizes membership in
+ * PAREJA-705E156323 and preserves the active link on transient network errors.
+ */
+async function verifyActiveCoupleLink(user, preferredCoupleId = "") {
+  if (!state.fb || !user?.uid) {
+    return { status: "no_auth", coupleId: "", memberUids: [], partnerUid: "" };
+  }
+  const { db, fsMod } = state.fb;
+  const uid = user.uid;
+  const cleanCandidate = resolveCoupleDocId(preferredCoupleId || state.profile?.coupleId || "");
+
+  const tryReadRoom = async (roomId) => {
+    if (!roomId || !isValidCoupleDocId(roomId)) return { status: "invalid" };
+    try {
+      const snap = await fsMod.getDoc(fsMod.doc(db, "couples", roomId));
+      if (!snap.exists()) return { status: "missing" };
+      const data = snap.data() || {};
+      const members = Array.isArray(data.memberUids) ? data.memberUids.filter(Boolean) : [];
+      if (!members.includes(uid)) return { status: "not_member", members };
+      const partnerUid = members.find((m) => m !== uid) || "";
+      return { status: "ok", coupleId: snap.id, data, memberUids: members, partnerUid };
+    } catch (err) {
+      if (isTransientFirestoreError(err)) {
+        return { status: "transient_error", error: err };
+      }
+      if (err?.code === "permission-denied") {
+        return { status: "not_member", error: err };
+      }
+      return { status: "transient_error", error: err };
+    }
+  };
+
+  if (cleanCandidate) {
+    const res = await tryReadRoom(cleanCandidate);
+    if (res.status === "ok" || res.status === "transient_error") {
+      return res;
+    }
+  }
+
+  // Fallback check: automatically recognize existing membership in PAREJA-705E156323
+  if (cleanCandidate !== PRIMARY_SHARED_ROOM_ID) {
+    const sharedRes = await tryReadRoom(PRIMARY_SHARED_ROOM_ID);
+    if (sharedRes.status === "ok") {
+      try {
+        await fsMod.setDoc(
+          fsMod.doc(db, "users", uid),
+          {
+            userId: uid,
+            coupleId: sharedRes.coupleId,
+            ...(sharedRes.partnerUid ? { partnerUid: sharedRes.partnerUid } : {}),
+            updatedAt: fsMod.serverTimestamp()
+          },
+          { merge: true }
+        );
+      } catch {
+        // Non-fatal: keep verified room active in memory
+      }
+      return sharedRes;
+    }
+    if (sharedRes.status === "transient_error" && cleanCandidate) {
+      return sharedRes;
+    }
+  }
+
+  return { status: "unlinked", coupleId: "", memberUids: [], partnerUid: "" };
+}
+
 async function searchUserByHandle(rawInput) {
   if (!state.fb || !state.user) {
     state.pairing.searchStatus = { kind: "err", text: t(state.lang, "pairNeedLogin") };
     render();
     return;
   }
-  const cleanUsername = normalizeUsername(rawInput);
-  const legacyKey = normalizeHandleKey(rawInput);
+  const trimmedRaw = String(rawInput || "").trim();
+  if (!trimmedRaw) {
+    state.pairing.searchResult = null;
+    state.pairing.searchStatus = {
+      kind: "err",
+      text: "Escribe un @usuario (sin importar mayúsculas) o pega el UID de tu pareja."
+    };
+    render();
+    return;
+  }
+
+  // 1. Direct Firebase UID linking (exact case-sensitive UID without @)
+  if (isValidDirectUidInput(trimmedRaw)) {
+    if (trimmedRaw === state.user.uid) {
+      state.pairing.searchResult = null;
+      state.pairing.searchStatus = { kind: "info", text: t(state.lang, "pairSearchSelf") };
+      render();
+      return;
+    }
+    state.pairing.searchResult = {
+      ownerUid: trimmedRaw,
+      handle: `uid:${trimmedRaw.slice(0, 8)}`,
+      handleKey: trimmedRaw,
+      displayName: `Usuario (${trimmedRaw.slice(0, 8)}…)`,
+      isDirectUid: true
+    };
+    state.pairing.searchStatus = {
+      kind: "ok",
+      text: "UID válido detectado. Envía la solicitud directa de pareja."
+    };
+    render();
+    return;
+  }
+
+  // 2. Case-insensitive @usuario lookup (with or without leading @)
+  const cleanUsername = normalizeUsername(trimmedRaw);
+  const legacyKey = normalizeHandleKey(trimmedRaw);
   if (!isValidUsername(cleanUsername) && legacyKey.length < 3) {
     state.pairing.searchResult = null;
     state.pairing.searchStatus = {
       kind: "err",
-      text: "Escribe un @usuario válido (3 a 20 caracteres: a-z, 0-9, . o _)."
+      text: "Escribe un @usuario válido (3 a 20 caracteres: a-z, 0-9, . o _) o pega un UID válido."
     };
     render();
     return;
@@ -2185,7 +2401,7 @@ async function searchUserByHandle(rawInput) {
       if (unameSnap.exists()) {
         const data = unameSnap.data() || {};
         if (data.uid) {
-          const uname = data.username || cleanUsername;
+          const uname = normalizeUsername(data.username || cleanUsername) || cleanUsername;
           found = {
             ownerUid: data.uid,
             handle: `@${uname}`,
@@ -2201,11 +2417,13 @@ async function searchUserByHandle(rawInput) {
       if (legacySnap.exists()) {
         const data = legacySnap.data() || {};
         if (data.ownerUid) {
+          const cleanLegacyKey = normalizeHandleKey(data.handleKey || legacyKey) || legacyKey;
+          const displayHandle = formatHandleDisplay(data.handle || cleanLegacyKey) || `@${cleanLegacyKey}`;
           found = {
             ownerUid: data.ownerUid,
-            handle: data.handle || `@${legacyKey}`,
-            handleKey: data.handleKey || legacyKey,
-            displayName: (data.displayName || data.handle || `@${legacyKey}`).slice(0, 60)
+            handle: displayHandle,
+            handleKey: cleanLegacyKey,
+            displayName: (data.displayName || displayHandle).slice(0, 60)
           };
         }
       }
@@ -2238,13 +2456,8 @@ async function sendFriendshipRequest(targetDoc) {
     showToast(t(state.lang, "pairSearchSelf"));
     return;
   }
-  const myHandle = getMyActiveHandle();
-  if (!myHandle) {
-    state.pairing.searchStatus = { kind: "err", text: t(state.lang, "pairNeedOwnHandle") };
-    showToast(t(state.lang, "pairNeedOwnHandle"));
-    render();
-    return;
-  }
+  const myHandleRaw = getMyActiveHandle();
+  const myHandle = myHandleRaw || `uid:${uid.slice(0, 8)}`;
 
   state.pairing.busy = true;
   render();
@@ -2264,15 +2477,15 @@ async function sendFriendshipRequest(targetDoc) {
     const reqId = randomHex(24);
     const safeMode = state.pairing.relationshipMode === "nearby" ? "nearby" : "distance";
     const senderName = getResolvedDisplayName().slice(0, 60) || "Tu Amor";
-    const cleanSenderHandle = normalizeUsername(myHandle);
-    const fromHandle = isValidUsername(cleanSenderHandle) ? `@${cleanSenderHandle}` : formatHandleDisplay(myHandle);
+    const fromHandle = normalizeHandleForStorage(getMyActiveNormalizedUsername() || myHandleRaw, uid) || `uid:${uid.slice(0, 8)}`;
+    const toHandle = normalizeHandleForStorage(targetDoc.handle || targetDoc.handleKey, targetDoc.ownerUid) || `uid:${targetDoc.ownerUid.slice(0, 8)}`;
 
     await fsMod.setDoc(fsMod.doc(db, "friendshipRequests", reqId), {
       fromUid: uid,
       fromHandle,
       fromName: senderName,
       toUid: targetDoc.ownerUid,
-      toHandle: targetDoc.handle,
+      toHandle,
       toName: (targetDoc.displayName || targetDoc.handle || "Mi Amor").slice(0, 60),
       relationshipMode: safeMode,
       status: "pending",
@@ -2371,24 +2584,31 @@ async function respondToFriendshipRequest(request, accept, selectedMode) {
       updatedAt: fsMod.serverTimestamp()
     });
 
-    // 4. Update recipient's private user profile to point to newCoupleId
-    await fsMod.setDoc(fsMod.doc(db, "users", uid), {
+    // 4. Update recipient's private user profile to point to newCoupleId without inverting roles
+    const partnerNameClean = String(request.fromName || "").trim().slice(0, 60);
+    const selfNameClean = String(myName || request.toName || "").trim().slice(0, 60);
+    const cleanPartnerHandle = normalizeHandleForStorage(request.fromHandle, request.fromUid);
+    const profilePatch = {
+      userId: uid,
       coupleId: newCoupleId,
       partnerUid: request.fromUid,
-      partnerHandle: request.fromHandle,
-      partnerLoveId: request.fromHandle,
-      girlfriendName: String(request.fromName || "").slice(0, 60),
+      partnerHandle: cleanPartnerHandle,
+      partnerLoveId: cleanPartnerHandle,
       updatedAt: fsMod.serverTimestamp()
-    }, { merge: true });
+    };
+    if (selfNameClean) profilePatch.boyfriendName = selfNameClean;
+    if (partnerNameClean && partnerNameClean !== selfNameClean) profilePatch.girlfriendName = partnerNameClean;
+    await fsMod.setDoc(fsMod.doc(db, "users", uid), profilePatch, { merge: true });
 
     state.profile = {
       ...(state.profile || {}),
       userId: uid,
       coupleId: newCoupleId,
       partnerUid: request.fromUid,
-      partnerHandle: request.fromHandle,
-      partnerLoveId: request.fromHandle,
-      girlfriendName: String(request.fromName || "").slice(0, 60)
+      partnerHandle: cleanPartnerHandle,
+      partnerLoveId: cleanPartnerHandle,
+      ...(selfNameClean ? { boyfriendName: selfNameClean } : {}),
+      ...(partnerNameClean && partnerNameClean !== selfNameClean ? { girlfriendName: partnerNameClean } : {})
     };
     persistCache();
     playSound("FRIEND_ACCEPT");
@@ -2452,15 +2672,21 @@ async function completeAcceptedFriendshipRequest(request) {
       });
     }
 
-    // 2. Point sender's private user profile to sharedCoupleId
-    await fsMod.setDoc(fsMod.doc(db, "users", uid), {
+    // 2. Point sender's private user profile to sharedCoupleId without inverting roles
+    const senderSelfClean = String(request.fromName || getResolvedDisplayName()).trim().slice(0, 60);
+    const senderPartnerClean = String(request.toName || "").trim().slice(0, 60);
+    const cleanPartnerHandle = normalizeHandleForStorage(request.toHandle, request.toUid);
+    const senderPatch = {
+      userId: uid,
       coupleId: sharedCoupleId,
       partnerUid: request.toUid,
-      partnerHandle: request.toHandle,
-      partnerLoveId: request.toHandle,
-      girlfriendName: String(request.toName || "").slice(0, 60),
+      partnerHandle: cleanPartnerHandle,
+      partnerLoveId: cleanPartnerHandle,
       updatedAt: fsMod.serverTimestamp()
-    }, { merge: true });
+    };
+    if (senderSelfClean) senderPatch.boyfriendName = senderSelfClean;
+    if (senderPartnerClean && senderPartnerClean !== senderSelfClean) senderPatch.girlfriendName = senderPartnerClean;
+    await fsMod.setDoc(fsMod.doc(db, "users", uid), senderPatch, { merge: true });
 
     // 3. Mark request as linked so it won't re-trigger
     await fsMod.updateDoc(fsMod.doc(db, "friendshipRequests", request.id), {
@@ -2473,9 +2699,10 @@ async function completeAcceptedFriendshipRequest(request) {
       userId: uid,
       coupleId: sharedCoupleId,
       partnerUid: request.toUid,
-      partnerHandle: request.toHandle,
-      partnerLoveId: request.toHandle,
-      girlfriendName: String(request.toName || "").slice(0, 60)
+      partnerHandle: cleanPartnerHandle,
+      partnerLoveId: cleanPartnerHandle,
+      ...(senderSelfClean ? { boyfriendName: senderSelfClean } : {}),
+      ...(senderPartnerClean && senderPartnerClean !== senderSelfClean ? { girlfriendName: senderPartnerClean } : {})
     };
     persistCache();
     showToast(t(state.lang, "pairReqLinked"));
@@ -2515,12 +2742,31 @@ function subscribeToCoupleRoom(coupleId, user) {
     return;
   }
 
+  // Clear stale room state & partner avatar cache whenever switching rooms.
+  if (state.activeCoupleSubId && state.activeCoupleSubId !== docId) {
+    state.couple = null;
+    state.members = [];
+    state.memories = [];
+    state.blindQuestions = [];
+    state.messages = [];
+    state.treeDraft = null;
+    state.coupleSyncConfirmed = false;
+    try { localStorage.removeItem(PARTNER_AVATAR_CACHE_KEY); } catch { /* ignore */ }
+    try { localStorage.removeItem(CHAT_BG_CACHE_KEY); } catch { /* ignore */ }
+  }
+
   detachCoupleListeners();
   state.activeCoupleSubId = docId;
 
   const onSnapError = (area) => (err) => {
     console.warn(`Firestore listener error (${area}):`, err);
     if (area === "couples") {
+      if (isTransientFirestoreError(err)) {
+        // Preserve active link on transient network/cache errors
+        state.syncError = describeFirebaseError(err, area);
+        render();
+        return;
+      }
       state.coupleSyncConfirmed = false;
       if (err?.code === "permission-denied" || err?.code === "not-found") {
         clearInvalidCoupleLink(docId, err.code);
@@ -2531,6 +2777,8 @@ function subscribeToCoupleRoom(coupleId, user) {
     render();
   };
 
+  let prevCoupleMemberCount = 0;
+  let coupleSnapInitialized = false;
   const cRef = fsMod.doc(db, "couples", docId);
   state.unsubs.push(fsMod.onSnapshot(cRef, (snap) => {
     if (snap.exists()) {
@@ -2540,6 +2788,17 @@ function subscribeToCoupleRoom(coupleId, user) {
         clearInvalidCoupleLink(docId, "not-member");
         return;
       }
+      if (coupleSnapInitialized && members.length >= 2 && prevCoupleMemberCount < 2) {
+        showWebEventNotification({
+          title: "💞 ¡Pareja vinculada!",
+          body: "Tu sala compartida ya está conectada en Amor Diario.",
+          tag: `couple-linked-${snap.id}`,
+          tab: "home",
+          forceWhenVisible: true
+        });
+      }
+      prevCoupleMemberCount = members.length;
+      coupleSnapInitialized = true;
       state.couple = { id: snap.id, ...data };
       state.coupleSyncConfirmed = true;
       state.lastSyncAtMs = tsToMillis(data.updatedAt) || Date.now();
@@ -2555,6 +2814,9 @@ function subscribeToCoupleRoom(coupleId, user) {
     }
   }, onSnapError("couples")));
 
+  let memberSnapInitialized = false;
+  let lastPartnerMoodSig = "";
+  let lastPartnerHugMs = 0;
   const membersQ = fsMod.query(
     fsMod.collection(db, "couples", docId, "members"),
     fsMod.where("memberUids", "array-contains", user.uid)
@@ -2585,13 +2847,43 @@ function subscribeToCoupleRoom(coupleId, user) {
       };
     });
     const partner = state.members.find((mem) => mem.userId && mem.userId !== user.uid);
-    if (partner && (partner.avatarBase64 || partner.photoUrl)) {
-      saveCachedPartnerAvatar(partner);
+    if (partner) {
+      if (partner.avatarBase64 || partner.photoUrl) {
+        saveCachedPartnerAvatar(partner);
+      }
+      const moodSig = `${partner.moodEmoji || ""}|${partner.moodLabel || ""}|${partner.moodNote || ""}`;
+      if (memberSnapInitialized) {
+        const pName = getChatPartnerName();
+        if (partner.lastHugAtMs > lastPartnerHugMs) {
+          showWebEventNotification({
+            title: `🫂 Abrazo de ${pName}`,
+            body: "¡Te envió un abrazo enorme!",
+            tag: `partner-hug-${docId}`,
+            tab: "home"
+          });
+        } else if (moodSig !== lastPartnerMoodSig && partner.moodLabel) {
+          showWebEventNotification({
+            title: `${partner.moodEmoji || "💞"} ${pName} actualizó su ánimo`,
+            body: partner.moodNote ? `${partner.moodLabel} — ${partner.moodNote}` : partner.moodLabel,
+            tag: `partner-mood-${docId}`,
+            tab: "home"
+          });
+        }
+      }
+      lastPartnerMoodSig = moodSig;
+      lastPartnerHugMs = partner.lastHugAtMs || 0;
     }
+    memberSnapInitialized = true;
     persistCache();
+    // Avoid tearing down the focused chat input on presence/typing heartbeats
+    if (state.tab === "chat" && document.activeElement?.id === "chat-message-input") {
+      return;
+    }
     scheduleRender();
   }, onSnapError("members")));
 
+  let memSnapInitialized = false;
+  const knownMemoryIds = new Set(state.memories.map((m) => m.id));
   const memQ = fsMod.query(
     fsMod.collection(db, "couples", docId, "memories"),
     fsMod.where("memberUids", "array-contains", user.uid)
@@ -2606,6 +2898,23 @@ function subscribeToCoupleRoom(coupleId, user) {
         updatedAtMs: tsToMillis(data.updatedAt) || tsToMillis(data.createdAt) || 0
       };
     });
+    if (memSnapInitialized) {
+      const addedFromPartner = list.filter(
+        (m) => m.id && !knownMemoryIds.has(m.id) && m.authorUid && m.authorUid !== user.uid && m.category !== THEME_CATEGORY
+      );
+      if (addedFromPartner.length > 0) {
+        const newestMem = addedFromPartner[addedFromPartner.length - 1];
+        const pName = getChatPartnerName();
+        showWebEventNotification({
+          title: `${newestMem.emoji || "💌"} Nuevo recuerdo de ${pName}`,
+          body: String(newestMem.title || newestMem.body || "Abrió un nuevo momento compartido.").slice(0, 140),
+          tag: `memory-${newestMem.id}`,
+          tab: "couple"
+        });
+      }
+    }
+    list.forEach((m) => { if (m.id) knownMemoryIds.add(m.id); });
+    memSnapInitialized = true;
     const newestServer = Math.max(0, ...list.map((m) => Math.max(m.updatedAtMs || 0, m.createdAtMs || 0)));
     const diff = newestServer - Date.now();
     state.serverOffsetMs = diff > 5000 && diff <= 14 * 86400000 ? diff : 0;
@@ -2743,6 +3052,22 @@ function subscribeToCoupleRoom(coupleId, user) {
       } else {
         playSound("MSG_RECEIVED");
       }
+      const pName = getChatPartnerName();
+      const preview = latestNew?.msgType === "hug"
+        ? "🫂 Te envió un Abrazo Virtual"
+        : latestNew?.msgType === "voice"
+          ? "🎙️ Nota de voz nueva"
+          : latestNew?.msgType === "image"
+            ? "📸 Te envió una foto"
+            : isLetter
+              ? "💌 Te envió una carta"
+              : incomingText.slice(0, 140) || "Tienes un mensaje nuevo";
+      showWebEventNotification({
+        title: `💬 ${pName}`,
+        body: preview,
+        tag: `chat-msg-${docId}`,
+        tab: "chat"
+      });
     }
     persistCache();
     scheduleRender();
@@ -2796,6 +3121,27 @@ async function loadUserProfileAndSubscribe(user) {
                 userId: user.uid,
                 coupleId: resolvedId
               };
+              // Best-effort lazy normalization for dirty @/uppercase/space handles or missing usernameLower
+              const normalizedUser = getMyActiveNormalizedUsername(remoteData);
+              if (normalizedUser && isValidUsername(normalizedUser)) {
+                const cleanKey = normalizeHandleKey(normalizedUser);
+                const needsHandleClean =
+                  remoteData.username !== normalizedUser ||
+                  remoteData.usernameLower !== normalizedUser ||
+                  remoteData.handle !== normalizedUser ||
+                  (cleanKey.length >= 3 && remoteData.handleKey !== cleanKey);
+                if (needsHandleClean) {
+                  const cleanPatch = {
+                    username: normalizedUser,
+                    usernameLower: normalizedUser,
+                    handle: normalizedUser,
+                    ...(cleanKey.length >= 3 ? { handleKey: cleanKey } : {}),
+                    updatedAt: fsMod.serverTimestamp()
+                  };
+                  state.profile = { ...state.profile, ...cleanPatch, updatedAt: remoteData.updatedAt };
+                  fsMod.setDoc(uRef, cleanPatch, { merge: true }).catch(() => { /* best effort */ });
+                }
+              }
               if (state.syncError?.area === "profile") {
                 state.syncError = null;
               }
@@ -2822,7 +3168,7 @@ async function loadUserProfileAndSubscribe(user) {
             }
 
             if (!state.pairing.usernameDirty) {
-              state.pairing.usernameInput = normalizeUsername(state.profile?.username || state.profile?.handle || "");
+              state.pairing.usernameInput = getMyActiveNormalizedUsername(state.profile);
             }
             if (!state.pairing.displayNameDirty) {
               state.pairing.displayNameInput = getResolvedDisplayName(user, state.profile);
@@ -2830,7 +3176,23 @@ async function loadUserProfileAndSubscribe(user) {
             state.lastSyncAtMs = Date.now();
             persistCache();
 
-            const coupleId = resolveCoupleDocId(state.profile?.coupleId || "");
+            let coupleId = resolveCoupleDocId(state.profile?.coupleId || "");
+            if (!coupleId) {
+              const verified = await verifyActiveCoupleLink(user, "");
+              if (verified.status === "ok" && verified.coupleId) {
+                coupleId = verified.coupleId;
+                state.profile = {
+                  ...(state.profile || {}),
+                  userId: user.uid,
+                  coupleId,
+                  ...(verified.partnerUid ? { partnerUid: verified.partnerUid } : {})
+                };
+                persistCache();
+              } else if (verified.status === "transient_error" && state.activeCoupleSubId) {
+                // Keep active room visible during transient offline/cache hiccups
+                coupleId = state.activeCoupleSubId;
+              }
+            }
             if (!coupleId) {
               detachCoupleListeners();
               state.couple = null;
@@ -2843,14 +3205,18 @@ async function loadUserProfileAndSubscribe(user) {
             render();
           } catch (innerErr) {
             console.warn("User profile sync error:", innerErr);
-            state.coupleSyncConfirmed = false;
+            if (!isTransientFirestoreError(innerErr)) {
+              state.coupleSyncConfirmed = false;
+            }
             state.syncError = describeFirebaseError(innerErr, "profile");
             render();
           }
         },
         (err) => {
           console.warn("Firestore listener error (users):", err);
-          state.coupleSyncConfirmed = false;
+          if (!isTransientFirestoreError(err)) {
+            state.coupleSyncConfirmed = false;
+          }
           state.syncError = describeFirebaseError(err, "profile");
           render();
         }
@@ -3101,6 +3467,29 @@ async function signInWithGoogle() {
   }
 }
 
+function clearLocalSessionAndRoomCache({ clearSelfAvatar = true } = {}) {
+  try {
+    localStorage.removeItem(CACHE_KEY);
+    localStorage.removeItem(PARTNER_AVATAR_CACHE_KEY);
+    localStorage.removeItem(CHAT_BG_CACHE_KEY);
+    localStorage.removeItem(HISTORY_CACHE_KEY);
+    if (clearSelfAvatar) {
+      localStorage.removeItem(SELF_AVATAR_CACHE_KEY);
+    }
+    localStorage.removeItem("amor_diario_active_pair_code_v1");
+    localStorage.removeItem("amor_diario_last_paired_couple_id_v1");
+  } catch { /* ignore */ }
+  state.profile = null;
+  state.couple = null;
+  state.members = [];
+  state.memories = [];
+  state.blindQuestions = [];
+  state.messages = [];
+  state.treeDraft = null;
+  state.coupleSyncConfirmed = false;
+  state.activeCoupleSubId = "";
+}
+
 async function signOutGoogle() {
   if (!state.fb) return;
   try {
@@ -3108,6 +3497,7 @@ async function signOutGoogle() {
     await state.fb.authMod.signOut(state.fb.auth);
     state.user = null;
     state.syncError = null;
+    clearLocalSessionAndRoomCache({ clearSelfAvatar: true });
     render();
   } catch (err) {
     console.warn(err);
@@ -3121,17 +3511,65 @@ function getSelfMemberStatus() {
 
 function getPartnerMemberStatus() {
   const uid = myUid();
+  const linkedPartnerUid = String(state.profile?.partnerUid || "").trim();
+  if (linkedPartnerUid) {
+    const exact = state.members.find((m) => m.userId === linkedPartnerUid);
+    if (exact) return exact;
+  }
   return state.members.find((m) => m.userId && m.userId !== uid) || null;
 }
 
-function getChatPartnerName() {
-  const partner = getPartnerMemberStatus();
-  return (
-    state.profile?.girlfriendNickname ||
-    state.profile?.girlfriendName ||
-    partner?.displayName ||
+const MAX_AVATAR_BASE64_CHARS = 120000;
+
+/**
+ * Centralized identity reader for Ajustes, Chat, and Couple views.
+ * Always resolves displayName, partnerUid, photoUrl, and bounded avatarBase64 (<= 120000 chars).
+ */
+function getUnifiedIdentity(role = "partner") {
+  const uid = myUid();
+  if (role === "self") {
+    const selfStatus = getSelfMemberStatus();
+    const cachedSelf = loadCachedSelfAvatar();
+    const rawB64 = selfStatus?.avatarBase64 || state.profile?.avatarBase64 || cachedSelf?.avatarBase64 || null;
+    const avatarBase64 = rawB64 ? sanitizeBase64(rawB64).slice(0, MAX_AVATAR_BASE64_CHARS) : null;
+    const photoUrl = selfStatus?.photoUrl || state.profile?.photoUrl || cachedSelf?.photoUrl || null;
+    const displayName = String(
+      selfStatus?.displayName || state.profile?.boyfriendName || state.user?.displayName || "Tú"
+    ).trim().slice(0, 60);
+    return { uid, displayName, partnerUid: "", photoUrl, avatarBase64 };
+  }
+  const partnerStatus = getPartnerMemberStatus();
+  const cachedPartner = loadCachedPartnerAvatar();
+  const rawB64 = partnerStatus?.avatarBase64 || cachedPartner?.avatarBase64 || null;
+  const avatarBase64 = rawB64 ? sanitizeBase64(rawB64).slice(0, MAX_AVATAR_BASE64_CHARS) : null;
+  const photoUrl = partnerStatus?.photoUrl || cachedPartner?.photoUrl || null;
+  const partnerUid = String(partnerStatus?.userId || state.profile?.partnerUid || "").trim();
+  const selfStatus = getSelfMemberStatus();
+  const myName = String(selfStatus?.displayName || state.profile?.boyfriendName || "").trim();
+  const nick = String(state.profile?.girlfriendNickname || "").trim();
+  const livePartnerName = String(partnerStatus?.displayName || "").trim();
+  const storedPartnerName = String(state.profile?.girlfriendName || "").trim();
+  const displayName = (
+    nick ||
+    (livePartnerName && livePartnerName !== myName ? livePartnerName : "") ||
+    (storedPartnerName && storedPartnerName !== myName ? storedPartnerName : "") ||
     (state.lang === "en" ? "My love" : "Mi amor")
-  );
+  ).slice(0, 60);
+  return { uid: partnerUid, displayName, partnerUid, photoUrl, avatarBase64 };
+}
+
+function getUnifiedSelfAvatar() {
+  const { avatarBase64, photoUrl } = getUnifiedIdentity("self");
+  return { avatarBase64, photoUrl };
+}
+
+function getUnifiedPartnerAvatar() {
+  const { avatarBase64, photoUrl } = getUnifiedIdentity("partner");
+  return { avatarBase64, photoUrl };
+}
+
+function getChatPartnerName() {
+  return getUnifiedIdentity("partner").displayName;
 }
 
 function getChatPresenceInfo() {
@@ -3279,13 +3717,16 @@ function loadCachedSelfAvatar() {
 
 function saveCachedSelfAvatar(avatarBase64, photoUrl) {
   try {
-    if (!avatarBase64 && !photoUrl) {
+    const cleanB64 = avatarBase64 ? sanitizeBase64(avatarBase64) : "";
+    const safeB64 = cleanB64 && cleanB64.length <= 120000 ? cleanB64 : null;
+    const safeUrl = typeof photoUrl === "string" && /^https?:\/\//i.test(photoUrl) ? photoUrl.trim().slice(0, 500) : null;
+    if (!safeB64 && !safeUrl) {
       localStorage.removeItem(SELF_AVATAR_CACHE_KEY);
       return;
     }
     localStorage.setItem(SELF_AVATAR_CACHE_KEY, JSON.stringify({
-      avatarBase64: avatarBase64 ? sanitizeBase64(avatarBase64).slice(0, 120000) : null,
-      photoUrl: typeof photoUrl === "string" && /^https?:\/\//i.test(photoUrl) ? photoUrl.trim().slice(0, 500) : null,
+      avatarBase64: safeB64,
+      photoUrl: safeUrl,
       updatedAtMs: Date.now()
     }));
   } catch { /* ignore */ }
@@ -3303,20 +3744,26 @@ function compressAvatarFile(file) {
       const img = new Image();
       img.onerror = () => reject(new Error("Formato de imagen no compatible."));
       img.onload = () => {
-        const maxSide = 220;
-        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
-        const w = Math.max(1, Math.round((img.width || maxSide) * scale));
-        const h = Math.max(1, Math.round((img.height || maxSide) * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(img, 0, 0, w, h);
-        let b64 = canvas.toDataURL("image/jpeg", 0.78).split(",")[1] || "";
-        if (b64.length > 90000) {
-          b64 = canvas.toDataURL("image/jpeg", 0.56).split(",")[1] || "";
+        const sides = [220, 180, 148, 120, 96];
+        const qualities = [0.78, 0.64, 0.5, 0.38];
+        for (const maxSide of sides) {
+          const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || maxSide) * scale));
+          const h = Math.max(1, Math.round((img.height || maxSide) * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          for (const q of qualities) {
+            const b64 = (canvas.toDataURL("image/jpeg", q).split(",")[1] || "").trim();
+            if (b64 && b64.length <= 120000) {
+              resolve(b64);
+              return;
+            }
+          }
         }
-        resolve(b64.slice(0, 120000));
+        reject(new Error("La imagen sigue siendo demasiado grande (> 120000 chars). Elige otra."));
       };
       img.src = String(reader.result || "");
     };
@@ -3326,7 +3773,13 @@ function compressAvatarFile(file) {
 
 async function updateMyAvatarInCloud(avatarBase64, photoUrl = null) {
   const uid = myUid();
-  const cleanB64 = avatarBase64 ? sanitizeBase64(avatarBase64).slice(0, 120000) : null;
+  const rawB64 = avatarBase64 ? sanitizeBase64(avatarBase64) : "";
+  if (rawB64 && rawB64.length > 120000) {
+    playSound("ERROR");
+    showToast("La imagen supera el límite permitido (120000 chars).");
+    return;
+  }
+  const cleanB64 = rawB64 || null;
   const cleanUrl = typeof photoUrl === "string" && /^https?:\/\//i.test(photoUrl) ? photoUrl.trim().slice(0, 500) : null;
   saveCachedSelfAvatar(cleanB64, cleanUrl);
   const idx = state.members.findIndex((m) => m.userId === uid);
@@ -3335,10 +3788,46 @@ async function updateMyAvatarInCloud(avatarBase64, photoUrl = null) {
   } else if (uid) {
     state.members.push({ userId: uid, displayName: state.user?.displayName || state.profile?.boyfriendName || "Tú", avatarBase64: cleanB64, photoUrl: cleanUrl });
   }
+  if (state.profile) {
+    state.profile = { ...state.profile, avatarBase64: cleanB64, photoUrl: cleanUrl };
+  }
   persistCache();
   render();
   if (isCloudReady()) {
-    const ok = await updateMyPresence({ avatarBase64: cleanB64, photoUrl: cleanUrl });
+    const { db, fsMod } = state.fb;
+    const coupleId = resolveCoupleDocId(state.profile?.coupleId || "");
+    let ok = false;
+    if (coupleId && uid) {
+      try {
+        await fsMod.setDoc(
+          fsMod.doc(db, "couples", coupleId, "members", uid),
+          {
+            userId: uid,
+            avatarBase64: cleanB64,
+            photoUrl: cleanUrl,
+            updatedAt: fsMod.serverTimestamp()
+          },
+          { merge: true }
+        );
+        ok = true;
+      } catch (err) {
+        console.warn("members avatar merge failed:", err);
+      }
+      // Best-effort mirror to users/{uid} so Ajustes and Chat share one source.
+      try {
+        await fsMod.setDoc(
+          fsMod.doc(db, "users", uid),
+          {
+            avatarBase64: cleanB64,
+            photoUrl: cleanUrl,
+            updatedAt: fsMod.serverTimestamp()
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        console.warn("users avatar mirror skipped:", err);
+      }
+    }
     if (ok) {
       playSound("SUCCESS");
       showToast(cleanB64 ? "Foto de perfil actualizada ✨" : "Foto de perfil restaurada");
@@ -4996,7 +5485,7 @@ function renderCoupleViewWrapper() {
     myUid: myUid(),
     myName,
     partnerName,
-    partnerHandle: partnerMember?.handle || "",
+    partnerHandle: formatHandleDisplay(partnerMember?.handle || ""),
     isLinked: Boolean(state.profile?.coupleId && state.coupleSyncConfirmed),
     daysTogether,
     anniversaryMillis: annivMs,
@@ -5710,23 +6199,24 @@ async function saveMoodNote(rawNote) {
   showToast(cleanNote ? "Nota rápida diaria guardada 💌" : "Nota rápida borrada");
 }
 
-async function upsertMemoryNoGetWeb(coupleId, docId, knownExists, createPayload, updatePayload) {
+async function upsertMemoryNoGetWeb(coupleId, docId, knownExists, createPayload, updatePayload, useMerge = false) {
   const { db, fsMod } = state.fb;
   const ref = fsMod.doc(db, "couples", coupleId, "memories", docId);
+  const writeCreate = () => (useMerge ? fsMod.setDoc(ref, createPayload, { merge: true }) : fsMod.setDoc(ref, createPayload));
   if (knownExists) {
     try {
       await fsMod.updateDoc(ref, updatePayload);
       return;
     } catch (err) {
       if (err?.code === "not-found" || err?.code === "permission-denied") {
-        await fsMod.setDoc(ref, createPayload);
+        await writeCreate();
         return;
       }
       throw err;
     }
   }
   try {
-    await fsMod.setDoc(ref, createPayload);
+    await writeCreate();
   } catch (err) {
     if (err?.code === "permission-denied" || err?.code === "already-exists") {
       await fsMod.updateDoc(ref, updatePayload);
@@ -6219,7 +6709,7 @@ async function syncUserThemeConfigToCloud(prefs) {
       emoji: "🎨",
       eventTimestamp: now,
       updatedAt: fsMod.serverTimestamp()
-    });
+    }, true);
     state.syncError = null;
     state.lastSyncAtMs = Date.now();
   } catch (err) {
@@ -7757,9 +8247,9 @@ function renderChatView() {
   const uid = myUid();
   const selfStatus = getSelfMemberStatus();
   const partnerStatus = getPartnerMemberStatus();
-  const cachedPartnerAvatar = loadCachedPartnerAvatar();
-  const resolvedPartnerB64 = partnerStatus?.avatarBase64 || cachedPartnerAvatar?.avatarBase64 || null;
-  const resolvedPartnerUrl = partnerStatus?.photoUrl || cachedPartnerAvatar?.photoUrl || null;
+  const unifiedPartnerAv = getUnifiedPartnerAvatar();
+  const resolvedPartnerB64 = unifiedPartnerAv.avatarBase64;
+  const resolvedPartnerUrl = unifiedPartnerAv.photoUrl;
   const chatEditsMap = getChatEditsMap();
   const partnerName = getChatPartnerName();
   const presence = getChatPresenceInfo();
@@ -7793,14 +8283,11 @@ function renderChatView() {
       }
     },
     onfocus: () => {
-      syncVisualViewportForKeyboard();
-      const scrollInputIntoView = () => {
+      requestAnimationFrame(() => {
+        syncVisualViewportForKeyboard();
         const list = document.querySelector(".chat-card-full .chat-messages");
         if (list) list.scrollTop = list.scrollHeight;
-        msgInput.scrollIntoView({ block: "nearest", inline: "nearest" });
-      };
-      setTimeout(scrollInputIntoView, 120);
-      setTimeout(scrollInputIntoView, 320);
+      });
     },
     onkeydown: async (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
@@ -8126,8 +8613,9 @@ function renderChatView() {
       ]) : null;
 
       const cachedSelfAvatar = loadCachedSelfAvatar();
-      const resolvedSelfB64 = selfStatus?.avatarBase64 || cachedSelfAvatar?.avatarBase64 || null;
-      const resolvedSelfUrl = selfStatus?.photoUrl || cachedSelfAvatar?.photoUrl || null;
+      const unifiedSelfAv = getUnifiedSelfAvatar();
+      const resolvedSelfB64 = unifiedSelfAv.avatarBase64;
+      const resolvedSelfUrl = unifiedSelfAv.photoUrl;
       const enterStartPerf = state.chat.enteringMsgMap?.get(m.id);
       const enterElapsedMs = typeof enterStartPerf === "number" ? Math.max(0, performance.now() - enterStartPerf) : Infinity;
       const isEntering = isAnimationsEnabled() && (enterElapsedMs < 620 || Boolean(state.chat.enteringMsgIds && state.chat.enteringMsgIds.has(m.id) && enterElapsedMs === Infinity));
@@ -8648,204 +9136,58 @@ function renderChatView() {
 }
 
 // ---------------------------------------------------------------------------
-// Task 1 UI: @usuario Pairing Card + 6-digit single-use code (inside Ajustes)
+// Direct Pairing Card by @usuario or UID (inside Ajustes) — zero expiring codes
 // ---------------------------------------------------------------------------
-let _pairCodeTimer = null;
-function ensurePairCodeCountdownTimer() {
-  if (_pairCodeTimer) {
-    clearInterval(_pairCodeTimer);
-    _pairCodeTimer = null;
-  }
-  const active = state.pairing.pairCode?.active;
-  if (!active || !active.expiresAtMs || remainingPairCodeMs(active.expiresAtMs) <= 0) return;
-  _pairCodeTimer = setInterval(() => {
-    const cur = state.pairing.pairCode?.active;
-    const labelEl = document.getElementById("pair-code-countdown");
-    if (!cur || !labelEl) {
-      if (_pairCodeTimer) {
-        clearInterval(_pairCodeTimer);
-        _pairCodeTimer = null;
-      }
-      return;
-    }
-    const rem = remainingPairCodeMs(cur.expiresAtMs);
-    if (rem <= 0) {
-      clearInterval(_pairCodeTimer);
-      _pairCodeTimer = null;
-      render();
-      return;
-    }
-    labelEl.textContent = `Expira en ${formatPairCodeCountdown(rem)}`;
-  }, 1000);
-}
-
-async function handleGeneratePairCode() {
-  if (!state.fb || !state.user || state.pairing.pairCode.busy) return;
-  const pc = state.pairing.pairCode;
-  pc.busy = true;
-  pc.status = null;
-  render();
-  try {
-    const rec = await generatePairCodeInFirestore({
-      fsMod: state.fb.fsMod,
-      db: state.fb.db,
-      uid: state.user.uid,
-      myHandle: getMyActiveHandle() || "@amor",
-      myName: state.profile?.boyfriendName || state.user.displayName || "Tú",
-      existingCoupleId: state.profile?.coupleId || "",
-      relationshipMode: state.pairing.relationshipMode || "distance",
-      previousCode: pc.active?.code || ""
-    });
-    pc.active = rec;
-    pc.status = { kind: "ok", text: "Código generado. Compártelo antes de que expiren los 5 minutos." };
-    playSound("HANDLE_SAVED");
-    ensurePairCodeCountdownTimer();
-  } catch (err) {
-    pc.status = { kind: "err", text: err?.message || "No se pudo generar el código." };
-    playSound("ERROR");
-  } finally {
-    pc.busy = false;
-    render();
-  }
-}
-
-async function handleRedeemPairCode(rawCode) {
-  if (!state.fb || !state.user) return;
-  const pc = state.pairing.pairCode;
-  const clean = sanitizePairCodeInput(rawCode);
-  if (!isValidPairCode(clean)) {
-    pc.status = { kind: "err", text: "Ingresa los 6 dígitos numéricos." };
-    playSound("ERROR");
-    render();
-    return;
-  }
-  if (pc.busy) return;
-  pc.busy = true;
-  pc.status = null;
-  render();
-  try {
-    const linkedCoupleId = await redeemPairCodeInFirestore({
-      fsMod: state.fb.fsMod,
-      db: state.fb.db,
-      uid: state.user.uid,
-      rawCode: clean,
-      myName: state.profile?.boyfriendName || state.user.displayName || "Tú"
-    });
-    pc.input = "";
-    pc.active = null;
-    clearCachedPairCode();
-    pc.status = { kind: "ok", text: `¡Vinculados con éxito! Sala: ${linkedCoupleId}` };
-    playSound("FRIEND_ACCEPT");
-    triggerHeartPulse();
-    showToast("¡Vinculación exitosa con código!");
-  } catch (err) {
-    pc.status = { kind: "err", text: err?.message || "Código inválido, usado o vencido." };
-    playSound("ERROR");
-  } finally {
-    pc.busy = false;
-    render();
-  }
-}
-
-function renderPairCodeBox() {
-  const pc = state.pairing.pairCode;
-  const active = pc.active;
-  const remMs = active ? remainingPairCodeMs(active.expiresAtMs) : 0;
-  const isActive = Boolean(active && !active.used && remMs > 0);
-  if (isActive) {
-    queueMicrotask(ensurePairCodeCountdownTimer);
-  }
-
-  const codeInput = el("input", {
-    id: "pair-code-input",
-    type: "text",
-    inputmode: "numeric",
-    autocomplete: "one-time-code",
-    class: "input pair-code-input",
-    maxlength: 7,
-    value: pc.input,
-    placeholder: "000000",
-    oninput: (e) => {
-      const clean = sanitizePairCodeInput(e.target.value);
-      if (e.target.value !== clean) e.target.value = clean;
-      pc.input = clean;
-      const btn = document.getElementById("pair-code-submit-btn");
-      if (btn) btn.disabled = pc.busy || !isValidPairCode(clean);
-    },
-    onkeydown: (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        handleRedeemPairCode(pc.input);
-      }
-    }
-  });
-
-  return el("div", { class: "pairing-box pair-code-box" }, [
+function renderDirectUidShareBox() {
+  const uid = String(state.user?.uid || "").trim();
+  if (!uid) return null;
+  return el("div", { class: "pairing-box" }, [
     el("div", { class: "pairing-req-head" }, [
-      el("strong", { text: "🔑 Código de 6 dígitos (5 min)" }),
-      el("span", {
-        class: `pairing-pill ${isActive ? "accepted" : "pending"}`,
-        text: isActive ? "Un solo uso" : "Copiar / Pegar"
-      })
+      el("strong", { text: "🆔 Tu UID directo" }),
+      el("span", { class: "pairing-pill accepted", text: "Sin vencimiento" })
     ]),
     el("div", {
       style: { fontSize: "0.78rem", color: "var(--text-muted)" },
-      text: "Genera un código y cópialo/pégalo entre móvil, reloj Wear OS o esta web."
+      text: "Comparte tu @usuario o tu UID para que tu pareja te envíe una solicitud directa. También sirve para confirmar tu vínculo en móvil y reloj."
     }),
-    active ? el("div", { class: "pair-code-display-row" }, [
-      el("div", { style: { minWidth: "0" } }, [
-        el("div", {
-          class: `pair-code-digits ${isActive ? "" : "expired"}`,
-          text: formatPairCodeDisplay(active.code)
-        }),
-        el("div", {
-          id: "pair-code-countdown",
-          class: `pair-code-timer ${isActive ? "" : "expired"}`,
-          text: isActive ? `Expira en ${formatPairCodeCountdown(remMs)}` : "Código vencido. Genera uno nuevo."
-        })
-      ]),
+    el("div", { class: "row-gap", style: { alignItems: "center" } }, [
+      el("code", {
+        style: {
+          flex: "1",
+          minWidth: "0",
+          fontSize: "0.74rem",
+          padding: "8px 10px",
+          borderRadius: "10px",
+          background: "var(--surface)",
+          border: "1px solid var(--border)",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap"
+        },
+        text: uid
+      }),
       el("button", {
         type: "button",
         class: "btn btn-ghost btn-sm",
-        disabled: !isActive,
-        text: "Copiar",
+        text: "Copiar UID",
         onclick: async () => {
-          const ok = await copyPairCodeText(active.code);
-          playSound(ok ? "COPY_LINK" : "ERROR");
-          showToast(ok ? `Código ${active.code} copiado` : "No se pudo copiar; selecciónalo manualmente.");
+          try {
+            await navigator.clipboard.writeText(uid);
+            playSound("COPY_LINK");
+            showToast("UID copiado al portapapeles");
+          } catch {
+            showToast("No se pudo copiar automáticamente; selecciónalo.");
+          }
         }
       })
-    ]) : null,
-    el("button", {
-      id: "pair-code-generate-btn",
-      type: "button",
-      class: "btn btn-primary btn-sm",
-      disabled: pc.busy,
-      text: pc.busy && !active ? "Generando…" : (active ? "Nuevo código" : "Generar código"),
-      onclick: handleGeneratePairCode
-    }),
-    el("div", { class: "pair-code-divider" }),
-    el("div", { class: "row-gap" }, [
-      codeInput,
-      el("button", {
-        id: "pair-code-submit-btn",
-        type: "button",
-        class: "btn btn-gold btn-sm",
-        disabled: pc.busy || !isValidPairCode(pc.input),
-        text: pc.busy ? "Validando…" : "Vincular",
-        onclick: () => handleRedeemPairCode(pc.input)
-      })
-    ]),
-    pc.status
-      ? el("div", { class: `pairing-status ${pc.status.kind}`, text: pc.status.text })
-      : null
+    ])
   ]);
 }
 
 function renderPairingCard() {
   const myHandle = getMyActiveHandle();
   const coupleId = (state.profile?.coupleId || "").trim();
-  const partnerLabel = [state.profile?.girlfriendName, state.profile?.partnerHandle].filter(Boolean).join(" · ");
+  const partnerLabel = [state.profile?.girlfriendName, formatHandleDisplay(state.profile?.partnerHandle || "")].filter(Boolean).join(" · ");
 
   if (!state.fb || !state.user) {
     return el("section", { id: "pairing-card", class: "card stack-sm" }, [
@@ -8893,16 +9235,16 @@ function renderPairingCard() {
     id: "pair-search-input",
     type: "text",
     class: "input",
-    maxlength: 20,
+    maxlength: 128,
     autocapitalize: "none",
     autocorrect: "off",
     spellcheck: "false",
     value: state.pairing.searchInput,
-    placeholder: t(state.lang, "pairSearchPlaceholder"),
+    placeholder: "@usuario o UID de tu pareja",
     oninput: (e) => {
-      const clean = sanitizeUsernameInput(e.target.value);
-      if (e.target.value !== clean) e.target.value = clean;
-      state.pairing.searchInput = clean;
+      const val = String(e.target.value || "").replace(/\s+/g, "");
+      if (e.target.value !== val) e.target.value = val;
+      state.pairing.searchInput = val;
     },
     onkeydown: (e) => {
       if (e.key === "Enter") {
@@ -8952,10 +9294,10 @@ function renderPairingCard() {
       ])
     ]) : null,
 
-    // 6-digit single-use pairing code (5 min) shared across App, Wear OS & Web
-    renderPairCodeBox(),
+    // Share own UID directly (zero expiring codes)
+    renderDirectUidShareBox(),
 
-    // v9.1 Challenge history summary & bidirectional screen invasion trigger
+    // Challenge history summary & bidirectional screen invasion trigger
     renderChallengeHistoryCard(),
 
     // Step 1: Create / update @usuario
@@ -9015,10 +9357,7 @@ function renderPairingCard() {
         )
       ]),
       el("div", { class: "row-gap" }, [
-        el("div", { class: "pairing-at-wrap" }, [
-          el("span", { class: "at-prefix", text: "@" }),
-          searchInput
-        ]),
+        searchInput,
         el("button", {
           type: "button",
           class: "btn btn-primary btn-sm",
@@ -9239,13 +9578,15 @@ function renderSettingsView() {
   });
 
   const isCurrentDark = Boolean(resolveThemeState(state.themePrefs).isDark);
+  const preservedDarkPresets = new Set(["fallout_vault3", "spider_verse_red", "symbiote_black"]);
+  const isPreservedDarkPreset = preservedDarkPresets.has(state.themePrefs.themePreset);
   const darkModeToggle = el("input", {
     type: "checkbox",
-    checked: isCurrentDark || state.themePrefs.themePreset === "fallout_vault3",
+    checked: isCurrentDark || isPreservedDarkPreset,
     "data-testid": "settings_dark_mode_switch",
     onchange: (e) => {
       const enabled = e.target.checked;
-      if (state.themePrefs.themePreset === "fallout_vault3" && enabled) {
+      if (enabled && (isCurrentDark || isPreservedDarkPreset)) {
         applyAndSyncThemePrefs(state.themePrefs, {
           syncCloud: true,
           playSfx: true,
@@ -9266,9 +9607,9 @@ function renderSettingsView() {
 
   const selfStatusSettings = getSelfMemberStatus();
   const partnerStatusSettings = getPartnerMemberStatus();
-  const cachedSelfAv = loadCachedSelfAvatar();
-  const myAvB64 = selfStatusSettings?.avatarBase64 || cachedSelfAv?.avatarBase64 || null;
-  const myAvUrl = selfStatusSettings?.photoUrl || cachedSelfAv?.photoUrl || null;
+  const unifiedSelfSettings = getUnifiedSelfAvatar();
+  const myAvB64 = unifiedSelfSettings.avatarBase64;
+  const myAvUrl = unifiedSelfSettings.photoUrl;
   const myNameForAv = state.user?.displayName || state.profile?.boyfriendName || "Tú";
   const avatarFileInput = el("input", {
     type: "file",
@@ -9309,7 +9650,7 @@ function renderSettingsView() {
       role: "button",
       tabindex: "0",
       "data-testid": "settings_version_eyebrow",
-      text: "AMOR DIARIO · 9.4",
+      text: "AMOR DIARIO · 9.5",
       onclick: () => registerEasterEggVersionTap(),
       onkeydown: (e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -9445,22 +9786,22 @@ function renderSettingsView() {
     // Exact Android Themes & Visual Style card (SettingsScreen.kt)
     el("section", { class: "card stack-md", "data-settings-cat": "estilo" }, [
       el("div", {}, [
-        el("h3", { class: "card-title", text: `🎨 Temas y Estilo Visual (${THEME_PRESETS.length})` }),
+        el("h3", { class: "card-title", text: `${t(state.lang, "themesTitle") || "🎨 Temas y Estilo Visual"} (${THEME_PRESETS.length})` }),
         el("p", {
           class: "card-subtitle",
           style: { color: "var(--primary)", fontWeight: "600", marginTop: "3px" },
-          text: `Actual: ${currentTheme.emoji} ${currentTheme.displayName} · ${currentTheme.subtitle}`
+          text: `${t(state.lang, "themesCurrentLabel") || "Actual"}: ${currentTheme.emoji} ${currentTheme.displayName} · ${currentTheme.subtitle}`
         })
       ]),
 
-      // Dedicated Dark Mode switch (>= 48px target, preserves fallout_vault3)
+      // Dedicated Dark Mode switch (>= 48px target, preserves special dark themes)
       el("div", { class: "toggle-row", style: { minHeight: "56px" } }, [
         el("div", { style: { minWidth: "0", flex: "1 1 auto" } }, [
           el("div", { style: { fontWeight: "700" }, text: isCurrentDark ? "🌙 Modo oscuro activo" : "☀️ Modo claro activo" }),
           el("div", {
             style: { fontSize: "0.8rem", color: "var(--text-muted)" },
-            text: state.themePrefs.themePreset === "fallout_vault3"
-              ? "Tema Pip-Boy conserva su estética oscura retro"
+            text: isPreservedDarkPreset
+              ? `${currentTheme.displayName} conserva su estética oscura especial`
               : "Persistido en localStorage y sincronizado sin pisar temas especiales"
           })
         ]),
@@ -9470,7 +9811,7 @@ function renderSettingsView() {
         ])
       ]),
 
-      // Quick 1-tap toggle across the 4 core Android visual modes
+      // Quick 1-tap toggle across core & special Android visual modes
       el("div", { class: "theme-scroll-row" }, QUICK_THEME_CHIPS.map((q) =>
         el("button", {
           type: "button",
@@ -9481,12 +9822,12 @@ function renderSettingsView() {
         })
       )),
 
-      // Category filter chips (Todos (20), Pareja, Paisajes, Videojuegos, Animalitos)
+      // Category filter chips (Todos (25), Especiales, Pareja, Paisajes, Videojuegos, Animalitos)
       el("div", { class: "theme-scroll-row" }, [
         el("button", {
           type: "button",
           class: `chip ${state.themeFilter === null ? "active" : ""}`,
-          text: `Todos (${THEME_PRESETS.length})`,
+          text: `${t(state.lang, "themesAll") || "Todos"} (${THEME_PRESETS.length})`,
           onclick: () => {
             state.themeFilter = null;
             render();
@@ -9496,7 +9837,7 @@ function renderSettingsView() {
           el("button", {
             type: "button",
             class: `chip ${state.themeFilter === cat.key ? "active" : ""}`,
-            text: `${cat.emoji} ${cat.title}`,
+            text: `${cat.emoji} ${t(state.lang, `themeCat_${cat.key}`) || cat.title}`,
             onclick: () => {
               state.themeFilter = state.themeFilter === cat.key ? null : cat.key;
               render();
@@ -9510,6 +9851,11 @@ function renderSettingsView() {
         const active = state.themePrefs.themePreset === preset.key;
         const cat = getCategoryMeta(preset.category);
         const toneTag = getToneTag(preset);
+        const toneLabel = toneTag === "Especial"
+          ? (t(state.lang, "themesToneSpecial") || toneTag)
+          : toneTag === "Oscuro"
+            ? (t(state.lang, "themesToneDark") || toneTag)
+            : (t(state.lang, "themesToneLight") || toneTag);
         return el("button", {
           type: "button",
           class: `theme-card ${active ? "active" : ""}`,
@@ -9519,7 +9865,7 @@ function renderSettingsView() {
           el("span", { class: "theme-swatch", style: { background: preset.swatch } }),
           el("div", { class: "theme-card-meta" }, [
             el("div", { class: "theme-card-name", text: `${preset.emoji} ${preset.displayName}` }),
-            el("div", { class: "theme-card-tone", text: `${cat.title} · ${toneTag}` })
+            el("div", { class: "theme-card-tone", text: `${t(state.lang, `themeCat_${cat.key}`) || cat.title} · ${toneLabel}` })
           ])
         ]);
       })),
@@ -9745,6 +10091,56 @@ function renderSettingsView() {
                 }
               } catch { /* ignore */ }
               scheduleNextWindDownCheckWeb();
+              render();
+            }
+          }) : null
+        ]);
+      })(),
+
+      (() => {
+        const perm = getWebNotificationPermission();
+        const statusLabel = perm === "granted"
+          ? (state.lang === "en" ? "Allowed (foreground & background)" : "Permitidas (abierta y en segundo plano)")
+          : perm === "denied"
+            ? (state.lang === "en" ? "Blocked in browser settings" : "Bloqueadas en el navegador")
+            : perm === "unsupported"
+              ? (state.lang === "en" ? "Not supported in this browser" : "No compatible en este navegador")
+              : (state.lang === "en" ? "Permission pending" : "Permiso pendiente");
+        return el("div", { class: "toggle-row", "data-settings-row-cat": "sonido", style: { flexDirection: "column", alignItems: "stretch", gap: "8px" } }, [
+          el("div", { class: "row-between", style: { gap: "10px", alignItems: "center" } }, [
+            el("div", { style: { minWidth: "0", flex: "1 1 auto" } }, [
+              el("div", { style: { fontWeight: "700" }, text: state.lang === "en" ? "🔔 Web message & event alerts" : "🔔 Notificaciones web (mensajes y eventos)" }),
+              el("div", { style: { fontSize: "0.8rem", color: "var(--text-muted)" }, text: statusLabel })
+            ]),
+            el("label", { class: "switch" }, [
+              el("input", {
+                type: "checkbox",
+                checked: Boolean(state.prefs.webNotificationsEnabled),
+                "data-testid": "settings_web_notif_switch",
+                onchange: async (e) => {
+                  const enabled = e.target.checked;
+                  state.prefs.webNotificationsEnabled = enabled;
+                  savePrefs(state.prefs);
+                  if (enabled && getWebNotificationPermission() === "default" && typeof Notification !== "undefined") {
+                    await Notification.requestPermission().catch(() => {});
+                  }
+                  render();
+                }
+              }),
+              el("span", { class: "slider" })
+            ])
+          ]),
+          state.prefs.webNotificationsEnabled && perm === "default" ? el("button", {
+            type: "button",
+            class: "btn btn-soft",
+            "data-testid": "settings_web_notif_perm_btn",
+            text: state.lang === "en" ? "Allow browser notifications" : "Permitir notificaciones en el navegador",
+            onclick: async () => {
+              try {
+                if (typeof Notification !== "undefined") {
+                  await Notification.requestPermission();
+                }
+              } catch { /* ignore */ }
               render();
             }
           }) : null
@@ -10150,7 +10546,7 @@ function renderModal() {
 }
 
 // ---------------------------------------------------------------------------
-// Discreet Optional Easter Egg (v9.4 — local-only, zero Firebase impact)
+// Discreet Optional Easter Egg (v9.5 — local-only, zero Firebase impact)
 // ---------------------------------------------------------------------------
 const EASTER_EGG_STORAGE_KEY = "amordiario_easter_egg_v1";
 const EASTER_EGG_DEFAULT_KEYWORD = "tiramisu";
@@ -10276,10 +10672,10 @@ function buildEasterEggModal() {
     class: "modal-panel stack-md",
     role: "dialog",
     "aria-modal": "true",
-    "aria-label": "Rincón secreto 9.4"
+    "aria-label": "Rincón secreto 9.5"
   }, [
     el("div", { class: "stack-xs" }, [
-      el("h3", { class: "card-title", text: "✨ Rincón secreto · 9.4" }),
+      el("h3", { class: "card-title", text: "✨ Rincón secreto · 9.5" }),
       el("p", {
         class: "card-subtitle",
         text: "“Las pequeñas chispas que solo ustedes entienden también iluminan este lugar.”"
@@ -10632,7 +11028,7 @@ syncAnimationDataset();
 installAudioUnlock();
 window.addEventListener("pagehide", stopAllAudio);
 ambientBg.start();
-runEntrySplash(state.themePrefs.themePreset, "v9.4");
+runEntrySplash(state.themePrefs.themePreset, "v9.5");
 playSound("WELCOME");
 render();
 
@@ -10739,9 +11135,17 @@ function syncVisualViewportForKeyboard() {
     }
   }
 }
+let _vvRafId = 0;
+function scheduleSyncVisualViewport() {
+  if (_vvRafId) return;
+  _vvRafId = requestAnimationFrame(() => {
+    _vvRafId = 0;
+    syncVisualViewportForKeyboard();
+  });
+}
 if (window.visualViewport) {
-  window.visualViewport.addEventListener("resize", syncVisualViewportForKeyboard);
-  window.visualViewport.addEventListener("scroll", syncVisualViewportForKeyboard);
+  window.visualViewport.addEventListener("resize", scheduleSyncVisualViewport);
+  window.visualViewport.addEventListener("scroll", scheduleSyncVisualViewport);
 }
 window.addEventListener("resize", syncVisualViewportForKeyboard);
 window.addEventListener("orientationchange", () => setTimeout(syncVisualViewportForKeyboard, 180));

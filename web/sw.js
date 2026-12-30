@@ -1,11 +1,11 @@
-// Service Worker — Amor Diario Web 9.4
+// Service Worker — Amor Diario Web 9.5
 // Estrategia de bajo consumo de datos para despliegue estático (Cloudflare Pages / Workers):
 // - Shell estático ligero precargado en install.
 // - Cache-first para recursos estáticos (fonts/, icons/, sounds/, CSS, JS y tokens de temas).
-// - Network-first con respaldo en caché para navegación HTML (evita quedarse pegado en 9.1).
+// - Network-first con respaldo en caché para navegación HTML (evita quedarse pegado en versiones viejas).
 // - Network-only (sin cachear) para Auth y sincronización en tiempo real.
 
-const CACHE_VERSION = "9.4.0";
+const CACHE_VERSION = "9.5.0";
 const SHELL_CACHE = `amor-diario-shell-v${CACHE_VERSION}`;
 const MEDIA_CACHE = `amor-diario-media-v${CACHE_VERSION}`;
 const VALID_CACHES = new Set([SHELL_CACHE, MEDIA_CACHE]);
@@ -14,23 +14,22 @@ const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./styles.css?v=9.4.0",
-  "./tema.css?v=9.4.0",
+  "./styles.css?v=9.5.0",
+  "./tema.css?v=9.5.0",
   "./styles.css",
   "./tema.css",
   "./themes.js",
   "./effects.js",
-  "./pair-code.js",
   "./chat-extras.js",
   "./games.js",
   "./couple.js",
-  "./app.js?v=9.4.0",
+  "./app.js?v=9.5.0",
   "./app.js",
   "./i18n.js",
   "./firebase-config.js",
-  "./dibujo.js?v=9.4.0",
+  "./dibujo.js?v=9.5.0",
   "./dibujo.js",
-  "./mascota.js?v=9.4.0",
+  "./mascota.js?v=9.5.0",
   "./mascota.js",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -116,7 +115,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Navegación HTML: network-first para asegurar que 9.4 siempre reemplace 9.1
+  // Navegación HTML: network-first para asegurar que 9.5 siempre reemplace versiones anteriores
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request, { cache: "no-cache" })
@@ -157,18 +156,47 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    const rawText = event.data ? String(event.data.text() || "") : "";
+    payload = { body: rawText };
+  }
+  const notif = payload.notification || payload;
+  const title = String(notif.title || "Amor Diario 💌").slice(0, 80);
+  const body = String(notif.body || "Tienes una novedad de tu pareja.").slice(0, 220);
+  const tab = String(payload.data?.tab || notif.data?.tab || "chat").slice(0, 24);
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      tag: String(payload.data?.tag || `amor-push-${tab}`).slice(0, 64),
+      icon: "./icons/icon-192.png",
+      badge: "./icons/icon-192.png",
+      data: { url: "./", tab }
+    })
+  );
+});
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || "./";
+  const data = event.notification.data || {};
+  const targetUrl = data.url || "./";
+  const targetTab = typeof data.tab === "string" ? data.tab : "";
   event.waitUntil(
-    clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (windowClients) => {
       for (const client of windowClients) {
         if (client.url.startsWith(self.location.origin) && "focus" in client) {
+          if (targetTab) {
+            client.postMessage({ type: "AMOR_NAV_TAB", tab: targetTab });
+          }
           return client.focus();
         }
       }
       if (clients.openWindow) {
-        return clients.openWindow(targetUrl);
+        const nextUrl = targetTab ? `${targetUrl}#tab=${encodeURIComponent(targetTab)}` : targetUrl;
+        return clients.openWindow(nextUrl);
       }
       return undefined;
     })

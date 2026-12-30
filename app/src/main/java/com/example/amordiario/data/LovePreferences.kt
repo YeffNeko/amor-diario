@@ -85,10 +85,6 @@ class LovePreferences(private val context: Context) {
         val WEEKLY_GOAL_CACHE = stringPreferencesKey("weekly_goal_cache")
         val CAPSULES_CACHE = stringPreferencesKey("capsules_cache")
         val TREE_TAB_VISIBILITY = stringPreferencesKey("tree_tab_visibility")
-        val ACTIVE_PAIR_CODE = stringPreferencesKey("active_pair_code")
-        val ACTIVE_PAIR_CODE_COUPLE_ID = stringPreferencesKey("active_pair_code_couple_id")
-        val ACTIVE_PAIR_CODE_EXPIRES_MS = longPreferencesKey("active_pair_code_expires_ms")
-        val ACTIVE_PAIR_CODE_OWNER_UID = stringPreferencesKey("active_pair_code_owner_uid")
         val LAST_PAIRED_COUPLE_ID = stringPreferencesKey("last_paired_couple_id")
         val WATCH_PAIRED = booleanPreferencesKey("watch_paired")
         val WATCH_PAIRED_UID = stringPreferencesKey("watch_paired_uid")
@@ -735,23 +731,8 @@ class LovePreferences(private val context: Context) {
         }
     }
 
-    val activePairCodeFlow: Flow<ActivePairCodeState?> = context.loveDataStore.data.map { prefs ->
-        val code = prefs[Keys.ACTIVE_PAIR_CODE].orEmpty()
-        val coupleId = prefs[Keys.ACTIVE_PAIR_CODE_COUPLE_ID].orEmpty()
-        val expiresMs = prefs[Keys.ACTIVE_PAIR_CODE_EXPIRES_MS] ?: 0L
-        if (PairCodeHelper.isValidCode(code) && expiresMs > 0L) {
-            ActivePairCodeState(code = code, coupleId = coupleId, expiresAtMillis = expiresMs, used = false)
-        } else {
-            null
-        }
-    }
-
     val lastPairedCoupleIdFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
         prefs[Keys.LAST_PAIRED_COUPLE_ID].orEmpty()
-    }
-
-    val activePairCodeOwnerUidFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
-        prefs[Keys.ACTIVE_PAIR_CODE_OWNER_UID].orEmpty()
     }
 
     val watchPairedFlow: Flow<Boolean> = context.loveDataStore.data.map { prefs ->
@@ -768,33 +749,6 @@ class LovePreferences(private val context: Context) {
 
     val watchLastSyncMsFlow: Flow<Long> = context.loveDataStore.data.map { prefs ->
         prefs[Keys.WATCH_LAST_SYNC_MS] ?: 0L
-    }
-
-    suspend fun saveActivePairCode(
-        code: String,
-        coupleId: String,
-        expiresAtMillis: Long,
-        ownerUid: String = ""
-    ) {
-        context.loveDataStore.edit { prefs ->
-            prefs[Keys.ACTIVE_PAIR_CODE] = PairCodeHelper.sanitizeInput(code)
-            prefs[Keys.ACTIVE_PAIR_CODE_COUPLE_ID] = coupleId.trim()
-            prefs[Keys.ACTIVE_PAIR_CODE_EXPIRES_MS] = expiresAtMillis
-            if (ownerUid.isNotBlank()) {
-                prefs[Keys.ACTIVE_PAIR_CODE_OWNER_UID] = ownerUid.trim()
-            } else {
-                prefs.remove(Keys.ACTIVE_PAIR_CODE_OWNER_UID)
-            }
-        }
-    }
-
-    suspend fun clearActivePairCode() {
-        context.loveDataStore.edit { prefs ->
-            prefs.remove(Keys.ACTIVE_PAIR_CODE)
-            prefs.remove(Keys.ACTIVE_PAIR_CODE_COUPLE_ID)
-            prefs.remove(Keys.ACTIVE_PAIR_CODE_EXPIRES_MS)
-            prefs.remove(Keys.ACTIVE_PAIR_CODE_OWNER_UID)
-        }
     }
 
     suspend fun saveLastPairedCoupleId(coupleId: String) {
@@ -842,7 +796,7 @@ class LovePreferences(private val context: Context) {
 
     suspend fun cachePartnerAvatar(avatarBase64: String?, photoUrl: String?) {
         context.loveDataStore.edit { prefs ->
-            val safeB64 = avatarBase64?.take(120_000)?.ifBlank { null }
+            val safeB64 = avatarBase64?.trim()?.takeIf { it.isNotBlank() && it.length <= 120_000 }
             val safeUrl = photoUrl?.trim()?.take(500)?.ifBlank { null }
             if (safeB64 != null) prefs[Keys.PARTNER_AVATAR_BASE64] = safeB64
             else prefs.remove(Keys.PARTNER_AVATAR_BASE64)
@@ -861,12 +815,47 @@ class LovePreferences(private val context: Context) {
 
     suspend fun cacheSelfAvatar(avatarBase64: String?, photoUrl: String?) {
         context.loveDataStore.edit { prefs ->
-            val safeB64 = avatarBase64?.take(120_000)?.ifBlank { null }
+            val safeB64 = avatarBase64?.trim()?.takeIf { it.isNotBlank() && it.length <= 120_000 }
             val safeUrl = photoUrl?.trim()?.take(500)?.ifBlank { null }
             if (safeB64 != null) prefs[Keys.SELF_AVATAR_BASE64] = safeB64
             else prefs.remove(Keys.SELF_AVATAR_BASE64)
             if (safeUrl != null) prefs[Keys.SELF_PHOTO_URL] = safeUrl
             else prefs.remove(Keys.SELF_PHOTO_URL)
+        }
+    }
+
+    /**
+     * Clears cached room/session artifacts on room switch or sign-out so stale avatars,
+     * outbox items, or old pair codes never bleed into a new room or account.
+     */
+    suspend fun clearSessionAndRoomCaches(
+        clearSelfAvatar: Boolean = false,
+        clearPairState: Boolean = false
+    ) {
+        context.loveDataStore.edit { prefs ->
+            prefs.remove(Keys.PARTNER_AVATAR_BASE64)
+            prefs.remove(Keys.PARTNER_PHOTO_URL)
+            prefs.remove(Keys.CHRISTMAS_TREE_CONFIG_CACHE)
+            prefs.remove(Keys.CHRISTMAS_GIFTS_CACHE)
+            prefs.remove(Keys.WEEKLY_GOAL_CACHE)
+            prefs.remove(Keys.CAPSULES_CACHE)
+            prefs.remove(Keys.CHAT_BG_PATH)
+            prefs.remove(Keys.CHAT_BG_PRESET)
+            prefs.remove(Keys.CHAT_BG_UPDATED_AT_MS)
+            prefs.remove(Keys.CHAT_BG_AUTHOR_NAME)
+            prefs.remove(Keys.CHAT_OUTBOX_JSON)
+            prefs.remove(Keys.PET_PENDING_OPS_JSON)
+            if (clearSelfAvatar) {
+                prefs.remove(Keys.SELF_AVATAR_BASE64)
+                prefs.remove(Keys.SELF_PHOTO_URL)
+            }
+            if (clearPairState) {
+                prefs.remove(Keys.LAST_PAIRED_COUPLE_ID)
+                prefs.remove(Keys.WATCH_PAIRED)
+                prefs.remove(Keys.WATCH_PAIRED_UID)
+                prefs.remove(Keys.WATCH_PAIRED_COUPLE_ID)
+                prefs.remove(Keys.WATCH_LAST_SYNC_MS)
+            }
         }
     }
 

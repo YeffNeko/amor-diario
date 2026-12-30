@@ -7,7 +7,9 @@ import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.Normalizer
 import java.util.Date
+import java.util.Locale
 
 enum class BondMode(
     val key: String,
@@ -360,46 +362,82 @@ object PetReactionHelper {
 
 
 object HandleHelper {
+    private val COMBINING_MARKS_REGEX = Regex("\\p{Mn}+")
+
+    private fun stripDiacritics(raw: String): String {
+        val decomposed = Normalizer.normalize(raw, Normalizer.Form.NFD)
+        return COMBINING_MARKS_REGEX.replace(decomposed, "")
+    }
+
     fun normalizeHandleKey(raw: String): String {
-        val cleaned = raw.trim().removePrefix("@").lowercase()
+        val cleaned = stripDiacritics(raw)
+            .trim()
+            .dropWhile { it == '@' || it.isWhitespace() }
+            .replace(Regex("\\s+"), "")
+            .lowercase(Locale.ROOT)
             .replace(Regex("[^a-z0-9_]"), "")
         return cleaned.take(32)
     }
 
+    /**
+     * Returns UI display label with a single leading `@` in lowercase (preserving valid dots),
+     * while preserving `uid:...` fallback labels without prepending `@`.
+     */
     fun formatHandleDisplay(raw: String): String {
-        val trimmed = raw.trim().removePrefix("@").replace(Regex("[^a-zA-Z0-9_]"), "")
-        return if (trimmed.isBlank()) "@Amor26" else "@${trimmed.take(32)}"
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return ""
+        if (trimmed.startsWith("uid:", ignoreCase = true)) {
+            return "uid:${trimmed.substring(4).trim().take(28)}"
+        }
+        val clean = UsernameHelper.sanitizeFallback(trimmed)
+        if (clean.isNotBlank()) return "@$clean"
+        val legacy = normalizeHandleKey(trimmed)
+        return if (legacy.isNotBlank()) "@$legacy" else ""
     }
 
     fun buildDefaultHandleCandidate(name: String, uid: String, attempt: Int = 0): String {
-        val base = name.trim()
-            .split(" ")
+        val base = stripDiacritics(name)
+            .trim()
+            .split(Regex("\\s+"))
             .firstOrNull()
             .orEmpty()
             .replace(Regex("[^a-zA-Z0-9]"), "")
+            .lowercase(Locale.ROOT)
             .take(14)
-            .ifBlank { "Amor" }
+            .ifBlank { "amor" }
         val digits = ((uid.hashCode() and 0x7FFFFFFF) % 90 + 10 + attempt * 7) % 100
         val suffix = if (attempt <= 1) "$digits" else "${digits}${attempt}"
-        return "@${base.replaceFirstChar { it.uppercase() }}$suffix"
+        return "$base$suffix"
     }
 }
 
 object UsernameHelper {
     private val VALID_REGEX = Regex("^[a-z0-9._]+$")
+    private val COMBINING_MARKS_REGEX = Regex("\\p{Mn}+")
 
+    private fun stripDiacritics(raw: String): String {
+        val decomposed = Normalizer.normalize(raw, Normalizer.Form.NFD)
+        return COMBINING_MARKS_REGEX.replace(decomposed, "")
+    }
+
+    /**
+     * Canonical storage/lookup normalizer: strips accents, leading `@` and whitespace,
+     * removes internal whitespace, and lowercases using Locale.ROOT.
+     * Does NOT silently drop invalid punctuation so validationError() can reject it explicitly.
+     */
     fun normalize(raw: String): String {
-        return raw.trim()
+        return stripDiacritics(raw)
+            .trim()
             .dropWhile { it == '@' || it.isWhitespace() }
             .replace(Regex("\\s+"), "")
-            .lowercase()
+            .lowercase(Locale.ROOT)
     }
 
     fun sanitizeInput(raw: String): String {
-        return raw
+        return stripDiacritics(raw)
             .dropWhile { it == '@' || it.isWhitespace() }
             .replace(Regex("\\s+"), "")
-            .lowercase()
+            .lowercase(Locale.ROOT)
             .take(20)
     }
 
@@ -412,7 +450,7 @@ object UsernameHelper {
 
     fun formatWithAt(raw: String): String {
         val clean = normalize(raw)
-        return if (clean.isBlank()) "@" else "@$clean"
+        return if (clean.isBlank()) "" else "@$clean"
     }
 
     fun isValidFormat(normalized: String): Boolean {
@@ -452,6 +490,7 @@ data class UserProfileDoc(
     val userId: String = "",
     val myLoveId: String = "",
     val username: String = "",
+    val usernameLower: String = "",
     val handle: String = "",
     val handleKey: String = "",
     val coupleId: String = "",
@@ -468,16 +507,19 @@ data class UserProfileDoc(
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun effectiveNormalizedUsername(): String {
-        val fromUsername = UsernameHelper.normalize(username)
-        if (UsernameHelper.isValidFormat(fromUsername)) return fromUsername
-        val fromHandle = UsernameHelper.normalize(handle)
-        if (UsernameHelper.isValidFormat(fromHandle)) return fromHandle
+        val candidates = listOf(username, usernameLower, handle, handleKey)
+        for (raw in candidates) {
+            val norm = UsernameHelper.normalize(raw)
+            if (UsernameHelper.isValidFormat(norm)) return norm
+        }
         return HandleHelper.normalizeHandleKey(handleKey)
+            .takeIf { it.length >= 3 }
+            .orEmpty()
     }
 
     fun effectiveHandleDisplay(): String {
         val norm = effectiveNormalizedUsername()
-        return if (norm.isNotBlank()) "@$norm" else handle
+        return if (norm.isNotBlank()) "@$norm" else HandleHelper.formatHandleDisplay(handle)
     }
 }
 

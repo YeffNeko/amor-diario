@@ -8,10 +8,9 @@
 -keep class com.google.android.recaptcha.** { *; }
 -keep class com.google.android.play.core.integrity.** { *; }
 
-# Keep Firestore / PairCode / Call models & reflection constructors
+# Keep Firestore / Call models & reflection constructors
 -keep @androidx.annotation.Keep class com.example.amordiario.data.** { *; }
 -keep @androidx.annotation.Keep class com.example.amordiario.call.** { *; }
--keep class com.example.amordiario.data.PairCodeDoc { *; }
 -keepclassmembers class com.example.amordiario.data.** {
     public <init>(...);
 }
