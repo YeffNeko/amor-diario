@@ -1,4 +1,4 @@
-// Configuración única de Firebase Web para Amor Diario (versión 9.4)
+// Configuración única de Firebase Web para Amor Diario (versión 9.5)
 // Mismo proyecto de Firebase que la app Android (com.example.amordiario).
 //
 // Opciones para configurar (en orden de prioridad):

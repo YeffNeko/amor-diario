@@ -829,6 +829,8 @@ function emptyBox(el, emoji, text) {
 export function renderCoupleView(ctx) {
   const {
     el, lang, cs, couple, profile, myUid, myName, partnerName, partnerHandle,
+    myAvatarBase64 = null, myPhotoUrl = null,
+    partnerAvatarBase64 = null, partnerPhotoUrl = null,
     isLinked, daysTogether, anniversaryMillis, reunionMillis,
     memories, blindQuestions, recipes, wishlist, sleepLogs,
     nowMs, toast, rerender,
@@ -899,11 +901,43 @@ export function renderCoupleView(ctx) {
         ? ct(lang, "reunionToday")
         : ct(lang, "reunionIn").replace("{d}", String(reunionDays));
 
+  const makeHeroAvatar = (name, b64, url, testId, overlap = false) => {
+    const initial = (String(name || "💞").trim()[0] || "💞").toUpperCase();
+    const cleanB64 = typeof b64 === "string" ? b64.replace(/\s+/g, "").replace(/^data:image\/[^;]+;base64,/i, "") : "";
+    const validUrl = !cleanB64 && typeof url === "string" && /^https?:\/\//i.test(url) ? url.trim() : "";
+    const content = cleanB64
+      ? el("img", { src: `data:image/jpeg;base64,${cleanB64}`, alt: `Avatar de ${name || ""}`, style: { width: "100%", height: "100%", objectFit: "cover", objectPosition: "center", borderRadius: "50%" }, onerror: (e) => { e.target.replaceWith(document.createTextNode(initial)); } })
+      : validUrl
+        ? el("img", { src: validUrl, alt: `Avatar de ${name || ""}`, style: { width: "100%", height: "100%", objectFit: "cover", objectPosition: "center", borderRadius: "50%" }, onerror: (e) => { e.target.replaceWith(document.createTextNode(initial)); } })
+        : el("span", { text: initial });
+    return el("div", {
+      class: "chat-avatar sm",
+      "data-testid": testId,
+      style: {
+        width: "36px",
+        height: "36px",
+        minWidth: "36px",
+        minHeight: "36px",
+        aspectRatio: "1 / 1",
+        borderRadius: "50%",
+        flexShrink: "0",
+        marginLeft: overlap ? "-10px" : "0",
+        border: "2px solid var(--surface)"
+      }
+    }, [content]);
+  };
+
   const headerCard = el("div", { class: "card couple-hero" }, [
     el("div", { class: "couple-hero-top" }, [
-      el("div", {}, [
-        el("h2", { class: "couple-hero-title", text: `${isFriends ? "🤝" : "💞"} ${ct(lang, "title")}` }),
-        el("div", { class: "muted", text: `${myName} & ${partnerName}${partnerHandle ? ` (${partnerHandle})` : ""}` })
+      el("div", { style: { display: "flex", alignItems: "center", gap: "10px", minWidth: "0", flex: "1 1 auto" } }, [
+        el("div", { style: { display: "flex", alignItems: "center", flexShrink: "0" } }, [
+          makeHeroAvatar(myName, myAvatarBase64, myPhotoUrl, "couple_self_avatar", false),
+          makeHeroAvatar(partnerName, partnerAvatarBase64, partnerPhotoUrl, "couple_partner_avatar", true)
+        ]),
+        el("div", { style: { minWidth: "0", flex: "1 1 auto" } }, [
+          el("h2", { class: "couple-hero-title", text: `${isFriends ? "🤝" : "💞"} ${ct(lang, "title")}` }),
+          el("div", { class: "muted", style: { overflowWrap: "anywhere" }, text: `${myName} & ${partnerName}${partnerHandle ? ` (${partnerHandle})` : ""}` })
+        ])
       ]),
       el("div", { class: "couple-hero-badges" }, [
         el("span", {
@@ -1317,7 +1351,22 @@ function renderPetTab(ctx) {
               rerender();
             }
           }, [el("span", { text: `🛍️ ${ct(lang, "petShop")}` })])
-        ])
+        ]),
+    el("button", {
+      type: "button",
+      class: "btn btn-soft",
+      "data-testid": "pet_open_full_panel_btn",
+      style: { width: "100%", marginTop: "6px" },
+      onclick: () => {
+        const opened = window.__amorPetBridge?.openPanel?.();
+        if (!opened) {
+          playSound("ERROR");
+          triggerPetBubble(cs, "Sincronizando mascota… intenta en un segundo 🐾", "bounce", rerender);
+        } else {
+          playSound("CARD_OPEN");
+        }
+      }
+    }, [el("span", { text: pet.status === "deceased" ? "🕊️ Adoptar mascota (Vista completa)" : `🐾 Abrir ${pet.name} (Vista completa)` })])
   ]);
 
   const children = [mainCard];

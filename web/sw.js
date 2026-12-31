@@ -5,7 +5,7 @@
 // - Network-first con respaldo en caché para navegación HTML (evita quedarse pegado en versiones viejas).
 // - Network-only (sin cachear) para Auth y sincronización en tiempo real.
 
-const CACHE_VERSION = "9.5.0";
+const CACHE_VERSION = "9.5.2-ios";
 const SHELL_CACHE = `amor-diario-shell-v${CACHE_VERSION}`;
 const MEDIA_CACHE = `amor-diario-media-v${CACHE_VERSION}`;
 const VALID_CACHES = new Set([SHELL_CACHE, MEDIA_CACHE]);
@@ -14,8 +14,8 @@ const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./styles.css?v=9.5.0",
-  "./tema.css?v=9.5.0",
+  "./styles.css?v=9.5.2-ios",
+  "./tema.css?v=9.5.2-ios",
   "./styles.css",
   "./tema.css",
   "./themes.js",
@@ -23,13 +23,13 @@ const APP_SHELL = [
   "./chat-extras.js",
   "./games.js",
   "./couple.js",
-  "./app.js?v=9.5.0",
+  "./app.js?v=9.5.2-ios",
   "./app.js",
   "./i18n.js",
   "./firebase-config.js",
-  "./dibujo.js?v=9.5.0",
+  "./dibujo.js?v=9.5.2-ios",
   "./dibujo.js",
-  "./mascota.js?v=9.5.0",
+  "./mascota.js?v=9.5.2-ios",
   "./mascota.js",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -168,10 +168,14 @@ self.addEventListener("push", (event) => {
   const title = String(notif.title || "Amor Diario 💌").slice(0, 80);
   const body = String(notif.body || "Tienes una novedad de tu pareja.").slice(0, 220);
   const tab = String(payload.data?.tab || notif.data?.tab || "chat").slice(0, 24);
+  const tag = String(payload.data?.tag || `amor-push-${tab}`).slice(0, 64);
+  const silent = Boolean(payload.data?.silent === "true" || notif.silent);
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
-      tag: String(payload.data?.tag || `amor-push-${tab}`).slice(0, 64),
+      tag,
+      renotify: false,
+      silent,
       icon: "./icons/icon-192.png",
       badge: "./icons/icon-192.png",
       data: { url: "./", tab }

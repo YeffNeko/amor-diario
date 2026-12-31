@@ -1,12 +1,17 @@
 package com.example.amordiario.wear
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +25,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
@@ -82,6 +90,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private enum class WearSection {
@@ -100,6 +111,7 @@ class WearMainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WearLinkNotificationHelper.ensureChannel(applicationContext)
         WearStateStore.load(applicationContext)
         WearStateStore.syncFromDataLayer(applicationContext)
         handleTileSectionIntent(intent)
@@ -588,68 +600,217 @@ private fun WearAmorWatchApp(
     }
 
     var linkLocalNote by remember { mutableStateOf<String?>(null) }
+    var hasLinkNotifPermission by remember {
+        mutableStateOf(WearLinkNotificationHelper.hasNotificationPermission(context))
+    }
+    val linkNotifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasLinkNotifPermission = granted
+        linkLocalNote = context.getString(
+            if (granted) R.string.wear_link_notif_enabled_note
+            else R.string.wear_link_notif_denied_note
+        )
+    }
 
-    AppScaffold {
-        val columnState = rememberTransformingLazyColumnState()
-        val transformationSpec = rememberTransformationSpec()
+    val layoutDirection = LocalLayoutDirection.current
+    val heroDateText = remember(nowMillis) {
+        SimpleDateFormat("EEE d MMM", Locale.getDefault())
+            .format(Date(nowMillis))
+            .uppercase(Locale.getDefault())
+    }
 
-        ScreenScaffold(scrollState = columnState) { contentPadding ->
-            TransformingLazyColumn(
-                state = columnState,
-                contentPadding = contentPadding,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                if (currentSection != WearSection.SUMMARY) {
-                    item {
-                        FilledTonalButton(
-                            onClick = { currentSection = WearSection.SUMMARY },
-                            transformation = SurfaceTransformation(transformationSpec),
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = stringResource(R.string.wear_back)
-                                )
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .transformedHeight(this, transformationSpec)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.wear_back_home),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        AppScaffold {
+            val columnState = rememberTransformingLazyColumnState()
+            val transformationSpec = rememberTransformationSpec()
 
-                when (currentSection) {
-                    WearSection.SUMMARY -> {
+            ScreenScaffold(scrollState = columnState) { contentPadding ->
+                val safeContentPadding = PaddingValues(
+                    start = maxOf(contentPadding.calculateLeftPadding(layoutDirection), 12.dp),
+                    top = maxOf(contentPadding.calculateTopPadding(), 24.dp),
+                    end = maxOf(contentPadding.calculateRightPadding(layoutDirection), 12.dp),
+                    bottom = maxOf(contentPadding.calculateBottomPadding(), 32.dp)
+                )
+                TransformingLazyColumn(
+                    state = columnState,
+                    contentPadding = safeContentPadding,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    if (currentSection != WearSection.SUMMARY) {
                         item {
-                            ListHeader(
+                            FilledTonalButton(
+                                onClick = { currentSection = WearSection.SUMMARY },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = stringResource(R.string.wear_back)
+                                    )
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .transformedHeight(this, transformationSpec),
-                                transformation = SurfaceTransformation(transformationSpec)
+                                    .transformedHeight(this, transformationSpec)
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = stringResource(R.string.wear_back_home),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    when (currentSection) {
+                        WearSection.SUMMARY -> {
+                            item {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp, bottom = 2.dp, start = 8.dp, end = 8.dp)
+                                ) {
                                     Text(
-                                        text = snapshot.coupleTitle,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "${snapshot.partnerPresenceLabel.ifBlank { stringResource(R.string.wear_connected_default) }} · $statusFreshnessText",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = heroDateText,
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.secondary,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isOfflineOrUnsynced) MaterialTheme.colorScheme.onSurfaceVariant
+                                                    else MaterialTheme.colorScheme.primary
+                                                )
+                                        )
+                                        Text(
+                                            text = snapshot.coupleTitle,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = "${snapshot.partnerPresenceLabel.ifBlank { stringResource(R.string.wear_connected_default) }} · $statusFreshnessText",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
                                 }
                             }
-                        }
+
+                            item {
+                                Card(
+                                    onClick = { currentSection = WearSection.STATUS },
+                                    transformation = SurfaceTransformation(transformationSpec),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .transformedHeight(this, transformationSpec)
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.Bottom,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Text(
+                                                text = snapshot.daysTogether.coerceAtLeast(1L).toString(),
+                                                style = MaterialTheme.typography.titleLarge.copy(
+                                                    fontSize = 26.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.wear_days_label_short),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(bottom = 3.dp),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(0.84f)
+                                                .height(1.dp)
+                                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f))
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceEvenly
+                                        ) {
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    text = "🔥 ${snapshot.sharedStreak.coerceAtLeast(0L)}d",
+                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.secondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.wear_streak_label_short),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    text = "✈ ${snapshot.daysToReunion.coerceAtLeast(0L)}d",
+                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.wear_reunion_label_short),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
 
                         // Quick shortcuts block (Quick Affection, Instant Sync, Couple Status)
                         item {
@@ -1222,7 +1383,7 @@ private fun WearAmorWatchApp(
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(20.dp))
                         }
                     }
 
@@ -1793,7 +1954,7 @@ private fun WearAmorWatchApp(
                             ListHeader(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp)
+                                    .padding(top = 24.dp, start = 12.dp, end = 12.dp)
                                     .transformedHeight(this, transformationSpec)
                             ) {
                                 Text(
@@ -1887,6 +2048,28 @@ private fun WearAmorWatchApp(
                             }
                         }
 
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasLinkNotifPermission) {
+                            item {
+                                FilledTonalButton(
+                                    onClick = {
+                                        WearHaptics.performSoftTap(context)
+                                        linkNotifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    },
+                                    transformation = SurfaceTransformation(transformationSpec),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp)
+                                        .transformedHeight(this, transformationSpec)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.wear_link_notif_enable_btn),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
                         if (snapshot.isPairLinked) {
                             item {
                                 FilledTonalButton(
@@ -1911,11 +2094,45 @@ private fun WearAmorWatchApp(
                         }
 
                         item {
+                            FilledTonalButton(
+                                onClick = {
+                                    WearHaptics.performHeartbeatPulse(context)
+                                    WearStateStore.deleteSummaryDataItem(context)
+                                    WearStateStore.resetAllState(context)
+                                    WearStateStore.sendActionToPhone(
+                                        context = context,
+                                        type = "reset_pairing",
+                                        emojiOrValue = "",
+                                        label = "Reiniciar desde reloj"
+                                    ) { sent ->
+                                        linkLocalNote = if (sent) {
+                                            context.getString(R.string.wear_reset_pairing_done)
+                                        } else {
+                                            "Reloj reiniciado. Abre la app del teléfono para confirmar la desvinculación."
+                                        }
+                                    }
+                                },
+                                transformation = SurfaceTransformation(transformationSpec),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp)
+                                    .transformedHeight(this, transformationSpec)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.wear_reset_pairing_btn),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        item {
                             Spacer(modifier = Modifier.height(28.dp))
                         }
                     }
                 }
             }
         }
+    }
     }
 }

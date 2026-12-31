@@ -6,16 +6,22 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -24,6 +30,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -50,6 +57,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -58,13 +68,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import coil.compose.AsyncImage
 import com.example.amordiario.R
 import com.example.amordiario.data.FriendshipRequestDoc
 import com.example.amordiario.data.HandleHelper
+import com.example.amordiario.data.NumericUidHelper
 import com.example.amordiario.data.UserHandleDoc
 import com.example.amordiario.ui.theme.AmorDisplayLetterFont
 import com.example.amordiario.ui.theme.AmorMetaSnasmFont
 import com.example.amordiario.util.AppSoundEffect
+import com.example.amordiario.util.ImageAndDrawingCodec
 import com.example.amordiario.util.LocalSoundManager
 
 @Composable
@@ -88,6 +101,9 @@ fun FriendRequestDialog(
     accountErrorMessage: String? = null,
     onRetryAccountSetup: () -> Unit = {},
     myUid: String = "",
+    myDisplayName: String = "Tú",
+    myAvatarBase64: String? = null,
+    myPhotoUrl: String? = null,
     partnerHandle: String = "",
     unlinkBusy: Boolean = false,
     onUnlinkPartner: () -> Unit = {}
@@ -122,21 +138,34 @@ fun FriendRequestDialog(
         }
     }
 
+    val bondDialogBg = androidx.compose.ui.graphics.Color(0xFF12131A)
+    val bondCardBg = androidx.compose.ui.graphics.Color(0xFF1B1D27)
+    val bondCardBorder = androidx.compose.ui.graphics.Color(0xFF313548)
+    val bondFieldBg = androidx.compose.ui.graphics.Color(0xFF14151E)
+    val bondTextPrimary = androidx.compose.ui.graphics.Color(0xFFF3F4F8)
+    val bondTextMuted = androidx.compose.ui.graphics.Color(0xFFB5BACB)
+    val bondAccent = androidx.compose.ui.graphics.Color(0xFFF48FB1)
+    val bondAccentText = androidx.compose.ui.graphics.Color(0xFF1B1117)
+    val bondSuccess = androidx.compose.ui.graphics.Color(0xFF86EFAC)
+    val bondError = androidx.compose.ui.graphics.Color(0xFFFDA4AF)
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
+            shape = RoundedCornerShape(26.dp),
+            color = bondDialogBg,
+            contentColor = bondTextPrimary,
+            border = androidx.compose.foundation.BorderStroke(1.dp, bondCardBorder),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 680.dp)
+                .heightIn(max = 700.dp)
         ) {
             Column(
                 modifier = Modifier
-                    .padding(20.dp)
+                    .padding(18.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -145,21 +174,26 @@ fun FriendRequestDialog(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.PersonAdd,
-                            contentDescription = stringResource(R.string.connect_icon_desc),
-                            tint = MaterialTheme.colorScheme.primary
+                            contentDescription = "Vincular pareja",
+                            tint = bondAccent
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = stringResource(R.string.connect_dialog_title),
+                            text = "Conectar Vínculo",
                             style = MaterialTheme.typography.titleLarge.copy(fontFamily = AmorDisplayLetterFont),
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = bondTextPrimary
                         )
                     }
                     IconButton(onClick = {
                         soundManager?.play(AppSoundEffect.TAP)
                         onDismiss()
                     }) {
-                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.varka_dialog_close))
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Cerrar",
+                            tint = bondTextMuted
+                        )
                     }
                 }
 
@@ -167,8 +201,11 @@ fun FriendRequestDialog(
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    )
+                        containerColor = bondCardBg,
+                        contentColor = bondTextPrimary
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, bondCardBorder),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
@@ -179,35 +216,31 @@ fun FriendRequestDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.connect_dialog_your_id_label),
+                                text = "Tu @usuario único",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = bondTextMuted
                             )
                             val needsRetry = myHandle.isBlank() && (!accountErrorMessage.isNullOrBlank() || !isAccountLoading)
                             val handleLabel = when {
                                 myHandle.isNotBlank() -> myHandle
-                                isAccountLoading -> stringResource(R.string.settings_identity_syncing)
-                                else -> stringResource(R.string.settings_identity_unavailable)
+                                isAccountLoading -> "Sincronizando identidad…"
+                                else -> "No disponible"
                             }
                             Text(
                                 text = handleLabel,
                                 style = MaterialTheme.typography.titleMedium.copy(fontFamily = AmorMetaSnasmFont),
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (needsRetry) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                }
+                                color = if (needsRetry) bondError else bondAccent
                             )
                             Text(
                                 text = when {
-                                    needsRetry -> accountErrorMessage?.ifBlank { stringResource(R.string.settings_identity_load_error) }
-                                        ?: stringResource(R.string.settings_identity_load_error)
-                                    memberCount >= 2 -> stringResource(R.string.connect_linked_with_fmt, partnerDisplayName)
-                                    else -> stringResource(R.string.connect_dialog_share_hint)
+                                    needsRetry -> accountErrorMessage?.ifBlank { "No se pudo cargar tu @usuario." }
+                                        ?: "No se pudo cargar tu @usuario."
+                                    memberCount >= 2 -> "Vinculado con $partnerDisplayName 💞"
+                                    else -> "Compártelo para recibir una solicitud."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = bondTextMuted
                             )
                             if (needsRetry) {
                                 TextButton(
@@ -215,40 +248,41 @@ fun FriendRequestDialog(
                                         soundManager?.play(AppSoundEffect.TAP)
                                         onRetryAccountSetup()
                                     },
+                                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                                        contentColor = bondAccent
+                                    ),
                                     modifier = Modifier.testTag("dialog_retry_handle_button")
                                 ) {
-                                    Text(stringResource(R.string.connect_retry_id_btn), fontFamily = AmorMetaSnasmFont)
+                                    Text("Reintentar carga", fontFamily = AmorMetaSnasmFont)
                                 }
                             }
                         }
-                        Row {
-                            IconButton(
-                                enabled = myHandle.isNotBlank(),
-                                onClick = {
-                                    soundManager?.play(AppSoundEffect.COPY_LINK)
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    cm.setPrimaryClip(ClipData.newPlainText("AmorHandle", myHandle))
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.connect_id_copied_fmt, myHandle),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                },
-                                modifier = Modifier.testTag("copy_my_handle_button")
-                            ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.connect_dialog_copy_id_desc))
-                            }
-                            IconButton(
-                                enabled = myHandle.isNotBlank(),
-                                onClick = { shareInviteLink() },
-                                modifier = Modifier.testTag("share_invite_link_button")
-                            ) {
-                                Icon(Icons.Default.Share, contentDescription = stringResource(R.string.connect_dialog_share_link_desc))
-                            }
+                        IconButton(
+                            enabled = myHandle.isNotBlank(),
+                            onClick = {
+                                soundManager?.play(AppSoundEffect.COPY_LINK)
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("AmorHandle", myHandle))
+                                Toast.makeText(
+                                    context,
+                                    "ID copiado: $myHandle",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            modifier = Modifier.testTag("copy_my_handle_button")
+                        ) {
+                            Icon(
+                                Icons.Default.ContentCopy,
+                                contentDescription = "Copiar @usuario",
+                                tint = if (myHandle.isNotBlank()) bondTextPrimary else bondTextMuted.copy(alpha = 0.45f)
+                            )
                         }
                     }
                     if (memberCount >= 2 || partnerHandle.isNotBlank()) {
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
+                        HorizontalDivider(
+                            color = bondCardBorder,
+                            modifier = Modifier.padding(horizontal = 14.dp)
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -260,7 +294,7 @@ fun FriendRequestDialog(
                                 Text(
                                     text = "Vínculo activo",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = bondSuccess
                                 )
                                 val formattedPartnerHandle = HandleHelper.formatHandleDisplay(partnerHandle)
                                 Text(
@@ -270,7 +304,8 @@ fun FriendRequestDialog(
                                         partnerDisplayName
                                     },
                                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = AmorMetaSnasmFont),
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    color = bondTextPrimary
                                 )
                             }
                             OutlinedButton(
@@ -281,18 +316,19 @@ fun FriendRequestDialog(
                                 enabled = !unlinkBusy,
                                 shape = RoundedCornerShape(12.dp),
                                 colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.error
+                                    contentColor = bondError
                                 ),
                                 border = androidx.compose.foundation.BorderStroke(
                                     1.dp,
-                                    MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
+                                    bondError.copy(alpha = 0.55f)
                                 ),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("unlink_partner_button")
                             ) {
                                 Text(
-                                    text = if (unlinkBusy) "Quitando..." else "Eliminar",
+                                    text = if (unlinkBusy) "Quitando…" else "Eliminar",
                                     fontFamily = AmorMetaSnasmFont,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -301,77 +337,158 @@ fun FriendRequestDialog(
                     }
                 }
 
-                // Direct UID sharing card (replaces legacy 6-digit temporary pair codes)
+                // Direct UID sharing card: circular avatar + FULL 9-digit numericUid (no truncation) + compact Copiar
                 if (myUid.isNotBlank()) {
+                    val numericUid = remember(myUid) { NumericUidHelper.fromUid(myUid) }
+                    val selfAvatarBitmap = remember(myAvatarBase64) {
+                        ImageAndDrawingCodec.decodeBase64ToBitmap(myAvatarBase64)?.asImageBitmap()
+                    }
+                    var photoLoadFailed by remember(myPhotoUrl) { mutableStateOf(false) }
+                    val fallbackInitial = myDisplayName.trim().firstOrNull()?.uppercaseChar()?.toString()
+
                     Card(
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.50f)
+                            containerColor = bondCardBg,
+                            contentColor = bondTextPrimary
                         ),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, bondCardBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Key,
-                                    contentDescription = "Tu UID directo",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Key,
+                                        contentDescription = "Tu UID directo",
+                                        tint = bondAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Tu UID directo",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = bondTextPrimary
+                                    )
+                                }
                                 Text(
-                                    text = "Tu UID directo",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
+                                    text = "9 dígitos",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = bondSuccess
                                 )
                             }
-                            Text(
-                                text = "Compártelo si tu pareja prefiere vincularte pegando tu UID sin esperar códigos.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surface,
+                                color = bondFieldBg,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, bondCardBorder),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                        .padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = myUid,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(androidx.compose.ui.graphics.Color(0xFF282B3A))
+                                            .border(
+                                                width = 1.5.dp,
+                                                color = bondAccent.copy(alpha = 0.72f),
+                                                shape = CircleShape
+                                            )
+                                            .testTag("direct_uid_avatar")
+                                    ) {
+                                        when {
+                                            selfAvatarBitmap != null -> {
+                                                Image(
+                                                    bitmap = selfAvatarBitmap,
+                                                    contentDescription = "Tu foto de perfil",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                            !myPhotoUrl.isNullOrBlank() && !photoLoadFailed -> {
+                                                AsyncImage(
+                                                    model = myPhotoUrl,
+                                                    contentDescription = "Tu foto de perfil",
+                                                    contentScale = ContentScale.Crop,
+                                                    onError = { photoLoadFailed = true },
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                            !fallbackInitial.isNullOrBlank() -> {
+                                                Text(
+                                                    text = fallbackInitial,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = bondTextPrimary
+                                                )
+                                            }
+                                            else -> {
+                                                Icon(
+                                                    imageVector = Icons.Default.Person,
+                                                    contentDescription = "Perfil",
+                                                    tint = bondTextPrimary,
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                     Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = numericUid,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontFamily = AmorMetaSnasmFont,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.6.sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = bondTextPrimary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("direct_numeric_uid")
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     OutlinedButton(
                                         onClick = {
                                             soundManager?.play(AppSoundEffect.COPY_LINK)
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            cm.setPrimaryClip(ClipData.newPlainText("AmorUID", myUid))
+                                            cm.setPrimaryClip(ClipData.newPlainText("AmorUID", numericUid))
                                             Toast.makeText(
                                                 context,
-                                                "UID copiado",
+                                                "UID copiado: $numericUid",
                                                 Toast.LENGTH_SHORT
                                             ).show()
                                         },
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                                            containerColor = androidx.compose.ui.graphics.Color(0xFF232634),
+                                            contentColor = bondTextPrimary
+                                        ),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, bondCardBorder),
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                         modifier = Modifier
                                             .heightIn(min = 48.dp)
                                             .testTag("copy_my_uid_button")
                                     ) {
-                                        Icon(Icons.Default.ContentCopy, contentDescription = "Copiar UID", modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.ContentCopy, contentDescription = "Copiar UID", modifier = Modifier.size(14.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Copiar", fontFamily = AmorMetaSnasmFont)
+                                        Text("Copiar", fontSize = 12.sp, fontFamily = AmorMetaSnasmFont, maxLines = 1)
                                     }
                                 }
                             }
@@ -381,151 +498,13 @@ fun FriendRequestDialog(
 
                 // Incoming Friend Requests
                 if (incomingRequests.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.connect_incoming_title_fmt, incomingRequests.size),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    incomingRequests.forEach { req ->
-                        var acceptMode by remember(req.id) { mutableStateOf(req.relationshipMode) }
-                        Card(
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "${req.fromName} (${req.fromHandle})",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = stringResource(R.string.connect_incoming_prompt),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = acceptMode == "distance",
-                                        onClick = {
-                                            soundManager?.play(AppSoundEffect.CHIP_SELECT)
-                                            acceptMode = "distance"
-                                        },
-                                        label = { Text(stringResource(R.string.connect_mode_distance)) }
-                                    )
-                                    FilterChip(
-                                        selected = acceptMode == "nearby",
-                                        onClick = {
-                                            soundManager?.play(AppSoundEffect.CHIP_SELECT)
-                                            acceptMode = "nearby"
-                                        },
-                                        label = { Text(stringResource(R.string.connect_mode_nearby)) }
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            soundManager?.play(AppSoundEffect.FRIEND_REJECT)
-                                            onRespondRequest(req, false, acceptMode)
-                                        },
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .testTag("reject_request_${req.id}")
-                                    ) {
-                                        Text(stringResource(R.string.connect_btn_reject), fontFamily = AmorMetaSnasmFont)
-                                    }
-                                    Button(
-                                        onClick = {
-                                            soundManager?.play(AppSoundEffect.FRIEND_ACCEPT)
-                                            onRespondRequest(req, true, acceptMode)
-                                        },
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .testTag("accept_request_${req.id}")
-                                    ) {
-                                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(stringResource(R.string.connect_btn_accept))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    HorizontalDivider()
-                }
-
-                // Search Connection by @Handle or UID
-                Text(
-                    text = "Buscar por @usuario o UID",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        label = { Text("@usuario o UID de tu pareja") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("search_handle_input")
-                    )
-                    Button(
-                        onClick = {
-                            soundManager?.play(AppSoundEffect.TAP)
-                            onSearchByHandle(query)
-                        },
-                        enabled = !searchInProgress && query.trim().length >= 3,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .heightIn(min = 52.dp)
-                            .testTag("search_handle_button")
-                    ) {
-                        if (searchInProgress) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        } else {
-                            Icon(Icons.Default.Search, contentDescription = stringResource(R.string.connect_search_desc))
-                        }
-                    }
-                }
-
-                AnimatedVisibility(visible = !searchError.isNullOrBlank()) {
-                    Text(
-                        text = searchError.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-
-                // Found Partner Card
-                if (searchResult != null) {
                     Card(
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                            containerColor = bondCardBg,
+                            contentColor = bondTextPrimary
                         ),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, bondCardBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -533,47 +512,242 @@ fun FriendRequestDialog(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "${searchResult.displayName} (${searchResult.handle})",
-                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = AmorMetaSnasmFont),
-                                fontWeight = FontWeight.Bold
+                                text = "Solicitudes recibidas (${incomingRequests.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = bondAccent
                             )
-                            Text(
-                                text = stringResource(R.string.connect_send_mode_prompt),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(
-                                    selected = selectedMode == "distance",
-                                    onClick = {
-                                        soundManager?.play(AppSoundEffect.CHIP_SELECT)
-                                        selectedMode = "distance"
-                                    },
-                                    label = { Text(stringResource(R.string.connect_mode_distance)) }
-                                )
-                                FilterChip(
-                                    selected = selectedMode == "nearby",
-                                    onClick = {
-                                        soundManager?.play(AppSoundEffect.CHIP_SELECT)
-                                        selectedMode = "nearby"
-                                    },
-                                    label = { Text(stringResource(R.string.connect_mode_nearby)) }
-                                )
+                            incomingRequests.forEach { req ->
+                                var acceptMode by remember(req.id) { mutableStateOf(req.relationshipMode) }
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = bondFieldBg,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, bondCardBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "${req.fromName} (${req.fromHandle})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = bondTextPrimary
+                                        )
+                                        Text(
+                                            text = "Quiere vincularse contigo. Elige su modalidad:",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = bondTextMuted
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            FilterChip(
+                                                selected = acceptMode == "distance",
+                                                onClick = {
+                                                    soundManager?.play(AppSoundEffect.CHIP_SELECT)
+                                                    acceptMode = "distance"
+                                                },
+                                                label = { Text("A distancia", color = bondTextPrimary) }
+                                            )
+                                            FilterChip(
+                                                selected = acceptMode == "nearby",
+                                                onClick = {
+                                                    soundManager?.play(AppSoundEffect.CHIP_SELECT)
+                                                    acceptMode = "nearby"
+                                                },
+                                                label = { Text("Cercana", color = bondTextPrimary) }
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    soundManager?.play(AppSoundEffect.FRIEND_REJECT)
+                                                    onRespondRequest(req, false, acceptMode)
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                                                    contentColor = bondTextPrimary
+                                                ),
+                                                border = androidx.compose.foundation.BorderStroke(1.dp, bondCardBorder),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("reject_request_${req.id}")
+                                            ) {
+                                                Text("Rechazar", fontFamily = AmorMetaSnasmFont)
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    soundManager?.play(AppSoundEffect.FRIEND_ACCEPT)
+                                                    onRespondRequest(req, true, acceptMode)
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                                    containerColor = bondAccent,
+                                                    contentColor = bondAccentText
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("accept_request_${req.id}")
+                                            ) {
+                                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Aceptar", fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
                             }
+                        }
+                    }
+                }
+
+                // Grouped Search Card: "Buscar por @usuario o UID" + input + button + result
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = bondCardBg,
+                        contentColor = bondTextPrimary
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, bondCardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Buscar por @usuario o UID",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = bondTextPrimary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                placeholder = { Text("@usuario o UID", color = bondTextMuted) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = bondFieldBg,
+                                    unfocusedContainerColor = bondFieldBg,
+                                    focusedTextColor = bondTextPrimary,
+                                    unfocusedTextColor = bondTextPrimary,
+                                    focusedBorderColor = bondAccent,
+                                    unfocusedBorderColor = bondCardBorder,
+                                    cursorColor = bondAccent
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("search_handle_input")
+                            )
                             Button(
                                 onClick = {
                                     soundManager?.play(AppSoundEffect.TAP)
-                                    onSendRequest(searchResult, selectedMode)
+                                    onSearchByHandle(query)
                                 },
+                                enabled = !searchInProgress && query.trim().length >= 3,
                                 shape = RoundedCornerShape(14.dp),
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = bondAccent,
+                                    contentColor = bondAccentText,
+                                    disabledContainerColor = androidx.compose.ui.graphics.Color(0xFF2B2E3E),
+                                    disabledContentColor = bondTextMuted
+                                ),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("send_friend_request_button")
+                                    .heightIn(min = 52.dp)
+                                    .testTag("search_handle_button")
                             ) {
-                                Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.connect_send_request_btn))
+                                if (searchInProgress) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = bondAccentText
+                                    )
+                                } else {
+                                    Icon(Icons.Default.Search, contentDescription = "Buscar")
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(visible = !searchError.isNullOrBlank()) {
+                            Text(
+                                text = searchError.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = bondError
+                            )
+                        }
+
+                        if (searchResult != null) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = bondFieldBg,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, bondCardBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "${searchResult.displayName} (${searchResult.handle})",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = AmorMetaSnasmFont),
+                                        fontWeight = FontWeight.Bold,
+                                        color = bondTextPrimary
+                                    )
+                                    Text(
+                                        text = "Elige su modalidad de conexión al enviar la invitación:",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = bondTextMuted
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(
+                                            selected = selectedMode == "distance",
+                                            onClick = {
+                                                soundManager?.play(AppSoundEffect.CHIP_SELECT)
+                                                selectedMode = "distance"
+                                            },
+                                            label = { Text("A distancia", color = bondTextPrimary) }
+                                        )
+                                        FilterChip(
+                                            selected = selectedMode == "nearby",
+                                            onClick = {
+                                                soundManager?.play(AppSoundEffect.CHIP_SELECT)
+                                                selectedMode = "nearby"
+                                            },
+                                            label = { Text("Cercana", color = bondTextPrimary) }
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            soundManager?.play(AppSoundEffect.TAP)
+                                            onSendRequest(searchResult, selectedMode)
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                            containerColor = bondAccent,
+                                            contentColor = bondAccentText
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("send_friend_request_button")
+                                    ) {
+                                        Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Enviar solicitud", fontWeight = FontWeight.Bold)
+                                    }
+                                }
                             }
                         }
                     }
@@ -582,69 +756,87 @@ fun FriendRequestDialog(
                 // Pending Outgoing Requests
                 val pendingOut = outgoingRequests.filter { it.status == "pending" }
                 if (pendingOut.isNotEmpty()) {
-                    HorizontalDivider()
-                    Text(
-                        text = stringResource(R.string.connect_outgoing_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    pendingOut.forEach { req ->
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier.fillMaxWidth()
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = bondCardBg,
+                            contentColor = bondTextPrimary
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, bondCardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${req.toName} (${req.toHandle})",
-                                        fontWeight = FontWeight.SemiBold,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = AmorMetaSnasmFont)
-                                    )
-                                    Text(
-                                        text = stringResource(
-                                            R.string.connect_waiting_mode_fmt,
-                                            stringResource(
-                                                if (req.relationshipMode == "nearby") {
-                                                    R.string.settings_rel_nearby
-                                                } else {
-                                                    R.string.settings_rel_distance
-                                                }
+                            Text(
+                                text = "Solicitudes enviadas",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = bondTextPrimary
+                            )
+                            pendingOut.forEach { req ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = bondFieldBg,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, bondCardBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${req.toName} (${req.toHandle})",
+                                                fontWeight = FontWeight.SemiBold,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = AmorMetaSnasmFont),
+                                                color = bondTextPrimary
                                             )
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                TextButton(onClick = {
-                                    soundManager?.play(AppSoundEffect.TAP)
-                                    onCancelOutgoingRequest(req.id)
-                                }) {
-                                    Text(stringResource(R.string.common_cancel), fontFamily = AmorMetaSnasmFont)
+                                            Text(
+                                                text = "Esperando confirmación · ${if (req.relationshipMode == "nearby") "Cercana" else "A distancia"}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = bondTextMuted
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                soundManager?.play(AppSoundEffect.TAP)
+                                                onCancelOutgoingRequest(req.id)
+                                            },
+                                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                                                contentColor = bondError
+                                            )
+                                        ) {
+                                            Text("Cancelar", fontFamily = AmorMetaSnasmFont)
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // External Dynamic Invite Link CTA
+                // Secondary bottom button: Invitar por enlace
                 OutlinedButton(
                     onClick = { shareInviteLink() },
                     shape = RoundedCornerShape(14.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                        containerColor = androidx.compose.ui.graphics.Color(0xFF1B1D27),
+                        contentColor = bondTextPrimary
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, bondCardBorder),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .testTag("invite_external_link_button")
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp), tint = bondAccent)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.connect_invite_link_btn), fontFamily = AmorMetaSnasmFont)
+                    Text("Invitar por enlace", fontFamily = AmorMetaSnasmFont)
                 }
             }
         }
@@ -652,6 +844,9 @@ fun FriendRequestDialog(
 
     if (showUnlinkConfirm) {
         androidx.compose.material3.AlertDialog(
+            containerColor = bondCardBg,
+            titleContentColor = bondTextPrimary,
+            textContentColor = bondTextMuted,
             onDismissRequest = { showUnlinkConfirm = false },
             title = {
                 Text(
@@ -668,7 +863,7 @@ fun FriendRequestDialog(
                     partnerDisplayName
                 }
                 Text(
-                    text = "Se desvinculará tu cuenta de $targetLabel en Amor Diario. Podrán volver a conectarse cuando quieran con @usuario o código.",
+                    text = "Se desvinculará tu cuenta de $targetLabel en Amor Diario. Podrán volver a conectarse cuando quieran con @usuario.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },
@@ -680,8 +875,8 @@ fun FriendRequestDialog(
                         onUnlinkPartner()
                     },
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
+                        containerColor = bondError,
+                        contentColor = bondAccentText
                     ),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -693,9 +888,12 @@ fun FriendRequestDialog(
             dismissButton = {
                 TextButton(
                     onClick = { showUnlinkConfirm = false },
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = bondTextPrimary
+                    ),
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text(stringResource(R.string.common_cancel), fontFamily = AmorMetaSnasmFont)
+                    Text("Cancelar", fontFamily = AmorMetaSnasmFont)
                 }
             }
         )

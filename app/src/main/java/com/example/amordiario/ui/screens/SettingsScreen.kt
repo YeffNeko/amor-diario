@@ -229,6 +229,7 @@ fun SettingsScreen(
     notificationsEnabled: Boolean,
     notifHour: Int,
     notifMinute: Int,
+    customRemindersConfig: com.example.amordiario.data.CustomRemindersConfig = com.example.amordiario.data.CustomRemindersConfig(),
     specialDateLabel: String = "Cumpleaños especial",
     specialDateMillis: Long = 0L,
     userEmail: String?,
@@ -271,6 +272,9 @@ fun SettingsScreen(
     onSaveSpecialDate: (label: String, millis: Long) -> Unit = { _, _ -> },
     onSaveNotifications: (Boolean, Int, Int) -> Unit,
     onSendTestNotification: () -> Unit,
+    onSaveCustomReminders: (com.example.amordiario.data.CustomRemindersConfig) -> Unit = {},
+    onTestDailyReminder: (com.example.amordiario.data.CustomRemindersConfig) -> Unit = {},
+    onTestAnniversaryReminder: (com.example.amordiario.data.CustomRemindersConfig) -> Unit = {},
     onUpdateGpsLocation: (Double, Double, String) -> Unit,
     onSyncWearNow: () -> Unit,
     currentUserId: String = "",
@@ -280,6 +284,7 @@ fun SettingsScreen(
     watchLastSyncMs: Long = 0L,
     onUnlinkWatch: () -> Unit = {},
     onRefreshWatchStatus: () -> Unit = {},
+    onResetPairing: () -> Unit = {},
     easterEggEnabled: Boolean = false,
     easterEggKeyword: String = EASTER_EGG_DEFAULT_KEYWORD,
     onToggleEasterEgg: (Boolean) -> Unit = {},
@@ -349,6 +354,7 @@ fun SettingsScreen(
         )
     }
     var legalDialogMode by remember { mutableStateOf<Boolean?>(null) }
+    var showResetPairingDialog by remember { mutableStateOf(false) }
     var gpsLoading by remember { mutableStateOf(false) }
     var gpsStatusNote by remember { mutableStateOf<String?>(null) }
 
@@ -1441,48 +1447,6 @@ fun SettingsScreen(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                     Icon(
-                                        imageVector = Icons.Default.MusicNote,
-                                        contentDescription = "Música navideña",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text("Música navideña", fontWeight = FontWeight.SemiBold)
-                                        Text(
-                                            text = if (christmasMusicEnabled && !soundMuted) {
-                                                "Activa · Melodía suave local en bucle"
-                                            } else if (christmasMusicEnabled) {
-                                                "En pausa mientras los sonidos estén silenciados"
-                                            } else {
-                                                "Melodía navideña suave (sin internet)"
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                Switch(
-                                    checked = christmasMusicEnabled,
-                                    onCheckedChange = onToggleChristmasMusic,
-                                    modifier = Modifier.testTag("settings_christmas_music_switch")
-                                )
-                            }
-                        }
-
-                        Card(
-                            shape = amorSubcardShape(),
-                            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
-                            border = amorCardBorder()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                    Icon(
                                         imageVector = Icons.Default.DoneAll,
                                         contentDescription = stringResource(R.string.settings_read_receipts_desc),
                                         tint = MaterialTheme.colorScheme.primary
@@ -1548,77 +1512,6 @@ fun SettingsScreen(
                                     checked = bgAnimationsEnabled,
                                     onCheckedChange = onToggleBgAnimations,
                                     modifier = Modifier.testTag("settings_bg_animations_switch")
-                                )
-                            }
-                        }
-
-                        Card(
-                            shape = amorSubcardShape(),
-                            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
-                            border = amorCardBorder()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                    Icon(
-                                        imageVector = Icons.Default.AcUnit,
-                                        contentDescription = stringResource(R.string.settings_snow_title),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text(stringResource(R.string.settings_snow_title), fontWeight = FontWeight.SemiBold)
-                                        Text(
-                                            text = stringResource(if (snowEnabled) R.string.settings_snow_on else R.string.settings_snow_off),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                Switch(
-                                    checked = snowEnabled,
-                                    onCheckedChange = onToggleSnow,
-                                    modifier = Modifier.testTag("settings_snow_switch")
-                                )
-                            }
-                        }
-
-                        Card(
-                            shape = amorSubcardShape(),
-                            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
-                            border = amorCardBorder()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                    Text("🎆", fontSize = 20.sp)
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text(stringResource(R.string.settings_seasonal_title), fontWeight = FontWeight.SemiBold)
-                                        Text(
-                                            text = stringResource(
-                                                if (seasonalEffectsEnabled) R.string.settings_seasonal_on
-                                                else R.string.settings_seasonal_off
-                                            ),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                Switch(
-                                    checked = seasonalEffectsEnabled,
-                                    onCheckedChange = onToggleSeasonalEffects,
-                                    modifier = Modifier.testTag("settings_seasonal_switch")
                                 )
                             }
                         }
@@ -1866,6 +1759,25 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                        com.example.amordiario.ui.components.CustomRemindersSection(
+                            config = customRemindersConfig,
+                            anniversaryMillis = anniversaryMillis,
+                            partnerDisplayName = partnerNickname.ifBlank { partnerName },
+                            onEnsureNotificationPermission = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    false
+                                } else {
+                                    true
+                                }
+                            },
+                            onSaveConfig = onSaveCustomReminders,
+                            onTestDailyReminder = onTestDailyReminder,
+                            onTestAnniversaryReminder = onTestAnniversaryReminder
+                        )
                         }
 
                     if (selectedSection == SettingsSection.DEVICES) {
@@ -2210,6 +2122,29 @@ fun SettingsScreen(
                             )
                             .testTag("settings_version_footer")
                     )
+                    OutlinedButton(
+                        onClick = {
+                            soundManager?.play(AppSoundEffect.TAP)
+                            showResetPairingDialog = true
+                        },
+                        shape = amorControlShape(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_reset_pairing_button")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Reiniciar", fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_reset_pairing_subtitle),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("settings_reset_pairing_subtitle")
+                    )
                     Button(
                         onClick = onSignOut,
                         colors = ButtonDefaults.buttonColors(
@@ -2239,6 +2174,34 @@ fun SettingsScreen(
             onToggleEnabled = onToggleEasterEgg,
             onSaveKeyword = onSaveEasterEggKeyword,
             onDismiss = { showEasterEggDialog = false }
+        )
+    }
+
+    if (showResetPairingDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetPairingDialog = false },
+            title = { Text("Reiniciar vinculación y caché") },
+            text = {
+                Text(
+                    "Se borrará por completo la caché local, DataStore, preferencias guardadas y el estado del reloj Wear OS para empezar desde cero con cualquier pareja nueva."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetPairingDialog = false
+                        onResetPairing()
+                    },
+                    modifier = Modifier.testTag("settings_reset_pairing_confirm_button")
+                ) {
+                    Text("Reiniciar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetPairingDialog = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
         )
     }
 

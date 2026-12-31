@@ -447,7 +447,7 @@
     <string name="connect_send_request_btn">Enviar Solicitud de Vinculación</string>
     <string name="connect_outgoing_title">Solicitudes Enviadas</string>
     <string name="connect_waiting_mode_fmt">Esperando confirmación · %1$s</string>
-    <string name="connect_invite_link_btn">Invitar por enlace (si aún no tiene la app)</string>
+    <string name="connect_invite_link_btn">Invitar por enlace</string>
 
     <!-- Friends Space -->
     <string name="friends_space_title">Espacio Amigos 🤝</string>
@@ -1381,4 +1381,5 @@
     <string name="envelopes_locked_banner_fmt">🔒 Aún sellado · Faltan %1$d día(s) para abrirlo.</string>
     <string name="envelopes_opened_banner">✨ ¡Sello roto! Disfruta tu sobre sorpresa 💌</string>
     <string name="envelopes_notif_title_fmt">💌 Nuevo sobre sorpresa de %1$s</string>
+    <string name="settings_reset_pairing_subtitle">Limpia caché local y vinculación para empezar de cero.</string>
 </resources>

@@ -18,6 +18,7 @@ class AmorDiarioApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AutoSleepMonitor.ensureInitialized(this)
+        com.example.amordiario.notifications.CustomReminderScheduler.ensureScheduled(this)
         runCatching { WidgetSyncWorker.schedulePeriodic(this) }
         appScope.launch {
             runCatching {

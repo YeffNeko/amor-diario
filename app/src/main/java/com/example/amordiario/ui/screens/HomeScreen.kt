@@ -2028,9 +2028,9 @@ fun HomeScreen(
             }
         }
         SnowfallOverlay(
-            enabled = snowEnabled && !quietModeEnabled,
-            flakeCount = 24,
-            tintColor = if (themePreset.isDark) Color.White.copy(alpha = 0.72f) else Color(0xFF9BC2F0).copy(alpha = 0.78f)
+            enabled = false,
+            flakeCount = 0,
+            tintColor = Color.Transparent
         )
     }
 

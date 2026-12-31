@@ -130,6 +130,7 @@ object WearStateStore {
     private const val KEY_WIND_DOWN_ACTIVE = "wind_down_active"
     private const val KEY_LAST_PAIR_COUPLE_ID = "last_pair_couple_id"
     private const val KEY_LAST_PAIR_STATUS = "last_pair_status"
+    private const val KEY_LAST_NOTIFIED_LINK_COUPLE_ID = "last_notified_link_couple_id"
 
     private val _snapshot = MutableStateFlow(WearCoupleSnapshot())
     val snapshot = _snapshot.asStateFlow()
@@ -404,24 +405,44 @@ object WearStateStore {
     }
 
     fun applyDataMap(context: Context, map: DataMap) {
-        val existing = _snapshot.value
+        val appCtx = context.applicationContext
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val persistedCoupleId = (prefs.getString(KEY_LAST_PAIR_COUPLE_ID, "") ?: "").trim()
+        val lastNotifiedCoupleId = (prefs.getString(KEY_LAST_NOTIFIED_LINK_COUPLE_ID, "") ?: "").trim()
+        val existing = _snapshot.value.let {
+            if (it.lastPairedCoupleId.isBlank() && persistedCoupleId.isNotBlank()) {
+                it.copy(lastPairedCoupleId = persistedCoupleId)
+            } else {
+                it
+            }
+        }
         val hasCoupleIdKey = map.containsKey("coupleId")
         val incomingCoupleId = map.getString("coupleId", "").trim()
+        val isResetPayload = map.getBoolean("reset", false)
         val roomUnlinked = hasCoupleIdKey && incomingCoupleId.isBlank()
-        val roomSwitched = roomUnlinked || (
-            incomingCoupleId.isNotBlank() &&
-                existing.lastPairedCoupleId.isNotBlank() &&
-                existing.lastPairedCoupleId != incomingCoupleId
-            )
+        if (isResetPayload || roomUnlinked) {
+            resetAllState(appCtx)
+            return
+        }
+        val roomSwitched = incomingCoupleId.isNotBlank() &&
+            persistedCoupleId.isNotBlank() &&
+            persistedCoupleId != incomingCoupleId
         if (roomSwitched) {
             WearMediaCache.clear()
         }
-        val resolvedCoupleId = if (hasCoupleIdKey) incomingCoupleId else existing.lastPairedCoupleId
+        val shouldNotifyLink = WearLinkNotificationHelper.shouldNotifyRoomLink(
+            previousCoupleId = persistedCoupleId,
+            lastNotifiedCoupleId = lastNotifiedCoupleId,
+            incomingCoupleId = incomingCoupleId,
+            hasCoupleIdKey = hasCoupleIdKey
+        )
+        val resolvedCoupleId = if (hasCoupleIdKey) incomingCoupleId else persistedCoupleId
+        val resolvedTitle = map.getString("coupleTitle", "Amor Diario")
         val fallbackLoc = map.getLong("locationUpdatedAtMillis", 0L)
         save(
-            context = context.applicationContext,
+            context = appCtx,
             snapshot = WearCoupleSnapshot(
-                coupleTitle = map.getString("coupleTitle", "Amor Diario"),
+                coupleTitle = resolvedTitle,
                 daysTogether = map.getLong("daysTogether", 1L),
                 daysToReunion = map.getLong("daysToReunion", 0L),
                 partnerMood = map.getString("partnerMood", "💌 Conectados"),
@@ -467,6 +488,14 @@ object WearStateStore {
                 lastPairStatus = if (roomSwitched) "" else existing.lastPairStatus
             )
         )
+        if (shouldNotifyLink) {
+            prefs.edit().putString(KEY_LAST_NOTIFIED_LINK_COUPLE_ID, incomingCoupleId).apply()
+            WearLinkNotificationHelper.showRoomLinkedNotification(
+                context = appCtx,
+                coupleId = incomingCoupleId,
+                coupleTitle = resolvedTitle
+            )
+        }
     }
 
     fun syncFromDataLayer(context: Context) {
@@ -549,12 +578,46 @@ object WearStateStore {
         prefs.edit()
             .remove(KEY_LAST_PAIR_COUPLE_ID)
             .remove(KEY_LAST_PAIR_STATUS)
+            .remove(KEY_LAST_NOTIFIED_LINK_COUPLE_ID)
             .apply()
         WearMediaCache.clear()
+        WearLinkNotificationHelper.cancelNotification(appCtx)
         _snapshot.value = _snapshot.value.copy(
             lastPairedCoupleId = "",
             lastPairStatus = ""
         )
+        requestTileRefresh(appCtx)
+        requestComplicationRefresh(appCtx)
+    }
+
+    fun deleteSummaryDataItem(context: Context) {
+        try {
+            val appCtx = context.applicationContext
+            val dataClient = Wearable.getDataClient(appCtx)
+            dataClient.dataItems
+                .addOnSuccessListener { buffer ->
+                    try {
+                        for (item in buffer) {
+                            if (item.uri.path == "/amor_summary") {
+                                runCatching { dataClient.deleteDataItems(item.uri) }
+                            }
+                        }
+                    } finally {
+                        buffer.release()
+                    }
+                }
+        } catch (_: Throwable) {
+            // Safe ignore when Wearable DataClient is unavailable
+        }
+    }
+
+    fun resetAllState(context: Context) {
+        val appCtx = context.applicationContext
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        WearMediaCache.clear()
+        WearLinkNotificationHelper.cancelAllNotifications(appCtx)
+        _snapshot.value = WearCoupleSnapshot()
         requestTileRefresh(appCtx)
         requestComplicationRefresh(appCtx)
     }

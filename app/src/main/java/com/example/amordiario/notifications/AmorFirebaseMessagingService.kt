@@ -53,7 +53,7 @@ class AmorFirebaseMessagingService : FirebaseMessagingService() {
         }.getOrNull()
         if (audioSnapshot != null) {
             notifManager.syncAudioPreferences(
-                soundsEnabled = audioSnapshot.notificationSoundsEnabled,
+                soundsEnabled = audioSnapshot.notificationSoundsEnabled && !audioSnapshot.soundMuted,
                 vibEnabled = audioSnapshot.vibrationEnabled,
                 quietMode = audioSnapshot.quietModeEnabled
             )
@@ -62,6 +62,7 @@ class AmorFirebaseMessagingService : FirebaseMessagingService() {
 
         when (type) {
             "friendship_request" -> {
+                if (audioSnapshot?.notificationsEnabled == false) return
                 notifManager.showFriendRequestNotification(
                     requestId = data["requestId"] ?: "fcm_req",
                     fromName = data["fromName"] ?: "Tu Contacto",

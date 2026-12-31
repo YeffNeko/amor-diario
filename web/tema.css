@@ -1601,7 +1601,8 @@ body.keyboard-open #dock {
 .chat-avatar {
   width: 44px;
   height: 44px;
-  border-radius: 999px;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
   background: var(--primary-container);
   color: var(--on-primary-container);
   border: 1.5px solid color-mix(in srgb, var(--primary) 65%, transparent);
@@ -1625,6 +1626,8 @@ body.keyboard-open #dock {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center;
+  border-radius: 50%;
   display: block;
 }
 
@@ -1976,12 +1979,12 @@ html[data-theme-glass="true"] .chat-reaction-picker {
 }
 
 .chat-rx-emoji {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 999px;
   border: none;
   background: var(--surface-variant);
-  font-size: 1.08rem;
+  font-size: 1.15rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1994,14 +1997,14 @@ html[data-theme-glass="true"] .chat-reaction-picker {
 }
 
 .chat-rx-reply {
-  min-height: 36px;
-  padding: 0 10px;
+  min-height: 44px;
+  padding: 0 12px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--primary-container);
   color: var(--on-primary-container);
   font-family: var(--font-label);
-  font-size: 0.74rem;
+  font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
 }
@@ -2326,24 +2329,26 @@ html[data-theme-glass="true"] .chat-msg-col.varka .chat-bubble-v2 {
 }
 
 .chat-reaction-chip {
-  min-height: 28px;
-  padding: 1px 8px;
+  min-height: 36px;
+  min-width: 44px;
+  padding: 2px 10px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 88%, transparent);
-  font-size: 0.82rem;
+  font-size: 0.9rem;
   cursor: pointer;
 }
 
 .chat-footer-actions {
   display: flex;
   align-items: center;
-  gap: 0;
+  flex-wrap: wrap;
+  gap: 2px;
 }
 
 .chat-mini-act {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 44px;
+  min-height: 44px;
   border: none;
   background: transparent;
   color: inherit;
@@ -2351,13 +2356,123 @@ html[data-theme-glass="true"] .chat-msg-col.varka .chat-bubble-v2 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.92rem;
+  font-size: 1rem;
   cursor: pointer;
   padding: 0;
 }
 
 .chat-mini-act:hover {
   background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+
+.chat-poll-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+.chat-poll-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.75rem;
+}
+
+.chat-poll-badge {
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.chat-poll-count {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.chat-poll-question {
+  font-weight: 700;
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+
+.chat-poll-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-poll-opt {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-variant) 72%, transparent);
+  color: var(--text-main);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-poll-opt.is-selected {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary-container) 72%, transparent);
+}
+
+.chat-poll-opt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.chat-poll-opt-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-poll-opt-pct {
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.chat-poll-bar-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-muted) 20%, transparent);
+  overflow: hidden;
+}
+
+.chat-poll-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+  transition: width 220ms ease;
+}
+
+.chat-poll-opt-who {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.chat-poll-match {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--primary);
+  font-size: 0.78rem;
+  font-weight: 800;
 }
 
 .chat-scroll-bottom-btn {
@@ -5457,7 +5572,7 @@ html[data-animations="off"] .varka-widget-actions .btn {
   display: none !important;
 }
 
-/* Discreet Optional Easter Egg (v9.4) */
+/* Discreet Optional Easter Egg (v9.5) */
 .settings-eyebrow-row {
   display: inline-flex;
   align-items: center;

@@ -13,6 +13,7 @@ class WearSyncListenerService : WearableListenerService() {
             if (event.type == DataEvent.TYPE_CHANGED && event.dataItem.uri.path == "/amor_summary") {
                 runCatching {
                     val map = DataMapItem.fromDataItem(event.dataItem).dataMap
+                    // Compares incoming coupleId against persisted cache and notifies once via amor_wear_pair_link
                     WearStateStore.applyDataMap(applicationContext, map)
                 }
             }
@@ -24,10 +25,13 @@ class WearSyncListenerService : WearableListenerService() {
         when (messageEvent.path) {
             "/amor_summary" -> {
                 val raw = String(messageEvent.data, java.nio.charset.StandardCharsets.UTF_8)
-                if (raw.startsWith("unlink|")) {
-                    WearStateStore.clearLocalPairLink(applicationContext)
-                } else {
-                    WearStateStore.syncFromDataLayer(applicationContext)
+                when {
+                    raw.startsWith("reset|") -> WearStateStore.resetAllState(applicationContext)
+                    raw.startsWith("unlink|") -> WearStateStore.clearLocalPairLink(applicationContext)
+                    else -> {
+                        // Reads the latest /amor_summary DataItem and runs the same deduplicated coupleId check
+                        WearStateStore.syncFromDataLayer(applicationContext)
+                    }
                 }
             }
         }

@@ -153,4 +153,17 @@
     <string name="wear_pair_code_uid_mismatch">La sesión no coincide con el código. Revisa tu cuenta.</string>
     <string name="wear_pair_code_new_code_hint">Este código ya no sirve. Ingresa uno nuevo.</string>
     <string name="wear_pair_code_linked_btn">✅ Vinculado</string>
+
+    <string name="wear_link_notif_channel_desc">Avisos cuando tu reloj se vincula o cambia de sala en Amor Diario.</string>
+    <string name="wear_link_notif_title">Sala vinculada</string>
+    <string name="wear_link_notif_body_fmt">Conectada: %1$s</string>
+    <string name="wear_link_notif_body_with_title_fmt">%1$s · %2$s</string>
+    <string name="wear_link_notif_enable_btn">Activar avisos de sala</string>
+    <string name="wear_link_notif_enabled_note">Avisos de vinculación activos.</string>
+    <string name="wear_link_notif_denied_note">Permiso de avisos desactivado en el reloj.</string>
+    <string name="wear_reset_pairing_btn">Reiniciar</string>
+    <string name="wear_reset_pairing_done">Estado del reloj reiniciado desde cero.</string>
+    <string name="wear_days_label_short">días juntos</string>
+    <string name="wear_streak_label_short">Racha</string>
+    <string name="wear_reunion_label_short">Reencuentro</string>
 </resources>

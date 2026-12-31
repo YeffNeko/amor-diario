@@ -196,6 +196,51 @@ object PhoneWearSyncManager {
         }
     }
 
+    suspend fun sendWatchReset(context: Context, message: String = "Reiniciado desde el teléfono."): Boolean {
+        return try {
+            val cleanMsg = message.replace("|", " ").take(90)
+            val payload = "reset|$cleanMsg".toByteArray(Charsets.UTF_8)
+            val appCtx = context.applicationContext
+            val request = PutDataMapRequest.create(PATH_SUMMARY).apply {
+                dataMap.putString("coupleId", "")
+                dataMap.putBoolean("reset", true)
+                dataMap.putLong("updatedAt", System.currentTimeMillis())
+            }.asPutDataRequest().setUrgent()
+            runCatching { awaitTaskBoolean(Wearable.getDataClient(appCtx).putDataItem(request)) }
+            val nodeCount = checkConnectedWatchNodes(appCtx)
+            if (nodeCount == 0) return false
+            val messageClient = Wearable.getMessageClient(appCtx)
+            suspendCancellableCoroutine { cont ->
+                Wearable.getNodeClient(appCtx).connectedNodes
+                    .addOnSuccessListener { nodes ->
+                        if (nodes.isEmpty()) {
+                            if (cont.isActive) cont.resume(false)
+                            return@addOnSuccessListener
+                        }
+                        var sentAny = false
+                        var remaining = nodes.size
+                        nodes.forEach { node ->
+                            messageClient.sendMessage(node.id, PATH_SUMMARY, payload)
+                                .addOnSuccessListener {
+                                    sentAny = true
+                                    remaining--
+                                    if (remaining == 0 && cont.isActive) cont.resume(sentAny)
+                                }
+                                .addOnFailureListener {
+                                    remaining--
+                                    if (remaining == 0 && cont.isActive) cont.resume(sentAny)
+                                }
+                        }
+                    }
+                    .addOnFailureListener {
+                        if (cont.isActive) cont.resume(false)
+                    }
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun pingConnectedWatchNodes(context: Context) {
         try {
             val messageClient = Wearable.getMessageClient(context)

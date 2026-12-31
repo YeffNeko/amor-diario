@@ -255,26 +255,34 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
         private val heartPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
         }
+        private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
         private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             letterSpacing = 0.08f
         }
         private val timePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
+            textAlign = Paint.Align.LEFT
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            fontFeatureSettings = "tnum"
         }
         private val ambientTimePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            fontFeatureSettings = "tnum"
         }
         private val secPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.LEFT
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            fontFeatureSettings = "tnum"
         }
         private val datePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            letterSpacing = 0.04f
         }
         private val coupleTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
@@ -393,58 +401,67 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
             w: Float,
             h: Float
         ) {
-            // Pure black AMOLED canvas for minimal burn-in and maximum AOD battery life
+            // Pure black AMOLED canvas (#000000) for minimal burn-in and maximum AOD battery life
             canvas.drawColor(Color.BLACK)
 
             // Thin subtle outer ring (<15% illuminated pixel budget)
             ringPaint.shader = null
             ringPaint.color = palette.ambientAccent
-            ringPaint.alpha = 90
-            ringPaint.strokeWidth = (radius * 0.012f).coerceAtLeast(1.5f)
+            ringPaint.alpha = 64
+            ringPaint.strokeWidth = (radius * 0.010f).coerceAtLeast(1.5f)
             canvas.drawCircle(cx, cy, radius - radius * 0.045f, ringPaint)
 
-            // Crisp outlined / light time
-            val timeStr = formatHourMinute(zonedDateTime)
-            ambientTimePaint.color = palette.ambientText
-            ambientTimePaint.textSize = h * 0.24f
-            canvas.drawText(timeStr, cx, cy - h * 0.01f, ambientTimePaint)
-
-            // Date line
-            datePaint.color = palette.ambientAccent
-            datePaint.textSize = h * 0.058f
-            val dateStr = dateFormatter.format(zonedDateTime).replaceFirstChar { it.uppercase() }
-            canvas.drawText(dateStr, cx, cy + h * 0.11f, datePaint)
-
-            // Subtle mini heart outline
+            // Subtle mini heart emblem with generous top breathing room
             drawHeart(
                 canvas = canvas,
                 cx = cx,
-                cy = h * 0.22f,
-                size = h * 0.055f,
+                cy = h * 0.195f,
+                size = h * 0.052f,
                 color = palette.ambientAccent,
-                alpha = 180
+                alpha = 155
             )
 
             // Discreet Christmas star dot pair in AOD (minimal pixel budget)
             if (WearWatchFaceHelper.isChristmasSeason(zonedDateTime.monthValue)) {
                 heartPaint.color = palette.ambientText
-                heartPaint.alpha = 135
-                canvas.drawCircle(cx - w * 0.14f, h * 0.22f, (h * 0.009f).coerceAtLeast(2f), heartPaint)
-                canvas.drawCircle(cx + w * 0.14f, h * 0.22f, (h * 0.009f).coerceAtLeast(2f), heartPaint)
+                heartPaint.alpha = 120
+                canvas.drawCircle(cx - w * 0.13f, h * 0.195f, (h * 0.008f).coerceAtLeast(2f), heartPaint)
+                canvas.drawCircle(cx + w * 0.13f, h * 0.195f, (h * 0.008f).coerceAtLeast(2f), heartPaint)
             }
 
-            // Compact single-line couple indicator with shared streak in AOD
+            // Crisp light time with tabular numerals
+            val timeStr = formatHourMinute(zonedDateTime)
+            ambientTimePaint.color = palette.ambientText
+            ambientTimePaint.alpha = 235
+            ambientTimePaint.textSize = h * 0.258f
+            canvas.drawText(timeStr, cx, cy - h * 0.005f, ambientTimePaint)
+
+            // Clean date line below hero time
+            datePaint.color = palette.ambientAccent
+            datePaint.alpha = 215
+            datePaint.textSize = h * 0.055f
+            val dateStr = dateFormatter.format(zonedDateTime).replaceFirstChar { it.uppercase() }
+            canvas.drawText(dateStr, cx, cy + h * 0.105f, datePaint)
+
+            // Subtle hairline rule separating time/date from couple summary
+            dividerPaint.color = palette.ambientAccent
+            dividerPaint.alpha = 90
+            dividerPaint.strokeWidth = (h * 0.005f).coerceAtLeast(1.5f)
+            val divHalf = w * 0.075f
+            canvas.drawLine(cx - divHalf, h * 0.695f, cx + divHalf, h * 0.695f, dividerPaint)
+
+            // Compact single-line couple indicator safely inside bottom circular chord
             val coupleBodyNow = zonedDateTime.toInstant().toEpochMilli()
             coupleBodyPaint.color = palette.ambientText
-            coupleBodyPaint.alpha = 200
-            coupleBodyPaint.textSize = h * 0.056f
+            coupleBodyPaint.alpha = 195
+            coupleBodyPaint.textSize = h * 0.052f
             val ambientCouple = TextUtils.ellipsize(
                 WearWatchFaceHelper.formatAmbientStatusLine(latestSnapshot, coupleBodyNow),
                 coupleBodyPaint,
-                w * 0.72f,
+                w * 0.66f,
                 TextUtils.TruncateAt.END
             ).toString()
-            canvas.drawText(ambientCouple, cx, h * 0.78f, coupleBodyPaint)
+            canvas.drawText(ambientCouple, cx, h * 0.775f, coupleBodyPaint)
         }
 
         private fun renderInteractive(
@@ -461,19 +478,19 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
             val elapsedPulse = SystemClock.elapsedRealtime() - pulseStartElapsedMs
             val pulse = WearWatchFaceHelper.computePulseIntensity(elapsedPulse)
 
-            // Radial background
+            // Deep OLED radial vignette fading to pure black near the circular edge
             bgPaint.shader = RadialGradient(
                 cx,
-                cy * 0.85f,
-                radius * 1.05f,
-                intArrayOf(palette.backgroundInner, palette.backgroundOuter),
-                floatArrayOf(0f, 1f),
+                cy * 0.86f,
+                radius * 1.04f,
+                intArrayOf(palette.backgroundInner, palette.backgroundOuter, Color.BLACK),
+                floatArrayOf(0f, 0.72f, 1f),
                 Shader.TileMode.CLAMP
             )
             canvas.drawRect(bounds, bgPaint)
 
             // Subtle outer border + wake/tap glow
-            val ringStroke = (radius * 0.022f).coerceAtLeast(3f)
+            val ringStroke = (radius * 0.020f).coerceAtLeast(2.5f)
             ringPaint.strokeWidth = ringStroke
             ringPaint.shader = LinearGradient(
                 0f,
@@ -484,50 +501,50 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
                 palette.accentSecondary,
                 Shader.TileMode.CLAMP
             )
-            ringPaint.alpha = (165 + (pulse * 90).toInt()).coerceIn(0, 255)
-            canvas.drawCircle(cx, cy, radius - ringStroke * 1.4f, ringPaint)
+            ringPaint.alpha = (160 + (pulse * 95).toInt()).coerceIn(0, 255)
+            canvas.drawCircle(cx, cy, radius - ringStroke * 1.5f, ringPaint)
 
             // Gentle expanding halo during wake/tap pulse
             if (pulse > 0.01f) {
                 haloPaint.color = palette.accentPrimary
-                haloPaint.strokeWidth = ringStroke * 1.6f
-                haloPaint.alpha = (pulse * 120).toInt().coerceIn(0, 255)
+                haloPaint.strokeWidth = ringStroke * 1.5f
+                haloPaint.alpha = (pulse * 115).toInt().coerceIn(0, 255)
                 val haloRadius = radius * (0.78f + (1f - pulse) * 0.14f)
                 canvas.drawCircle(cx, cy, haloRadius, haloPaint)
             }
 
-            // Heart emblem with lub-dub scale pulse (top zone = direct quick affection tap)
-            val heartScale = 1f + pulse * 0.24f
+            // Top zone (quick affection tap) with comfortable top bezel clearance
+            val heartScale = 1f + pulse * 0.22f
             drawHeart(
                 canvas = canvas,
                 cx = cx,
-                cy = h * 0.145f,
-                size = h * 0.064f * heartScale,
+                cy = h * 0.155f,
+                size = h * 0.060f * heartScale,
                 color = palette.accentPrimary,
                 alpha = 255
             )
 
             // Discreet festive holly/snow dots flanking heart during December
             if (WearWatchFaceHelper.isChristmasSeason(zonedDateTime.monthValue)) {
-                val dotR = (h * 0.011f).coerceAtLeast(2.5f)
-                heartPaint.color = 0xFF2ECC71.toInt() // soft pine green
-                heartPaint.alpha = 220
-                canvas.drawCircle(cx - w * 0.105f, h * 0.145f, dotR, heartPaint)
-                canvas.drawCircle(cx + w * 0.105f, h * 0.145f, dotR, heartPaint)
-
-                heartPaint.color = 0xFFFFD166.toInt() // warm gold sparkle
+                val dotR = (h * 0.010f).coerceAtLeast(2.5f)
+                heartPaint.color = 0xFF2ECC71.toInt()
                 heartPaint.alpha = 215
-                canvas.drawCircle(cx - w * 0.16f, h * 0.165f, dotR * 0.72f, heartPaint)
-                canvas.drawCircle(cx + w * 0.16f, h * 0.165f, dotR * 0.72f, heartPaint)
+                canvas.drawCircle(cx - w * 0.10f, h * 0.155f, dotR, heartPaint)
+                canvas.drawCircle(cx + w * 0.10f, h * 0.155f, dotR, heartPaint)
+
+                heartPaint.color = 0xFFFFD166.toInt()
+                heartPaint.alpha = 210
+                canvas.drawCircle(cx - w * 0.15f, h * 0.175f, dotR * 0.72f, heartPaint)
+                canvas.drawCircle(cx + w * 0.15f, h * 0.175f, dotR * 0.72f, heartPaint)
             }
 
-            // Subtle quick affection cue + brand / days / shared streak header
+            // Header with days & shared streak (safe circular width)
             val feedbackActive = WearWatchFaceHelper.isAffectionFeedbackActive(
                 affectionFeedbackUntilElapsedMs,
                 SystemClock.elapsedRealtime()
             )
             titlePaint.color = if (feedbackActive) palette.accentPrimary else palette.accentSecondary
-            titlePaint.textSize = h * 0.045f
+            titlePaint.textSize = h * 0.044f
             val headerText = if (feedbackActive) {
                 affectionFeedbackText
             } else {
@@ -536,52 +553,63 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
             val ellipsizedHeader = TextUtils.ellipsize(
                 headerText,
                 titlePaint,
-                w * 0.74f,
+                w * 0.66f,
                 TextUtils.TruncateAt.END
             ).toString()
             canvas.drawText(ellipsizedHeader, cx, h * 0.245f, titlePaint)
 
             if (!feedbackActive) {
                 coupleBodyPaint.color = palette.textSecondary
-                coupleBodyPaint.textSize = h * 0.038f
+                coupleBodyPaint.alpha = 210
+                coupleBodyPaint.textSize = h * 0.036f
                 canvas.drawText(
                     context.getString(R.string.wear_watchface_affection_badge),
                     cx,
-                    h * 0.300f,
+                    h * 0.298f,
                     coupleBodyPaint
                 )
             }
 
-            // Main digital time
+            // Optically centered hero time + seconds pair (tabular numerals, zero jitter)
             val hm = formatHourMinute(zonedDateTime)
-            timePaint.color = palette.textPrimary
-            timePaint.textSize = h * 0.240f
-            val timeBaseline = cy + h * 0.025f
-            canvas.drawText(hm, cx - w * 0.03f, timeBaseline, timePaint)
-
-            // Subtle seconds next to time
-            val hmWidth = timePaint.measureText(hm)
             val secStr = String.format(Locale.US, ":%02d", zonedDateTime.second)
+            timePaint.color = palette.textPrimary
+            timePaint.textSize = h * 0.248f
             secPaint.color = palette.accentPrimary
-            secPaint.textSize = h * 0.072f
-            canvas.drawText(secStr, (cx - w * 0.03f) + hmWidth * 0.51f, timeBaseline, secPaint)
+            secPaint.textSize = h * 0.068f
+            val hmWidth = timePaint.measureText(hm)
+            val secWidth = secPaint.measureText(secStr)
+            val gap = w * 0.008f
+            val totalTimeWidth = hmWidth + gap + secWidth
+            val timeStartX = cx - totalTimeWidth * 0.5f
+            val timeBaseline = cy + h * 0.018f
+            canvas.drawText(hm, timeStartX, timeBaseline, timePaint)
+            canvas.drawText(secStr, timeStartX + hmWidth + gap, timeBaseline - h * 0.006f, secPaint)
 
-            // Date & presence line
+            // Crisp date line directly under hero time
             val formattedDate = dateFormatter.format(zonedDateTime).replaceFirstChar { it.uppercase() }
             datePaint.color = palette.textSecondary
-            datePaint.textSize = h * 0.056f
-            canvas.drawText(formattedDate, cx, cy + h * 0.130f, datePaint)
+            datePaint.alpha = 240
+            datePaint.textSize = h * 0.055f
+            canvas.drawText(formattedDate, cx, cy + h * 0.116f, datePaint)
 
-            // Dedicated Couple Card / Complication Zone
-            coupleCardRect.set(w * 0.13f, h * 0.655f, w * 0.87f, h * 0.865f)
-            val corner = coupleCardRect.height() * 0.42f
+            // Subtle accent divider before bottom couple card
+            dividerPaint.color = palette.accentPrimary
+            dividerPaint.alpha = (95 + (pulse * 85).toInt()).coerceIn(0, 255)
+            dividerPaint.strokeWidth = (h * 0.006f).coerceAtLeast(2f)
+            val divHalf = w * 0.08f
+            canvas.drawLine(cx - divHalf, h * 0.640f, cx + divHalf, h * 0.640f, dividerPaint)
+
+            // Dedicated Couple Card / Complication Zone (circular-safe horizontal inset)
+            coupleCardRect.set(w * 0.145f, h * 0.665f, w * 0.855f, h * 0.862f)
+            val corner = coupleCardRect.height() * 0.44f
             cardPaint.color = palette.cardBackground
-            cardPaint.alpha = 232
+            cardPaint.alpha = 236
             canvas.drawRoundRect(coupleCardRect, corner, corner, cardPaint)
 
             cardStrokePaint.color = palette.cardBorder
             cardStrokePaint.strokeWidth = (radius * 0.01f).coerceAtLeast(2f)
-            cardStrokePaint.alpha = (160 + (pulse * 95).toInt()).coerceIn(0, 255)
+            cardStrokePaint.alpha = (165 + (pulse * 90).toInt()).coerceIn(0, 255)
             canvas.drawRoundRect(coupleCardRect, corner, corner, cardStrokePaint)
 
             // If user selected a 3rd-party complication that is NOT our AmorCoupleComplicationService,
@@ -600,9 +628,9 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
                     slotData = slotData,
                     nowMillis = zonedDateTime.toInstant().toEpochMilli()
                 )
-                val maxTextWidth = coupleCardRect.width() - w * 0.08f
+                val maxTextWidth = coupleCardRect.width() - w * 0.10f
                 coupleTitlePaint.color = palette.accentPrimary
-                coupleTitlePaint.textSize = h * 0.054f
+                coupleTitlePaint.textSize = h * 0.055f
                 val ellipsizedTitle = TextUtils.ellipsize(
                     summary.longTitle,
                     coupleTitlePaint,
@@ -617,6 +645,7 @@ class AmorDiarioWatchFaceService : WatchFaceService() {
                 )
 
                 coupleBodyPaint.color = if (summary.isSynced) palette.textPrimary else palette.textSecondary
+                coupleBodyPaint.alpha = 255
                 coupleBodyPaint.textSize = h * 0.048f
                 val ellipsizedBody = TextUtils.ellipsize(
                     summary.longText,

@@ -646,6 +646,32 @@ function getWebNotificationPermission() {
 
 const _lastWebNotifByTag = new Map();
 
+function webNotifStorageKey(kind, uid) {
+  const safeUid = String(uid || "anon").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+  return `amor_web_last_notified_${kind}_${safeUid}`;
+}
+
+function readLastNotifiedWebId(kind, uid) {
+  try {
+    return localStorage.getItem(webNotifStorageKey(kind, uid)) || "";
+  } catch {
+    return "";
+  }
+}
+
+function writeLastNotifiedWebId(kind, uid, value) {
+  try {
+    const key = webNotifStorageKey(kind, uid);
+    if (value) {
+      localStorage.setItem(key, String(value));
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage quota / private mode
+  }
+}
+
 async function showWebEventNotification({
   title,
   body,
@@ -803,6 +829,242 @@ function scheduleNextWindDownCheckWeb() {
     runWindDownCheckWeb().catch(() => {
       scheduleNextWindDownCheckWeb();
     });
+  }, waitMs);
+}
+
+// ---------------------------------------------------------------------------
+// Custom Daily Message & Anniversary Reminders (local-only, mirrors Android)
+// ---------------------------------------------------------------------------
+const CUSTOM_REMINDERS_KEY = "amor_diario_custom_reminders_v1";
+const CUSTOM_REMINDERS_MAX_CHUNK_MS = 30 * 60 * 1000;
+let customRemindersTimerId = null;
+
+function defaultCustomRemindersWeb() {
+  return {
+    dailyEnabled: false,
+    dailyHour: 9,
+    dailyMinute: 0,
+    dailyTitle: "",
+    dailyMessage: "",
+    dailyLastSentDayKey: "",
+    anniversaryEnabled: true,
+    anniversaryDaysBefore: 7,
+    anniversaryHour: 9,
+    anniversaryMinute: 0,
+    anniversaryMessage: "",
+    anniversaryLastSentKey: ""
+  };
+}
+
+function loadCustomRemindersWeb() {
+  const base = defaultCustomRemindersWeb();
+  try {
+    const raw = localStorage.getItem(CUSTOM_REMINDERS_KEY);
+    if (!raw) return base;
+    const p = JSON.parse(raw);
+    return {
+      dailyEnabled: Boolean(p.dailyEnabled),
+      dailyHour: Math.max(0, Math.min(23, Number(p.dailyHour ?? 9) || 0)),
+      dailyMinute: Math.max(0, Math.min(59, Number(p.dailyMinute ?? 0) || 0)),
+      dailyTitle: String(p.dailyTitle || "").slice(0, 80),
+      dailyMessage: String(p.dailyMessage || "").slice(0, 240),
+      dailyLastSentDayKey: String(p.dailyLastSentDayKey || ""),
+      anniversaryEnabled: p.anniversaryEnabled !== false,
+      anniversaryDaysBefore: Math.max(0, Math.min(30, Number(p.anniversaryDaysBefore ?? 7) || 0)),
+      anniversaryHour: Math.max(0, Math.min(23, Number(p.anniversaryHour ?? 9) || 0)),
+      anniversaryMinute: Math.max(0, Math.min(59, Number(p.anniversaryMinute ?? 0) || 0)),
+      anniversaryMessage: String(p.anniversaryMessage || "").slice(0, 240),
+      anniversaryLastSentKey: String(p.anniversaryLastSentKey || "")
+    };
+  } catch {
+    return base;
+  }
+}
+
+function saveCustomRemindersWeb(cfg) {
+  try {
+    localStorage.setItem(CUSTOM_REMINDERS_KEY, JSON.stringify(cfg));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function formatReminderClockWeb(hour, minute) {
+  const h = String(Math.max(0, Math.min(23, Number(hour) || 0))).padStart(2, "0");
+  const m = String(Math.max(0, Math.min(59, Number(minute) || 0))).padStart(2, "0");
+  return `${h}:${m}`;
+}
+
+function todayLocalDayKeyWeb(nowMs = Date.now()) {
+  const d = new Date(nowMs);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function formatReminderTemplateWeb(template, { partnerName, daysTogether, daysRemaining = 0, upcomingYears = 1 }) {
+  const safeName = String(partnerName || "").trim() || "mi amor";
+  return String(template || "")
+    .replace(/\{nombre\}/gi, safeName)
+    .replace(/\{dias\}/gi, String(Math.max(1, Number(daysTogether) || 1)))
+    .replace(/\{faltan\}/gi, String(Math.max(0, Number(daysRemaining) || 0)))
+    .replace(/\{a[ñn]os\}/gi, String(Math.max(1, Number(upcomingYears) || 1)));
+}
+
+function computeAnniversaryCountdownWeb(anniversaryMillis, nowMs = Date.now()) {
+  const annivMs = Number(anniversaryMillis || 0);
+  if (!Number.isFinite(annivMs) || annivMs <= 0) return null;
+  const start = new Date(annivMs);
+  const now = new Date(nowMs);
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const startUtc = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+  const DAY = 86400000;
+  const daysTogether = Math.max(1, Math.floor((todayUtc - startUtc) / DAY) + 1);
+  if (startUtc > todayUtc) {
+    const daysRemaining = Math.max(0, Math.round((startUtc - todayUtc) / DAY));
+    return { daysTogether: 1, daysRemaining, upcomingYearNumber: 1, isToday: false };
+  }
+  const occUtc = (year) => {
+    const maxDay = new Date(Date.UTC(year, start.getMonth() + 1, 0)).getUTCDate();
+    return Date.UTC(year, start.getMonth(), Math.min(start.getDate(), maxDay));
+  };
+  let nextYear = now.getFullYear();
+  let nextUtc = occUtc(nextYear);
+  if (nextUtc < todayUtc) {
+    nextYear += 1;
+    nextUtc = occUtc(nextYear);
+  }
+  const daysRemaining = Math.max(0, Math.round((nextUtc - todayUtc) / DAY));
+  return {
+    daysTogether,
+    daysRemaining,
+    upcomingYearNumber: Math.max(1, nextYear - start.getFullYear()),
+    isToday: daysRemaining === 0
+  };
+}
+
+function getReminderPartnerNameWeb() {
+  return String(
+    state.profile?.girlfriendNickname ||
+    state.profile?.girlfriendName ||
+    state.members?.find((m) => m.userId && m.userId !== state.user?.uid)?.displayName ||
+    "mi amor"
+  ).trim();
+}
+
+function buildDailyReminderPayloadWeb(cfg, nowMs = Date.now()) {
+  const annivInfo = computeAnniversaryCountdownWeb(state.profile?.anniversaryMillis || 0, nowMs);
+  const daysTogether = annivInfo?.daysTogether || 1;
+  const partnerName = getReminderPartnerNameWeb();
+  const titleRaw = String(cfg.dailyTitle || "").trim() || "💌 Mensaje diario · Amor Diario";
+  const bodyRaw = String(cfg.dailyMessage || "").trim() || "Un detalle bonito para ti hoy, {nombre}. ¡Ya van {dias} días juntos! 💖";
+  return {
+    title: formatReminderTemplateWeb(titleRaw, { partnerName, daysTogether }).slice(0, 80),
+    body: formatReminderTemplateWeb(bodyRaw, { partnerName, daysTogether }).slice(0, 240)
+  };
+}
+
+function buildAnniversaryReminderPayloadWeb(cfg, nowMs = Date.now(), forcePreview = false) {
+  const annivInfo = computeAnniversaryCountdownWeb(state.profile?.anniversaryMillis || 0, nowMs);
+  if (!annivInfo && !forcePreview) return null;
+  const daysLeft = annivInfo ? annivInfo.daysRemaining : cfg.anniversaryDaysBefore;
+  const upcomingYears = annivInfo ? annivInfo.upcomingYearNumber : 1;
+  const isToday = annivInfo ? annivInfo.isToday : daysLeft === 0;
+  const daysTogether = annivInfo ? annivInfo.daysTogether : 1;
+  const shouldFire = forcePreview || isToday || (cfg.anniversaryDaysBefore > 0 && daysLeft === cfg.anniversaryDaysBefore);
+  if (!shouldFire) return null;
+
+  const partnerName = getReminderPartnerNameWeb();
+  const title = isToday
+    ? `🎉 ¡Feliz aniversario #${upcomingYears}!`
+    : daysLeft === 1
+      ? `💍 ¡Mañana es su aniversario #${upcomingYears}!`
+      : `💍 Faltan ${daysLeft} días para su aniversario`;
+  const defaultBody = isToday
+    ? "¡Hoy celebran {años} año(s) y {dias} días juntos, {nombre}! 💖"
+    : daysLeft === 1
+      ? "Mañana cumplen {años} año(s) juntos. Prepara un detalle especial para {nombre}."
+      : "En {faltan} días cumplen {años} año(s) juntos con {nombre}. ¡Un recuerdo inolvidable se acerca!";
+  const bodyRaw = String(cfg.anniversaryMessage || "").trim() || defaultBody;
+  return {
+    title,
+    body: formatReminderTemplateWeb(bodyRaw, { partnerName, daysTogether, daysRemaining: daysLeft, upcomingYears }).slice(0, 240),
+    key: `${todayLocalDayKeyWeb(nowMs)}:${daysLeft}`
+  };
+}
+
+async function showCustomReminderNotificationWeb({ title, body, tag }) {
+  if (!state.prefs?.webNotificationsEnabled) {
+    showToast(title);
+    return false;
+  }
+  const shown = await showWebEventNotification({
+    title,
+    body,
+    tag,
+    tab: "home"
+  });
+  if (!shown) {
+    showToast(`${title}: ${body}`);
+  }
+  return shown;
+}
+
+async function runCustomRemindersCheckWeb() {
+  const cfg = loadCustomRemindersWeb();
+  const now = new Date();
+  const nowMs = now.getTime();
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const today = todayLocalDayKeyWeb(nowMs);
+  let changed = false;
+
+  if (state.prefs?.webNotificationsEnabled && !state.themePrefs?.quietModeEnabled && getWebNotificationPermission() === "granted") {
+    const dailyTarget = cfg.dailyHour * 60 + cfg.dailyMinute;
+    if (cfg.dailyEnabled && cfg.dailyLastSentDayKey !== today && nowMinutes >= dailyTarget && nowMinutes <= dailyTarget + 180) {
+      const p = buildDailyReminderPayloadWeb(cfg, nowMs);
+      const shown = await showCustomReminderNotificationWeb({ ...p, tag: `amor-daily-${today}` });
+      if (shown) {
+        cfg.dailyLastSentDayKey = today;
+        changed = true;
+      }
+    }
+
+    const annivTarget = cfg.anniversaryHour * 60 + cfg.anniversaryMinute;
+    if (cfg.anniversaryEnabled && nowMinutes >= annivTarget && nowMinutes <= annivTarget + 180) {
+      const p = buildAnniversaryReminderPayloadWeb(cfg, nowMs, false);
+      if (p && cfg.anniversaryLastSentKey !== p.key) {
+        const shown = await showCustomReminderNotificationWeb({ ...p, tag: `amor-anniv-${p.key}` });
+        if (shown) {
+          cfg.anniversaryLastSentKey = p.key;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  if (changed) saveCustomRemindersWeb(cfg);
+  scheduleCustomRemindersWeb();
+}
+
+function scheduleCustomRemindersWeb() {
+  if (customRemindersTimerId) {
+    clearTimeout(customRemindersTimerId);
+    customRemindersTimerId = null;
+  }
+  const cfg = loadCustomRemindersWeb();
+  if (!cfg.dailyEnabled && !cfg.anniversaryEnabled) return;
+  const now = new Date();
+  const nextTriggerMs = (hour, minute) => {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute, 0, 0);
+    if (d.getTime() <= now.getTime() + 2000) {
+      d.setDate(d.getDate() + 1);
+    }
+    return d.getTime() - now.getTime();
+  };
+  const delays = [];
+  if (cfg.dailyEnabled) delays.push(nextTriggerMs(cfg.dailyHour, cfg.dailyMinute));
+  if (cfg.anniversaryEnabled) delays.push(nextTriggerMs(cfg.anniversaryHour, cfg.anniversaryMinute));
+  const waitMs = Math.min(CUSTOM_REMINDERS_MAX_CHUNK_MS, Math.max(5000, Math.min(...delays)));
+  customRemindersTimerId = setTimeout(() => {
+    runCustomRemindersCheckWeb().catch(() => scheduleCustomRemindersWeb());
   }, waitMs);
 }
 
@@ -1650,6 +1912,79 @@ function isIosStandaloneOrSafari() {
   return isIOS && (isStandalone || /Safari/.test(ua));
 }
 
+function isIosDeviceWeb() {
+  const ua = navigator.userAgent || "";
+  return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+
+function isStandaloneWebApp() {
+  return window.navigator.standalone === true || Boolean(window.matchMedia?.("(display-mode: standalone)")?.matches);
+}
+
+function needsIosAddToHomeScreenForPush() {
+  return isIosDeviceWeb() && !isStandaloneWebApp();
+}
+
+const IOS_A2HS_DISMISSED_KEY = "amor_ios_a2hs_dismissed_v1";
+
+function isIosA2hsBannerDismissed() {
+  try {
+    return localStorage.getItem(IOS_A2HS_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function dismissIosA2hsBanner() {
+  try {
+    localStorage.setItem(IOS_A2HS_DISMISSED_KEY, "1");
+  } catch { /* ignore */ }
+  render();
+}
+
+function renderIosA2hsHomeBanner() {
+  if (!needsIosAddToHomeScreenForPush() || isIosA2hsBannerDismissed()) return null;
+  const isEn = state.lang === "en";
+  return el("section", {
+    class: "card ios-a2hs-banner",
+    role: "note",
+    "data-testid": "ios_a2hs_home_banner"
+  }, [
+    el("div", { class: "ios-a2hs-banner-copy" }, [
+      el("div", {
+        class: "ios-a2hs-banner-title",
+        text: isEn ? "📲 Install Amor Diario on your iPhone" : "📲 Instala Amor Diario en tu iPhone"
+      }),
+      el("div", {
+        class: "ios-a2hs-banner-sub",
+        text: isEn
+          ? "Tap Share → «Add to Home Screen» to enable push alerts and full-screen view."
+          : "Toca Compartir → «Agregar a Inicio» para activar notificaciones push y pantalla completa."
+      })
+    ]),
+    el("div", { class: "ios-a2hs-banner-actions" }, [
+      el("button", {
+        type: "button",
+        class: "btn btn-soft btn-sm ios-a2hs-cta",
+        "data-testid": "ios_a2hs_view_steps_btn",
+        text: isEn ? "Steps" : "Ver pasos",
+        onclick: () => {
+          state.settingsCategory = "sonido";
+          setTab("settings");
+        }
+      }),
+      el("button", {
+        type: "button",
+        class: "ios-a2hs-dismiss",
+        "aria-label": isEn ? "Dismiss install banner" : "Ocultar aviso de instalación",
+        "data-testid": "ios_a2hs_dismiss_btn",
+        text: "✕",
+        onclick: dismissIosA2hsBanner
+      })
+    ])
+  ]);
+}
+
 async function initFirebaseIfConfigured() {
   const { config, source } = await resolveFirebaseConfig();
   state.firebaseConfig = config;
@@ -2000,6 +2335,8 @@ function subscribeFriendshipRequests(user) {
     fsMod.collection(db, "friendshipRequests"),
     fsMod.where("toUid", "==", uid)
   );
+  let incomingReqSeeded = false;
+  const knownIncomingReqIds = new Set();
   state.reqUnsubs.push(fsMod.onSnapshot(incomingQ, (snap) => {
     const list = snap.docs
       .map((d) => {
@@ -2013,6 +2350,36 @@ function subscribeFriendshipRequests(user) {
       })
       .filter((r) => r.status === "pending")
       .sort((a, b) => b.createdAtMs - a.createdAtMs);
+    if (!incomingReqSeeded) {
+      incomingReqSeeded = true;
+      for (const req of list) {
+        if (req.id) knownIncomingReqIds.add(req.id);
+      }
+      if (list[0]?.id && !readLastNotifiedWebId("req", uid)) {
+        writeLastNotifiedWebId("req", uid, list[0].id);
+      }
+    } else {
+      const latestNew = list.find((req) => req.id && !knownIncomingReqIds.has(req.id));
+      for (const req of list) {
+        if (req.id) knownIncomingReqIds.add(req.id);
+      }
+      if (latestNew && latestNew.id !== readLastNotifiedWebId("req", uid)) {
+        writeLastNotifiedWebId("req", uid, latestNew.id);
+        const rawHandle = String(latestNew.fromHandle || latestNew.fromUsername || "").replace(/^@+/, "").trim();
+        const fromLabel = latestNew.fromName
+          ? (rawHandle ? `${latestNew.fromName} (@${rawHandle})` : latestNew.fromName)
+          : (rawHandle ? `@${rawHandle}` : "Tu conexión");
+        showWebEventNotification({
+          title: state.lang === "en" ? "💞 New linking request" : "💞 Nueva solicitud de vinculación",
+          body: state.lang === "en"
+            ? `${fromLabel} wants to link with you in Amor Diario.`
+            : `${fromLabel} quiere vincularse contigo en Amor Diario.`,
+          tag: `pair-req-${latestNew.id}`,
+          tab: "settings",
+          forceWhenVisible: true
+        });
+      }
+    }
     state.pairing.incomingRequests = list;
     render();
   }, (err) => {
@@ -2240,8 +2607,6 @@ async function saveUsernameAtomically(rawInput, rawDisplayName) {
   }
 }
 
-const PRIMARY_SHARED_ROOM_ID = "PAREJA-705E156323";
-
 function isTransientFirestoreError(err) {
   const code = String(err?.code || "").toLowerCase();
   const msg = String(err?.message || "").toLowerCase();
@@ -2267,8 +2632,8 @@ function isValidDirectUidInput(raw) {
 
 /**
  * Single source-of-truth verifier comparing users/{uid}.coupleId with
- * couples/{coupleId}.memberUids. Automatically recognizes membership in
- * PAREJA-705E156323 and preserves the active link on transient network errors.
+ * couples/{coupleId}.memberUids. Preserves the active link on transient network errors
+ * without forcing or protecting any hardcoded coupleId.
  */
 async function verifyActiveCoupleLink(user, preferredCoupleId = "") {
   if (!state.fb || !user?.uid) {
@@ -2303,31 +2668,6 @@ async function verifyActiveCoupleLink(user, preferredCoupleId = "") {
     const res = await tryReadRoom(cleanCandidate);
     if (res.status === "ok" || res.status === "transient_error") {
       return res;
-    }
-  }
-
-  // Fallback check: automatically recognize existing membership in PAREJA-705E156323
-  if (cleanCandidate !== PRIMARY_SHARED_ROOM_ID) {
-    const sharedRes = await tryReadRoom(PRIMARY_SHARED_ROOM_ID);
-    if (sharedRes.status === "ok") {
-      try {
-        await fsMod.setDoc(
-          fsMod.doc(db, "users", uid),
-          {
-            userId: uid,
-            coupleId: sharedRes.coupleId,
-            ...(sharedRes.partnerUid ? { partnerUid: sharedRes.partnerUid } : {}),
-            updatedAt: fsMod.serverTimestamp()
-          },
-          { merge: true }
-        );
-      } catch {
-        // Non-fatal: keep verified room active in memory
-      }
-      return sharedRes;
-    }
-    if (sharedRes.status === "transient_error" && cleanCandidate) {
-      return sharedRes;
     }
   }
 
@@ -3096,6 +3436,8 @@ async function loadUserProfileAndSubscribe(user) {
     }
 
     // Real-time listener on users/{uid} so Web & Android reflect changes immediately
+    let roomLinkSeeded = false;
+    let prevObservedCoupleId = "";
     state.userUnsubs.push(
       fsMod.onSnapshot(
         uRef,
@@ -3194,11 +3536,39 @@ async function loadUserProfileAndSubscribe(user) {
               }
             }
             if (!coupleId) {
+              if (roomLinkSeeded && prevObservedCoupleId) {
+                writeLastNotifiedWebId("room", user.uid, "");
+              }
+              prevObservedCoupleId = "";
+              roomLinkSeeded = true;
               detachCoupleListeners();
               state.couple = null;
               state.coupleSyncConfirmed = false;
               render();
               return;
+            }
+
+            const lastNotifiedRoom = readLastNotifiedWebId("room", user.uid);
+            if (!roomLinkSeeded) {
+              roomLinkSeeded = true;
+              prevObservedCoupleId = coupleId;
+              if (!lastNotifiedRoom) {
+                writeLastNotifiedWebId("room", user.uid, coupleId);
+              }
+            } else if (coupleId !== prevObservedCoupleId) {
+              prevObservedCoupleId = coupleId;
+              if (coupleId !== lastNotifiedRoom) {
+                writeLastNotifiedWebId("room", user.uid, coupleId);
+                showWebEventNotification({
+                  title: state.lang === "en" ? "🔗 Room linked" : "🔗 Sala vinculada",
+                  body: state.lang === "en"
+                    ? `Connected to ${coupleId} in Amor Diario.`
+                    : `Conectada a ${coupleId} en Amor Diario.`,
+                  tag: `couple-room-${coupleId}`,
+                  tab: "settings",
+                  forceWhenVisible: true
+                });
+              }
             }
 
             subscribeToCoupleRoom(coupleId, user);
@@ -3404,6 +3774,7 @@ async function unlinkCurrentPartner(coupleId) {
     delete nextProfile.partnerLoveId;
     nextProfile.coupleId = "";
     state.profile = nextProfile;
+    writeLastNotifiedWebId("room", uid, "");
     state.pairing.unlinkedNotice = "Vínculo con tu pareja eliminado correctamente.";
     persistCache();
     playSound("TAP");
@@ -3416,6 +3787,190 @@ async function unlinkCurrentPartner(coupleId) {
     state.pairing.unlinkBusy = false;
     render();
   }
+}
+
+function openResetAllConfirmDialog() {
+  state.modal = {
+    type: "custom",
+    render: () => el("div", {
+      class: "modal-card stack-md",
+      role: "alertdialog",
+      "aria-modal": "true",
+      "aria-labelledby": "reset-all-dialog-title"
+    }, [
+      el("h3", { id: "reset-all-dialog-title", class: "card-title", text: "¿Reiniciar caché y vinculación?" }),
+      el("p", {
+        class: "card-subtitle",
+        text: "Esto borrará por completo la caché local, almacenamiento de sesión, Service Worker y estado local de pareja para empezar desde cero con cualquier nueva pareja."
+      }),
+      el("div", { class: "row-gap", style: { justifyContent: "flex-end" } }, [
+        el("button", {
+          type: "button",
+          class: "btn btn-ghost",
+          text: "Cancelar",
+          onclick: () => { playSound("TAP"); state.modal = null; render(); }
+        }),
+        el("button", {
+          type: "button",
+          class: "btn btn-danger",
+          "data-testid": "pair_reset_all_confirm_button",
+          text: "Reiniciar",
+          onclick: async () => {
+            state.modal = null;
+            await resetAllLocalPairingAndCaches();
+          }
+        })
+      ])
+    ])
+  };
+  render();
+}
+
+async function resetAllLocalPairingAndCaches() {
+  if (state.pairing?.unlinkBusy) return;
+  if (state.pairing) state.pairing.unlinkBusy = true;
+
+  const uid = state.user?.uid || "";
+  const activeCoupleId = resolveCoupleDocId(state.profile?.coupleId || state.couple?.id || state.activeCoupleSubId || "");
+  const myLoveId = String(state.profile?.myLoveId || "").trim();
+
+  // 1. If authenticated, unlink and clear pairing state in Firestore FIRST (respecting firestore.rules)
+  if (state.fb && uid) {
+    if (state.online === false || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+      if (state.pairing) state.pairing.unlinkBusy = false;
+      playSound("ERROR");
+      showToast("Sin conexión: no se pudo reiniciar el vínculo en Firestore. Conéctate e inténtalo de nuevo.");
+      render();
+      return;
+    }
+    const { db, fsMod } = state.fb;
+    try {
+      detachCoupleListeners();
+
+      // 1a. Delete all friendshipRequests involving this user (allowed by firestore.rules)
+      const reqRef = fsMod.collection(db, "friendshipRequests");
+      const [fromSnap, toSnap] = await Promise.all([
+        fsMod.getDocs(fsMod.query(reqRef, fsMod.where("fromUid", "==", uid))).catch(() => null),
+        fsMod.getDocs(fsMod.query(reqRef, fsMod.where("toUid", "==", uid))).catch(() => null)
+      ]);
+      const seenReqIds = new Set();
+      const delPromises = [];
+      for (const snap of [fromSnap, toSnap]) {
+        if (!snap?.docs) continue;
+        for (const d of snap.docs) {
+          if (seenReqIds.has(d.id)) continue;
+          seenReqIds.add(d.id);
+          delPromises.push(fsMod.deleteDoc(d.ref).catch(() => {}));
+        }
+      }
+      await Promise.all(delPromises);
+
+      // 1b. Delete own member presence doc (preserves couples/* base structure)
+      if (activeCoupleId) {
+        await fsMod.deleteDoc(fsMod.doc(db, "couples", activeCoupleId, "members", uid)).catch(() => {});
+      }
+
+      // 1c. Delete own legacy loveCodes/{myLoveId} mapping if present and owned by current user
+      if (myLoveId && /^[a-zA-Z0-9_-]+$/.test(myLoveId)) {
+        try {
+          const codeRef = fsMod.doc(db, "loveCodes", myLoveId);
+          const codeSnap = await fsMod.getDoc(codeRef);
+          if (codeSnap.exists() && codeSnap.data()?.ownerUid === uid) {
+            await fsMod.deleteDoc(codeRef).catch(() => {});
+          }
+        } catch { /* ignore if absent or not owned */ }
+      }
+
+      // 1d. Clear partner link fields on users/{uid} (strictly owner-only update)
+      const deleteFieldFn = typeof fsMod.deleteField === "function" ? fsMod.deleteField : () => null;
+      await Promise.race([
+        fsMod.setDoc(
+          fsMod.doc(db, "users", uid),
+          {
+            coupleId: deleteFieldFn(),
+            partnerUid: deleteFieldFn(),
+            partnerHandle: deleteFieldFn(),
+            partnerLoveId: deleteFieldFn(),
+            updatedAt: fsMod.serverTimestamp()
+          },
+          { merge: true }
+        ),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Tiempo de espera agotado sin conexión.")), 12000))
+      ]);
+    } catch (err) {
+      console.warn("resetAllLocalPairingAndCaches Firestore error:", err);
+      if (state.pairing) state.pairing.unlinkBusy = false;
+      playSound("ERROR");
+      showToast(`No se pudo reiniciar el vínculo en la nube: ${err?.message || "Verifica tu conexión"}`);
+      render();
+      return;
+    }
+  }
+
+  // 2. Detach listeners & clear in-memory pairing/room state
+  try { detachListeners(); } catch { /* ignore */ }
+  state.couple = null;
+  state.members = [];
+  state.memories = [];
+  state.blindQuestions = [];
+  state.messages = [];
+  state.treeDraft = null;
+  state.activeCoupleSubId = "";
+  state.coupleSyncConfirmed = false;
+  if (state.profile) {
+    const nextProfile = { ...state.profile, coupleId: "" };
+    delete nextProfile.partnerUid;
+    delete nextProfile.partnerHandle;
+    delete nextProfile.partnerLoveId;
+    state.profile = nextProfile;
+  }
+  if (state.pairing) {
+    state.pairing.incomingRequests = [];
+    state.pairing.outgoingRequests = [];
+    state.pairing.searchResult = null;
+    state.pairing.searchStatus = null;
+    state.pairing.unlinkedNotice = "";
+    state.pairing.unlinkBusy = false;
+  }
+
+  // 3. Clear local/session/avatar/background/notification-dedupe caches
+  try {
+    if (uid) writeLastNotifiedWebId("room", uid, "");
+    if (uid) writeLastNotifiedWebId("req", uid, "");
+  } catch { /* ignore */ }
+  try { localStorage.clear(); } catch { /* ignore */ }
+  try { sessionStorage.clear(); } catch { /* ignore */ }
+
+  // 4. Close any residual web notifications & unregister Service Worker + CacheStorage
+  try {
+    if (typeof navigator !== "undefined" && navigator.serviceWorker?.getRegistrations) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(async (r) => {
+        try {
+          if (typeof r.getNotifications === "function") {
+            const notifs = await r.getNotifications();
+            notifs.forEach((n) => { try { n.close(); } catch { /* ignore */ } });
+          }
+        } catch { /* ignore */ }
+        return r.unregister().catch(() => false);
+      }));
+    }
+  } catch { /* ignore */ }
+  try {
+    if (typeof caches !== "undefined" && caches?.keys) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+    }
+  } catch { /* ignore */ }
+
+  showToast("Vínculo y caché reiniciados. Listo para vincular a una persona nueva.");
+  setTimeout(() => {
+    try {
+      window.location.replace(window.location.pathname);
+    } catch {
+      window.location.reload();
+    }
+  }, 250);
 }
 
 async function signInWithGoogle() {
@@ -3793,11 +4348,27 @@ async function updateMyAvatarInCloud(avatarBase64, photoUrl = null) {
   }
   persistCache();
   render();
-  if (isCloudReady()) {
+  if (isCloudReady() && uid) {
     const { db, fsMod } = state.fb;
     const coupleId = resolveCoupleDocId(state.profile?.coupleId || "");
     let ok = false;
-    if (coupleId && uid) {
+    // Always mirror to users/{uid} so Ajustes, Tu UID directo, and future rooms share one source.
+    try {
+      await fsMod.setDoc(
+        fsMod.doc(db, "users", uid),
+        {
+          userId: uid,
+          avatarBase64: cleanB64,
+          photoUrl: cleanUrl,
+          updatedAt: fsMod.serverTimestamp()
+        },
+        { merge: true }
+      );
+      ok = true;
+    } catch (err) {
+      console.warn("users avatar mirror failed:", err);
+    }
+    if (coupleId) {
       try {
         await fsMod.setDoc(
           fsMod.doc(db, "couples", coupleId, "members", uid),
@@ -3812,20 +4383,6 @@ async function updateMyAvatarInCloud(avatarBase64, photoUrl = null) {
         ok = true;
       } catch (err) {
         console.warn("members avatar merge failed:", err);
-      }
-      // Best-effort mirror to users/{uid} so Ajustes and Chat share one source.
-      try {
-        await fsMod.setDoc(
-          fsMod.doc(db, "users", uid),
-          {
-            avatarBase64: cleanB64,
-            photoUrl: cleanUrl,
-            updatedAt: fsMod.serverTimestamp()
-          },
-          { merge: true }
-        );
-      } catch (err) {
-        console.warn("users avatar mirror skipped:", err);
       }
     }
     if (ok) {
@@ -4319,6 +4876,270 @@ async function reactToChatMessage(msg, emoji) {
 async function toggleChatHeart(msg) {
   const current = msg?.reactionEmoji || (msg?.heartReaction ? "❤️" : null);
   await reactToChatMessage(msg, current === null ? "❤️" : current);
+}
+
+const CHAT_POLL_PREFIX = "[ENCUESTA_CHAT]:";
+const CHAT_POLL_VOTE_CATEGORY = "chat_poll_vote";
+const DAILY_CHAT_POLL_PRESETS = [
+  {
+    kind: "challenge",
+    q: "Mini reto de hoy: ¿qué plan nos recarga más?",
+    opts: ["Noche de película y manta", "Llamada con cena juntos", "Paseo sorpresa al atardecer"]
+  },
+  {
+    kind: "poll",
+    q: "¿Qué nos antojamos hoy?",
+    opts: ["Pizza casera", "Tacos o sushi", "Postre y café"]
+  },
+  {
+    kind: "challenge",
+    q: "Reto rápido: ¿qué canción define nuestro día?",
+    opts: ["Algo tranquilo y romántico", "Un temazo para bailar", "Nostalgia de la buena"]
+  }
+];
+
+function parseChatPollMessage(rawText) {
+  const trimmed = String(rawText || "").trim();
+  if (!trimmed.startsWith(CHAT_POLL_PREFIX)) return null;
+  try {
+    const obj = JSON.parse(trimmed.slice(CHAT_POLL_PREFIX.length).trim());
+    const id = String(obj?.id || "").trim().slice(0, 64);
+    const q = String(obj?.q || "").trim().slice(0, 180);
+    const kind = obj?.kind === "challenge" ? "challenge" : "poll";
+    const opts = Array.isArray(obj?.opts)
+      ? obj.opts.map((x) => String(x || "").trim().slice(0, 80)).filter(Boolean).slice(0, 4)
+      : [];
+    if (!id || !q || opts.length < 2) return null;
+    return { id, kind, q, opts };
+  } catch {
+    return null;
+  }
+}
+
+function getChatPollVoteDocId(pollId, uid) {
+  const safePoll = String(pollId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
+  const safeUid = String(uid || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
+  return `pollvote_${safePoll}_${safeUid}`;
+}
+
+async function voteChatPollInCloud(pollId, optionIndex) {
+  const uid = myUid();
+  if (!pollId || !uid) return;
+  const idx = Math.max(0, Math.min(9, Number(optionIndex) || 0));
+  const docId = getChatPollVoteDocId(pollId, uid);
+  const coupleId = resolveCoupleDocId(state.profile?.coupleId || "");
+  const existing = state.memories.find((m) => m.id === docId);
+  const optimistic = {
+    id: docId,
+    coupleId: coupleId || "local",
+    authorUid: uid,
+    memberUids: getMemberUids(),
+    memoryType: "quiz",
+    title: "Voto encuesta",
+    body: String(idx),
+    category: CHAT_POLL_VOTE_CATEGORY,
+    emoji: String(pollId).slice(0, 16),
+    eventTimestamp: Date.now()
+  };
+  if (existing) {
+    Object.assign(existing, { body: String(idx), emoji: String(pollId).slice(0, 16), eventTimestamp: Date.now() });
+  } else {
+    state.memories.push(optimistic);
+  }
+  playSound("CHIP_SELECT");
+  persistCache();
+  render();
+
+  if (isCloudReady() && coupleId) {
+    try {
+      const { db, fsMod } = state.fb;
+      const ref = fsMod.doc(db, "couples", coupleId, "memories", docId);
+      if (existing) {
+        await fsMod.updateDoc(ref, {
+          title: "Voto encuesta",
+          body: String(idx),
+          category: CHAT_POLL_VOTE_CATEGORY,
+          emoji: String(pollId).slice(0, 16),
+          updatedAt: fsMod.serverTimestamp()
+        });
+      } else {
+        await fsMod.setDoc(ref, {
+          coupleId,
+          authorUid: uid,
+          memberUids: getMemberUids(),
+          memoryType: "quiz",
+          title: "Voto encuesta",
+          body: String(idx),
+          category: CHAT_POLL_VOTE_CATEGORY,
+          emoji: String(pollId).slice(0, 16),
+          createdAt: fsMod.serverTimestamp(),
+          updatedAt: fsMod.serverTimestamp()
+        });
+      }
+    } catch (err) {
+      console.warn("voteChatPollInCloud error:", err);
+      playSound("ERROR");
+      showToast(state.lang === "en" ? "Could not save vote. Try again." : "No se pudo guardar tu voto. Intenta de nuevo.");
+    }
+  }
+}
+
+function renderChatPollCard(poll, uid, partnerName, isEn) {
+  const votes = state.memories.filter((m) => m.category === CHAT_POLL_VOTE_CATEGORY && m.emoji === poll.id);
+  const counts = new Array(poll.opts.length).fill(0);
+  let myVote = null;
+  let partnerVote = null;
+  votes.forEach((v) => {
+    const idx = Number.parseInt(String(v.body || "").trim(), 10);
+    if (!Number.isFinite(idx) || idx < 0 || idx >= counts.length) return;
+    counts[idx] += 1;
+    if (v.authorUid === uid) myVote = idx;
+    else partnerVote = idx;
+  });
+  const total = counts.reduce((a, b) => a + b, 0);
+  const isChallenge = poll.kind === "challenge";
+
+  return el("div", { class: "chat-poll-card", "data-testid": `chat_poll_card_${poll.id}` }, [
+    el("div", { class: "chat-poll-head" }, [
+      el("span", {
+        class: "chat-poll-badge",
+        text: isChallenge
+          ? (isEn ? "🎯 Daily mini challenge" : "🎯 Mini reto diario")
+          : (isEn ? "📊 Quick poll" : "📊 Encuesta rápida")
+      }),
+      el("span", { class: "chat-poll-count", text: `${total}/2 ${isEn ? "votes" : "votos"}` })
+    ]),
+    el("div", { class: "chat-poll-question", text: poll.q }),
+    el("div", { class: "chat-poll-options" }, poll.opts.map((optLabel, idx) => {
+      const c = counts[idx] || 0;
+      const pct = total > 0 ? Math.round((c / total) * 100) : 0;
+      const isMine = myVote === idx;
+      const isPartner = partnerVote === idx;
+      const who = [isMine ? (isEn ? "You" : "Tú") : "", isPartner ? (partnerName || (isEn ? "Partner" : "Tu pareja")) : ""].filter(Boolean).join(" · ");
+      return el("button", {
+        type: "button",
+        class: `chat-poll-opt${isMine ? " is-selected" : ""}`,
+        "aria-pressed": isMine ? "true" : "false",
+        "data-testid": `chat_poll_opt_${poll.id}_${idx}`,
+        onclick: (e) => {
+          e.stopPropagation();
+          voteChatPollInCloud(poll.id, idx);
+        }
+      }, [
+        el("div", { class: "chat-poll-opt-row" }, [
+          el("span", { class: "chat-poll-opt-label", text: `${isMine ? "✓ " : ""}${optLabel}` }),
+          el("span", { class: "chat-poll-opt-pct", text: `${pct}%` })
+        ]),
+        total > 0 ? el("div", { class: "chat-poll-bar-track", "aria-hidden": "true" }, [
+          el("div", { class: "chat-poll-bar-fill", style: { width: `${pct}%` } })
+        ]) : null,
+        who ? el("div", { class: "chat-poll-opt-who", text: who }) : null
+      ]);
+    })),
+    (myVote !== null && partnerVote !== null && myVote === partnerVote)
+      ? el("div", {
+          class: "chat-poll-match",
+          text: isEn ? "✨ You both picked the same option!" : "✨ ¡Coincidieron en la misma opción!"
+        })
+      : null
+  ]);
+}
+
+function openChatPollCreatorModal() {
+  const isEn = state.lang === "en";
+  let kind = "poll";
+  const qInput = el("input", {
+    type: "text",
+    class: "input",
+    maxlength: 180,
+    placeholder: isEn ? "Ask a question or mini challenge..." : "Escribe una pregunta o mini reto...",
+    "data-testid": "chat_poll_question_input"
+  });
+  const o1 = el("input", { type: "text", class: "input", maxlength: 80, placeholder: isEn ? "Option 1" : "Opción 1" });
+  const o2 = el("input", { type: "text", class: "input", maxlength: 80, placeholder: isEn ? "Option 2" : "Opción 2" });
+  const o3 = el("input", { type: "text", class: "input", maxlength: 80, placeholder: isEn ? "Option 3 (optional)" : "Opción 3 (opcional)" });
+
+  state.modal = {
+    type: "custom",
+    render: () => {
+      const pollChip = el("button", {
+        type: "button",
+        class: `chip${kind === "poll" ? " active" : ""}`,
+        style: { minHeight: "44px" },
+        text: isEn ? "📊 Poll" : "📊 Encuesta",
+        onclick: () => {
+          kind = "poll";
+          pollChip.classList.add("active");
+          chalChip.classList.remove("active");
+        }
+      });
+      const chalChip = el("button", {
+        type: "button",
+        class: `chip${kind === "challenge" ? " active" : ""}`,
+        style: { minHeight: "44px" },
+        text: isEn ? "🎯 Mini challenge" : "🎯 Mini reto",
+        onclick: () => {
+          kind = "challenge";
+          chalChip.classList.add("active");
+          pollChip.classList.remove("active");
+        }
+      });
+      return el("div", { class: "modal-card stack-sm", "data-testid": "chat_poll_creator_modal" }, [
+        el("h3", { class: "card-title", text: isEn ? "📊 New poll or mini challenge" : "📊 Nueva encuesta o mini reto" }),
+        el("div", { class: "chip-row" }, [pollChip, chalChip]),
+        el("div", { class: "muted", style: { fontSize: "0.78rem" }, text: isEn ? "Daily presets" : "Atajos del día" }),
+        el("div", { class: "stack-sm" }, DAILY_CHAT_POLL_PRESETS.map((p) =>
+          el("button", {
+            type: "button",
+            class: "btn btn-soft btn-sm",
+            style: { textAlign: "left", justifyContent: "flex-start", minHeight: "44px" },
+            text: `+ ${p.q}`,
+            onclick: () => {
+              kind = p.kind;
+              pollChip.classList.toggle("active", kind === "poll");
+              chalChip.classList.toggle("active", kind === "challenge");
+              qInput.value = p.q;
+              o1.value = p.opts[0] || "";
+              o2.value = p.opts[1] || "";
+              o3.value = p.opts[2] || "";
+            }
+          })
+        )),
+        qInput,
+        o1,
+        o2,
+        o3,
+        el("div", { class: "row-gap", style: { justifyContent: "flex-end", marginTop: "4px" } }, [
+          el("button", { type: "button", class: "btn btn-ghost", style: { minHeight: "44px" }, text: isEn ? "Cancel" : "Cancelar", onclick: closeModal }),
+          el("button", {
+            type: "button",
+            class: "btn btn-primary",
+            style: { minHeight: "44px" },
+            "data-testid": "chat_poll_send_button",
+            text: isEn ? "Send to chat" : "Enviar al chat",
+            onclick: async () => {
+              const q = qInput.value.trim();
+              const opts = [o1.value, o2.value, o3.value].map((s) => s.trim()).filter(Boolean).slice(0, 4);
+              if (q.length < 3 || opts.length < 2) {
+                playSound("ERROR");
+                showToast(isEn ? "Add a question and at least 2 options." : "Escribe una pregunta y al menos 2 opciones.");
+                return;
+              }
+              const id = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+              const payload = `${CHAT_POLL_PREFIX}${JSON.stringify({ id, kind, q, opts })}`;
+              closeModal();
+              await sendChatMessage({
+                text: payload,
+                stickerEmoji: kind === "challenge" ? "🎯" : "📊",
+                msgType: "quiz"
+              });
+            }
+          })
+        ])
+      ]);
+    }
+  };
+  renderModal();
 }
 
 function getChatEditsMap() {
@@ -5476,6 +6297,8 @@ function renderCoupleViewWrapper() {
     return Math.max(1, Math.round((nUtc - aUtc) / 86400000) + 1);
   })() : 1;
 
+  const selfAv = getUnifiedSelfAvatar();
+  const partnerAv = getUnifiedPartnerAvatar();
   return renderCoupleView({
     el,
     lang: state.lang,
@@ -5486,6 +6309,10 @@ function renderCoupleViewWrapper() {
     myName,
     partnerName,
     partnerHandle: formatHandleDisplay(partnerMember?.handle || ""),
+    myAvatarBase64: selfAv.avatarBase64,
+    myPhotoUrl: selfAv.photoUrl,
+    partnerAvatarBase64: partnerAv.avatarBase64,
+    partnerPhotoUrl: partnerAv.photoUrl,
     isLinked: Boolean(state.profile?.coupleId && state.coupleSyncConfirmed),
     daysTogether,
     anniversaryMillis: annivMs,
@@ -7725,6 +8552,7 @@ function renderHomeView() {
   const dec25Cd = computeCountdown(dec25UnlockMillis(effectiveNow()), effectiveNow());
 
   return el("div", { class: "view-stack" }, [
+    renderIosA2hsHomeBanner(),
     // Hero Greeting + Streak
     el("section", { class: "card card-hero" }, [
       el("div", { class: "hero-row" }, [
@@ -8301,7 +9129,7 @@ function renderChatView() {
     }
   });
 
-  const stickers = ["❤️", "🥰", "🎄", "🫂", "💋", "✨", "🎁", "❄️"];
+  const stickers = ["❤️", "🥰", "🫂", "💋", "✨", "🎉", "☕", "🌸"];
   const msgItems = [];
 
   if (state.messages.length === 0) {
@@ -8372,7 +9200,10 @@ function renderChatView() {
         ]));
       }
 
-      if (isStickerOnly) {
+      const pollPayload = parseChatPollMessage(effectiveMessageText);
+      if (pollPayload) {
+        contentNodes.push(renderChatPollCard(pollPayload, uid, partnerName, isEn));
+      } else if (isStickerOnly) {
         contentNodes.push(el("div", { class: "chat-sticker-large", text: m.stickerEmoji }));
       } else if (isHug) {
         contentNodes.push(el("div", { class: "chat-hug-head" }, [
@@ -8578,6 +9409,20 @@ function renderChatView() {
               openModal("delete_chat_msg", { msg: m });
             }
           }) : null,
+          el("button", {
+            type: "button",
+            class: "chat-mini-act",
+            "aria-label": isEn ? "Quick reactions" : "Reacciones rápidas",
+            title: isEn ? "React" : "Reaccionar",
+            "data-testid": "chat_quick_react_btn",
+            text: "😊",
+            onclick: (e) => {
+              e.stopPropagation();
+              playSound("CARD_OPEN");
+              state.chat.activeReactionPickerId = showPicker ? null : msgKey;
+              render();
+            }
+          }),
           el("button", {
             type: "button",
             class: "chat-mini-act",
@@ -8900,6 +9745,17 @@ function renderChatView() {
           el("button", {
             type: "button",
             class: "chat-menu-item",
+            "data-testid": "chat_poll_open_button",
+            text: `📊 ${isEn ? "Poll or mini challenge" : "Encuesta o mini reto"}`,
+            onclick: () => {
+              playSound("CARD_OPEN");
+              state.chat.showHeaderMenu = false;
+              openChatPollCreatorModal();
+            }
+          }),
+          el("button", {
+            type: "button",
+            class: "chat-menu-item",
             text: `💌 ${isEn ? "Send letter" : "Enviar carta"}`,
             onclick: () => {
               playSound("CARD_OPEN");
@@ -9138,43 +9994,59 @@ function renderChatView() {
 // ---------------------------------------------------------------------------
 // Direct Pairing Card by @usuario or UID (inside Ajustes) — zero expiring codes
 // ---------------------------------------------------------------------------
+function computeNumericUid(rawUid) {
+  const clean = String(rawUid || "").trim();
+  if (!clean) return "";
+  const bytes = new TextEncoder().encode(clean);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i += 1) {
+    hash = Math.imul((hash ^ bytes[i]) >>> 0, 0x01000193) >>> 0;
+  }
+  const nineDigits = ((hash % 900000000) + 100000000) >>> 0;
+  return String(nineDigits);
+}
+
 function renderDirectUidShareBox() {
   const uid = String(state.user?.uid || "").trim();
   if (!uid) return null;
+  const numericUid = computeNumericUid(uid);
+  const selfAv = getUnifiedSelfAvatar();
+  const myName = state.user?.displayName || state.profile?.boyfriendName || "Tú";
+  const avatarNode = renderChatAvatar(myName, selfAv.avatarBase64, selfAv.photoUrl, true);
+  avatarNode.setAttribute("data-testid", "direct_uid_avatar");
+  avatarNode.style.flexShrink = "0";
+  avatarNode.style.width = "36px";
+  avatarNode.style.height = "36px";
+  avatarNode.style.minWidth = "36px";
+  avatarNode.style.minHeight = "36px";
+  avatarNode.style.aspectRatio = "1 / 1";
+  avatarNode.style.borderRadius = "50%";
   return el("div", { class: "pairing-box" }, [
     el("div", { class: "pairing-req-head" }, [
       el("strong", { text: "🆔 Tu UID directo" }),
       el("span", { class: "pairing-pill accepted", text: "Sin vencimiento" })
     ]),
     el("div", {
-      style: { fontSize: "0.78rem", color: "var(--text-muted)" },
-      text: "Comparte tu @usuario o tu UID para que tu pareja te envíe una solicitud directa. También sirve para confirmar tu vínculo en móvil y reloj."
+      style: { fontSize: "0.78rem", color: "#B5BACB" },
+      text: "Comparte tu @usuario o tu ID numérico de 9 dígitos. Tu UID real de Auth sigue protegido en Firestore."
     }),
-    el("div", { class: "row-gap", style: { alignItems: "center" } }, [
+    el("div", { class: "uid-direct-row" }, [
+      avatarNode,
       el("code", {
-        style: {
-          flex: "1",
-          minWidth: "0",
-          fontSize: "0.74rem",
-          padding: "8px 10px",
-          borderRadius: "10px",
-          background: "var(--surface)",
-          border: "1px solid var(--border)",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap"
-        },
-        text: uid
+        class: "uid-direct-code",
+        "data-testid": "direct_numeric_uid",
+        text: numericUid
       }),
       el("button", {
         type: "button",
-        class: "btn btn-ghost btn-sm",
-        text: "Copiar UID",
+        class: "btn btn-ghost btn-sm uid-copy-btn",
+        "data-testid": "copy_my_uid_button",
+        text: "Copiar",
         onclick: async () => {
           try {
-            await navigator.clipboard.writeText(uid);
+            await navigator.clipboard.writeText(numericUid);
             playSound("COPY_LINK");
-            showToast("UID copiado al portapapeles");
+            showToast(`UID copiado: ${numericUid}`);
           } catch {
             showToast("No se pudo copiar automáticamente; selecciónalo.");
           }
@@ -9188,14 +10060,21 @@ function renderPairingCard() {
   const myHandle = getMyActiveHandle();
   const coupleId = (state.profile?.coupleId || "").trim();
   const partnerLabel = [state.profile?.girlfriendName, formatHandleDisplay(state.profile?.partnerHandle || "")].filter(Boolean).join(" · ");
+  const statusLabelEs = (st) => ({
+    pending: "Pendiente",
+    accepted: "Aceptada",
+    linked: "Vinculada",
+    rejected: "Rechazada",
+    cancelled: "Cancelada"
+  }[st] || st);
 
   if (!state.fb || !state.user) {
     return el("section", { id: "pairing-card", class: "card stack-sm" }, [
-      el("h3", { class: "card-title", text: `💞 ${t(state.lang, "pairTitle")}` }),
-      el("p", { class: "card-subtitle", text: t(state.lang, "pairSub") }),
-      el("div", { class: "pairing-status info", text: t(state.lang, "pairNeedLogin") }),
+      el("h3", { class: "card-title", text: "💞 Conectar Vínculo" }),
+      el("p", { class: "card-subtitle", text: "Busca a tu pareja por @usuario o pega su UID directo para vincularse al instante." }),
+      el("div", { class: "pairing-status info", text: "Inicia sesión con Google para crear tu @usuario y vincular tu pareja." }),
       state.fb
-        ? el("button", { type: "button", class: "btn btn-gold", text: t(state.lang, "settingsSignInGoogle"), onclick: signInWithGoogle })
+        ? el("button", { type: "button", class: "btn btn-primary", text: "Iniciar sesión con Google", onclick: signInWithGoogle })
         : null
     ]);
   }
@@ -9206,7 +10085,7 @@ function renderPairingCard() {
     class: "input",
     maxlength: 60,
     value: state.pairing.displayNameInput,
-    placeholder: t(state.lang, "pairDisplayNamePlaceholder"),
+    placeholder: "Ej. Jeff",
     oninput: (e) => {
       state.pairing.displayNameInput = e.target.value;
       state.pairing.displayNameDirty = true;
@@ -9222,7 +10101,7 @@ function renderPairingCard() {
     autocorrect: "off",
     spellcheck: "false",
     value: state.pairing.usernameInput,
-    placeholder: t(state.lang, "pairUsernamePlaceholder"),
+    placeholder: "tu_usuario",
     oninput: (e) => {
       const clean = sanitizeUsernameInput(e.target.value);
       if (e.target.value !== clean) e.target.value = clean;
@@ -9241,6 +10120,7 @@ function renderPairingCard() {
     spellcheck: "false",
     value: state.pairing.searchInput,
     placeholder: "@usuario o UID de tu pareja",
+    style: { flex: "1", minWidth: "0" },
     oninput: (e) => {
       const val = String(e.target.value || "").replace(/\s+/g, "");
       if (e.target.value !== val) e.target.value = val;
@@ -9257,11 +10137,48 @@ function renderPairingCard() {
   const incoming = state.pairing.incomingRequests || [];
   const outgoing = state.pairing.outgoingRequests || [];
   const found = state.pairing.searchResult;
+  const shortCoupleId = coupleId ? `••••${String(coupleId).slice(-4)}` : "Sin vincular";
+
+  const shareInviteLink = async () => {
+    const cleanHandle = myHandle || "@amordiario";
+    const inviteUrl = `${window.location.origin}${window.location.pathname}`;
+    const text = `✨ ¡Te invito a conectar tu mundo conmigo en Amor Diario!\n\nBúscame con mi @usuario: ${cleanHandle}\nEntra aquí: ${inviteUrl}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Invitar a Amor Diario", text, url: inviteUrl });
+        playSound("OPEN_LINK");
+        return;
+      } catch {
+        // Fallback to clipboard copy if user cancels or share fails
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      playSound("COPY_LINK");
+      showToast("Enlace de invitación copiado.");
+    } catch {
+      showToast("No se pudo copiar el enlace automáticamente.");
+    }
+  };
 
   return el("section", { id: "pairing-card", class: "card stack-md" }, [
-    el("div", {}, [
-      el("h3", { class: "card-title", text: `💞 ${t(state.lang, "pairTitle")}` }),
-      el("p", { class: "card-subtitle", text: t(state.lang, "pairSub") })
+    el("div", { class: "row-gap", style: { justifyContent: "space-between", alignItems: "flex-start" } }, [
+      el("div", { style: { minWidth: "0", flex: "1" } }, [
+        el("h3", { class: "card-title", text: "💞 Conectar Vínculo" }),
+        el("p", { class: "card-subtitle", text: "Busca a tu pareja por @usuario o pega su UID directo para vincularse al instante." })
+      ]),
+      el("button", {
+        type: "button",
+        class: "btn btn-soft btn-sm",
+        "data-testid": "pair_reset_all_button",
+        style: { flexShrink: "0", minHeight: "40px" },
+        "aria-label": "Reiniciar caché local y vinculación",
+        text: "Reiniciar",
+        onclick: () => {
+          playSound("TAP");
+          openResetAllConfirmDialog();
+        }
+      })
     ]),
 
     // Notice when a stale/non-member coupleId was removed automatically
@@ -9269,17 +10186,17 @@ function renderPairingCard() {
       ? el("div", { class: "pairing-status info", text: state.pairing.unlinkedNotice })
       : null,
 
-    // Current linked state with Eliminar unlink button
+    // Current linked/unlinked status (only last 4 chars of coupleId shown)
     coupleId ? el("div", { class: "pairing-linked-badge" }, [
       el("div", { style: { minWidth: "0", flex: "1" } }, [
-        el("div", { style: { fontWeight: "800" }, text: `✅ ${t(state.lang, "pairLinkedTitle")}` }),
+        el("div", { style: { fontWeight: "800", color: "#86EFAC" }, text: "✅ Pareja vinculada" }),
         el("div", {
-          style: { fontSize: "0.8rem", wordBreak: "break-all" },
-          text: partnerLabel ? `${t(state.lang, "pairLinkedPartner")}: ${partnerLabel}` : `Couple ID: ${coupleId}`
+          style: { fontSize: "0.8rem", wordBreak: "break-all", color: "#D5D9E6" },
+          text: partnerLabel ? `Con: ${partnerLabel}` : `Sala: ${shortCoupleId}`
         })
       ]),
       el("div", { class: "row-gap", style: { alignItems: "center", flexShrink: "0" } }, [
-        el("span", { class: "pairing-pill linked", text: coupleId }),
+        el("span", { class: "pairing-pill linked", "data-testid": "pair_status_pill", text: shortCoupleId }),
         el("button", {
           type: "button",
           class: "btn btn-danger btn-sm",
@@ -9292,9 +10209,11 @@ function renderPairingCard() {
           }
         })
       ])
-    ]) : null,
+    ]) : el("div", { class: "row-gap", style: { alignItems: "center", justifyContent: "space-between" } }, [
+      el("span", { class: "pairing-pill pending", "data-testid": "pair_status_pill", text: shortCoupleId })
+    ]),
 
-    // Share own UID directly (zero expiring codes)
+    // Direct numeric UID + circular avatar (never truncated)
     renderDirectUidShareBox(),
 
     // Challenge history summary & bidirectional screen invasion trigger
@@ -9303,14 +10222,14 @@ function renderPairingCard() {
     // Step 1: Create / update @usuario
     el("div", { class: "pairing-box" }, [
       el("div", { class: "pairing-req-head" }, [
-        el("strong", { text: `1. ${t(state.lang, "pairMyUserTitle")}` }),
+        el("strong", { text: "1. Tu @usuario" }),
         el("span", {
           class: `pairing-pill ${myHandle ? "accepted" : "pending"}`,
-          text: myHandle ? `${t(state.lang, "pairMyUserCurrent")}: ${myHandle}` : t(state.lang, "pairMyUserNone")
+          text: myHandle ? `Actual: ${myHandle}` : "Sin @usuario aún"
         })
       ]),
       el("div", { class: "field" }, [
-        el("label", { text: t(state.lang, "pairDisplayNameLabel") }),
+        el("label", { text: "Tu nombre visible" }),
         displayNameInput
       ]),
       el("div", { class: "row-gap" }, [
@@ -9322,33 +10241,33 @@ function renderPairingCard() {
           type: "button",
           class: "btn btn-ghost btn-sm",
           disabled: state.pairing.busy,
-          text: t(state.lang, "pairCheckBtn"),
+          text: "Verificar",
           onclick: () => checkUsernameAvailability(state.pairing.usernameInput)
         }),
         el("button", {
           type: "button",
           class: "btn btn-primary btn-sm",
           disabled: state.pairing.busy,
-          text: myHandle ? "Cambiar @usuario" : t(state.lang, "pairSaveBtn"),
+          text: myHandle ? "Cambiar @usuario" : "Guardar @usuario",
           onclick: () => saveUsernameAtomically(state.pairing.usernameInput, state.pairing.displayNameInput)
         })
       ]),
-      el("div", { style: { fontSize: "0.76rem", color: "var(--text-muted)" }, text: t(state.lang, "pairUsernameHint") }),
+      el("div", { style: { fontSize: "0.76rem", color: "#B5BACB" }, text: "De 3 a 20 caracteres: a-z, 0-9, punto (.) o guión bajo (_)." }),
       state.pairing.availability
         ? el("div", { class: `pairing-status ${state.pairing.availability.kind}`, text: state.pairing.availability.text })
         : null
     ]),
 
-    // Step 2: Search partner & send request
+    // Step 2: Grouped search card ("Buscar por @usuario o UID" + input + button)
     el("div", { class: "pairing-box" }, [
-      el("strong", { text: `2. ${t(state.lang, "pairSearchTitle")}` }),
+      el("strong", { text: "2. Buscar por @usuario o UID" }),
       el("div", { class: "chip-row" }, [
-        el("span", { style: { fontSize: "0.8rem", fontWeight: "700", color: "var(--text-muted)" }, text: `${t(state.lang, "pairModeLabel")}:` }),
+        el("span", { style: { fontSize: "0.8rem", fontWeight: "700", color: "#B5BACB" }, text: "Modalidad:" }),
         ...["distance", "nearby"].map((mode) =>
           el("button", {
             type: "button",
             class: `chip ${state.pairing.relationshipMode === mode ? "active" : ""}`,
-            text: mode === "nearby" ? `📍 ${t(state.lang, "pairModeNearby")}` : `💌 ${t(state.lang, "pairModeDistance")}`,
+            text: mode === "nearby" ? "📍 Cercana" : "💌 A distancia",
             onclick: () => {
               state.pairing.relationshipMode = mode;
               render();
@@ -9356,13 +10275,14 @@ function renderPairingCard() {
           })
         )
       ]),
-      el("div", { class: "row-gap" }, [
+      el("div", { class: "row-gap", style: { alignItems: "center" } }, [
         searchInput,
         el("button", {
           type: "button",
           class: "btn btn-primary btn-sm",
           disabled: state.pairing.busy,
-          text: t(state.lang, "pairSearchBtn"),
+          style: { flexShrink: "0", minHeight: "42px" },
+          text: "Buscar",
           onclick: () => searchUserByHandle(state.pairing.searchInput)
         })
       ]),
@@ -9379,7 +10299,7 @@ function renderPairingCard() {
             type: "button",
             class: "btn btn-primary btn-sm",
             disabled: state.pairing.busy,
-            text: t(state.lang, "pairSendReqBtn"),
+            text: "Enviar solicitud",
             onclick: () => sendFriendshipRequest(found)
           })
         ])
@@ -9389,11 +10309,11 @@ function renderPairingCard() {
     // Step 3: Incoming requests
     el("div", { class: "pairing-box" }, [
       el("div", { class: "pairing-req-head" }, [
-        el("strong", { text: `3. ${t(state.lang, "pairIncomingTitle")}` }),
+        el("strong", { text: "3. Solicitudes recibidas" }),
         el("span", { class: `pairing-pill ${incoming.length ? "pending" : ""}`, text: String(incoming.length) })
       ]),
       incoming.length === 0
-        ? el("div", { style: { fontSize: "0.82rem", color: "var(--text-muted)" }, text: t(state.lang, "pairIncomingEmpty") })
+        ? el("div", { style: { fontSize: "0.82rem", color: "#B5BACB" }, text: "No hay solicitudes pendientes." })
         : el("div", { class: "stack-sm" }, incoming.map((req) =>
             el("div", { class: "pairing-req-item" }, [
               el("div", { class: "pairing-req-head" }, [
@@ -9401,24 +10321,24 @@ function renderPairingCard() {
                   el("div", { class: "pairing-req-title", text: req.fromName || req.fromHandle }),
                   el("div", {
                     class: "pairing-req-handle",
-                    text: `${req.fromHandle} · ${req.relationshipMode === "nearby" ? t(state.lang, "pairModeNearby") : t(state.lang, "pairModeDistance")}`
+                    text: `${req.fromHandle} · ${req.relationshipMode === "nearby" ? "Cercana" : "A distancia"}`
                   })
                 ]),
-                el("span", { class: "pairing-pill pending", text: t(state.lang, "pairStatus_pending") })
+                el("span", { class: "pairing-pill pending", text: "Pendiente" })
               ]),
               el("div", { class: "row-gap" }, [
                 el("button", {
                   type: "button",
                   class: "btn btn-primary btn-sm",
                   disabled: state.pairing.busy,
-                  text: `✓ ${t(state.lang, "pairAcceptBtn")}`,
+                  text: "✓ Aceptar",
                   onclick: () => respondToFriendshipRequest(req, true, req.relationshipMode || state.pairing.relationshipMode)
                 }),
                 el("button", {
                   type: "button",
                   class: "btn btn-ghost btn-sm",
                   disabled: state.pairing.busy,
-                  text: t(state.lang, "pairRejectBtn"),
+                  text: "Rechazar",
                   onclick: () => respondToFriendshipRequest(req, false, req.relationshipMode)
                 })
               ])
@@ -9429,11 +10349,11 @@ function renderPairingCard() {
     // Step 4: Outgoing requests
     el("div", { class: "pairing-box" }, [
       el("div", { class: "pairing-req-head" }, [
-        el("strong", { text: `4. ${t(state.lang, "pairOutgoingTitle")}` }),
+        el("strong", { text: "4. Solicitudes enviadas" }),
         el("span", { class: "pairing-pill", text: String(outgoing.length) })
       ]),
       outgoing.length === 0
-        ? el("div", { style: { fontSize: "0.82rem", color: "var(--text-muted)" }, text: t(state.lang, "pairOutgoingEmpty") })
+        ? el("div", { style: { fontSize: "0.82rem", color: "#B5BACB" }, text: "Aún no has enviado solicitudes." })
         : el("div", { class: "stack-sm" }, outgoing.slice(0, 6).map((req) => {
             const st = req.status || "pending";
             return el("div", { class: "pairing-req-item" }, [
@@ -9442,14 +10362,14 @@ function renderPairingCard() {
                   el("div", { class: "pairing-req-title", text: req.toName || req.toHandle }),
                   el("div", { class: "pairing-req-handle", text: req.toHandle })
                 ]),
-                el("span", { class: `pairing-pill ${st}`, text: t(state.lang, `pairStatus_${st}`) })
+                el("span", { class: `pairing-pill ${st}`, text: statusLabelEs(st) })
               ]),
               st === "pending" ? el("div", { class: "row-gap" }, [
                 el("button", {
                   type: "button",
                   class: "btn btn-ghost btn-sm",
                   disabled: state.pairing.busy,
-                  text: t(state.lang, "pairCancelBtn"),
+                  text: "Cancelar",
                   onclick: () => cancelOutgoingRequest(req.id)
                 })
               ]) : null,
@@ -9458,13 +10378,23 @@ function renderPairingCard() {
                   type: "button",
                   class: "btn btn-primary btn-sm",
                   disabled: state.pairing.busy,
-                  text: t(state.lang, "pairCompleteBtn"),
+                  text: "Finalizar vinculación",
                   onclick: () => completeAcceptedFriendshipRequest(req)
                 })
               ]) : null
             ]);
           }))
-    ])
+    ]),
+
+    // Secondary bottom button: Invitar por enlace
+    el("button", {
+      type: "button",
+      class: "btn btn-soft",
+      "data-testid": "invite_external_link_button",
+      style: { width: "100%", minHeight: "44px" },
+      text: "🔗 Invitar por enlace",
+      onclick: shareInviteLink
+    })
   ]);
 }
 
@@ -9942,34 +10872,6 @@ function renderSettingsView() {
     el("section", { class: "card settings-mixed-card", "data-settings-cat": "estilo sonido app" }, [
       el("h3", { class: "card-title", style: { marginBottom: "8px" }, text: `⚙️ ${t(state.lang, "settingsTitle")}` }),
 
-      el("div", { class: "toggle-row", "data-settings-row-cat": "estilo" }, [
-        el("div", {}, [
-          el("div", { style: { fontWeight: "700" }, text: `❄️ ${t(state.lang, "settingsSnow")}` }),
-          el("div", { style: { fontSize: "0.8rem", color: "var(--text-muted)" }, text: t(state.lang, "settingsSnowSub") })
-        ]),
-        el("label", { class: "switch" }, [snowToggle, el("span", { class: "slider" })])
-      ]),
-
-      el("div", { class: "toggle-row", "data-settings-row-cat": "estilo" }, [
-        el("div", {}, [
-          el("div", {
-            style: { fontWeight: "700" },
-            text: state.lang === "en" ? "🎄✨ Holiday animations" : "🎄✨ Animaciones de Navidad y Año Nuevo"
-          }),
-          el("div", {
-            style: { fontSize: "0.8rem", color: "var(--text-muted)" },
-            text: state.prefs.seasonalEffectsEnabled !== false
-              ? (seasonalController.getActiveMode() === "christmas"
-                ? (state.lang === "en" ? "Active today · Soft snow & Christmas lights" : "Activa hoy · Nieve suave y luces navideñas")
-                : seasonalController.getActiveMode() === "new_year"
-                  ? (state.lang === "en" ? "Active today · Soft New Year fireworks" : "Activa hoy · Fuegos artificiales suaves de Año Nuevo")
-                  : (state.lang === "en" ? "Auto-activates on Dec 25 and Dec 31" : "Se activa sola el 25 y el 31 de diciembre"))
-              : (state.lang === "en" ? "Disabled · No seasonal overlay" : "Desactivadas · Sin capa festiva")
-          })
-        ]),
-        el("label", { class: "switch" }, [seasonalToggle, el("span", { class: "slider" })])
-      ]),
-
       el("div", { class: "toggle-row", "data-settings-row-cat": "sonido" }, [
         el("div", {}, [
           el("div", { style: { fontWeight: "700" }, text: isSoundEnabled() ? "🔊 Sonidos dentro de la App" : "🔇 Sonidos dentro de la App" }),
@@ -9989,21 +10891,6 @@ function renderSettingsView() {
           volumePctLabel
         ]),
         volumeSlider
-      ]),
-
-      el("div", { class: "toggle-row", "data-settings-row-cat": "sonido" }, [
-        el("div", {}, [
-          el("div", { style: { fontWeight: "700" }, text: "🎵 Música navideña" }),
-          el("div", {
-            style: { fontSize: "0.8rem", color: "var(--text-muted)" },
-            text: isChristmasMusicEnabled() && isSoundEnabled()
-              ? "Activa · Melodía suave local en bucle (sin internet)"
-              : isChristmasMusicEnabled()
-                ? "En pausa mientras el audio esté silenciado"
-                : "Melodía navideña suave generada localmente"
-          })
-        ]),
-        el("label", { class: "switch" }, [christmasMusicToggle, el("span", { class: "slider" })])
       ]),
 
       el("div", { class: "toggle-row", "data-settings-row-cat": "estilo" }, [
@@ -10099,17 +10986,20 @@ function renderSettingsView() {
 
       (() => {
         const perm = getWebNotificationPermission();
-        const statusLabel = perm === "granted"
-          ? (state.lang === "en" ? "Allowed (foreground & background)" : "Permitidas (abierta y en segundo plano)")
-          : perm === "denied"
-            ? (state.lang === "en" ? "Blocked in browser settings" : "Bloqueadas en el navegador")
-            : perm === "unsupported"
-              ? (state.lang === "en" ? "Not supported in this browser" : "No compatible en este navegador")
-              : (state.lang === "en" ? "Permission pending" : "Permiso pendiente");
+        const iosNeedsA2hs = needsIosAddToHomeScreenForPush();
+        const statusLabel = iosNeedsA2hs
+          ? (state.lang === "en" ? "Requires «Add to Home Screen» on iPhone/iPad" : "Requiere «Agregar a Inicio» en iPhone/iPad")
+          : perm === "granted"
+            ? (state.lang === "en" ? "Allowed (foreground & background)" : "Permitidas (abierta y en segundo plano)")
+            : perm === "denied"
+              ? (state.lang === "en" ? "Blocked in browser settings" : "Bloqueadas en el navegador")
+              : perm === "unsupported"
+                ? (state.lang === "en" ? "Not supported in this browser" : "No compatible en este navegador")
+                : (state.lang === "en" ? "Permission pending" : "Permiso pendiente");
         return el("div", { class: "toggle-row", "data-settings-row-cat": "sonido", style: { flexDirection: "column", alignItems: "stretch", gap: "8px" } }, [
           el("div", { class: "row-between", style: { gap: "10px", alignItems: "center" } }, [
             el("div", { style: { minWidth: "0", flex: "1 1 auto" } }, [
-              el("div", { style: { fontWeight: "700" }, text: state.lang === "en" ? "🔔 Web message & event alerts" : "🔔 Notificaciones web (mensajes y eventos)" }),
+              el("div", { style: { fontWeight: "700" }, text: state.lang === "en" ? "🔔 Web alerts (messages, requests & room)" : "🔔 Notificaciones web (mensajes, solicitudes y sala)" }),
               el("div", { style: { fontSize: "0.8rem", color: "var(--text-muted)" }, text: statusLabel })
             ]),
             el("label", { class: "switch" }, [
@@ -10121,7 +11011,13 @@ function renderSettingsView() {
                   const enabled = e.target.checked;
                   state.prefs.webNotificationsEnabled = enabled;
                   savePrefs(state.prefs);
-                  if (enabled && getWebNotificationPermission() === "default" && typeof Notification !== "undefined") {
+                  if (enabled && iosNeedsA2hs) {
+                    showToast(
+                      state.lang === "en"
+                        ? "On iPhone/iPad Safari, tap Share → Add to Home Screen to enable push notifications."
+                        : "En iPhone/iPad (Safari), toca Compartir → «Agregar a Inicio» para activar las notificaciones push."
+                    );
+                  } else if (enabled && getWebNotificationPermission() === "default" && typeof Notification !== "undefined") {
                     await Notification.requestPermission().catch(() => {});
                   }
                   render();
@@ -10130,7 +11026,24 @@ function renderSettingsView() {
               el("span", { class: "slider" })
             ])
           ]),
-          state.prefs.webNotificationsEnabled && perm === "default" ? el("button", {
+          iosNeedsA2hs ? el("div", {
+            class: "ios-push-notice",
+            role: "note",
+            "data-testid": "ios_push_a2hs_notice"
+          }, [
+            el("span", { "aria-hidden": "true", text: "📲" }),
+            el("div", { class: "ios-a2hs-steps" }, [
+              el("strong", {
+                text: state.lang === "en"
+                  ? "How to enable push notifications on iPhone/iPad (iOS 16.4+)"
+                  : "Cómo activar notificaciones push en iPhone/iPad (iOS 16.4+)"
+              }),
+              el("div", { text: state.lang === "en" ? "1. Tap Share in Safari's toolbar." : "1. Toca el botón Compartir en Safari." }),
+              el("div", { text: state.lang === "en" ? "2. Choose «Add to Home Screen»." : "2. Elige «Agregar a Inicio»." }),
+              el("div", { text: state.lang === "en" ? "3. Open Amor Diario from that icon and allow alerts." : "3. Abre Amor Diario desde ese ícono y activa las alertas." })
+            ])
+          ]) : null,
+          !iosNeedsA2hs && state.prefs.webNotificationsEnabled && perm === "default" ? el("button", {
             type: "button",
             class: "btn btn-soft",
             "data-testid": "settings_web_notif_perm_btn",
@@ -10144,6 +11057,224 @@ function renderSettingsView() {
               render();
             }
           }) : null
+        ]);
+      })(),
+
+      (() => {
+        const cfg = loadCustomRemindersWeb();
+        const annivInfo = computeAnniversaryCountdownWeb(state.profile?.anniversaryMillis || 0);
+        const dailyTimeInput = el("input", {
+          type: "time",
+          class: "input",
+          value: formatReminderClockWeb(cfg.dailyHour, cfg.dailyMinute),
+          "data-testid": "custom_daily_time_input"
+        });
+        const dailyTitleInput = el("input", {
+          type: "text",
+          class: "input",
+          maxlength: 80,
+          value: cfg.dailyTitle,
+          placeholder: "💌 Mensaje diario · Amor Diario",
+          "data-testid": "custom_daily_title_input"
+        });
+        const dailyMsgInput = el("textarea", {
+          class: "input",
+          rows: 2,
+          maxlength: 240,
+          placeholder: "Buenos días, {nombre}. ¡Ya van {dias} días juntos! 💖",
+          "data-testid": "custom_daily_message_input"
+        });
+        dailyMsgInput.value = cfg.dailyMessage;
+
+        const annivTimeInput = el("input", {
+          type: "time",
+          class: "input",
+          value: formatReminderClockWeb(cfg.anniversaryHour, cfg.anniversaryMinute),
+          "data-testid": "custom_anniversary_time_input"
+        });
+        const annivMsgInput = el("textarea", {
+          class: "input",
+          rows: 2,
+          maxlength: 240,
+          placeholder: "En {faltan} días cumplimos {años} año(s) juntos, {nombre} 💖",
+          "data-testid": "custom_anniversary_message_input"
+        });
+        annivMsgInput.value = cfg.anniversaryMessage;
+
+        const parseTimeVal = (val, fallbackH, fallbackM) => {
+          const [hh, mm] = String(val || "").split(":");
+          const h = Number(hh);
+          const m = Number(mm);
+          return [
+            Number.isFinite(h) ? Math.max(0, Math.min(23, h)) : fallbackH,
+            Number.isFinite(m) ? Math.max(0, Math.min(59, m)) : fallbackM
+          ];
+        };
+
+        const ensureWebNotifPerm = async () => {
+          if (getWebNotificationPermission() === "default" && typeof Notification !== "undefined") {
+            await Notification.requestPermission().catch(() => {});
+          }
+        };
+
+        const leadOptions = [
+          [0, "El mismo día"],
+          [1, "1 día antes"],
+          [3, "3 días antes"],
+          [7, "7 días antes"],
+          [14, "14 días antes"],
+          [30, "30 días antes"]
+        ];
+
+        return el("div", { class: "stack-sm", "data-settings-row-cat": "sonido" }, [
+          el("div", { class: "toggle-row", style: { flexDirection: "column", alignItems: "stretch", gap: "8px" } }, [
+            el("div", { class: "row-between", style: { gap: "10px", alignItems: "center" } }, [
+              el("div", { style: { minWidth: "0", flex: "1 1 auto" } }, [
+                el("div", { style: { fontWeight: "700" }, text: "💌 Mensaje diario personalizado" }),
+                el("div", {
+                  style: { fontSize: "0.8rem", color: "var(--text-muted)" },
+                  text: cfg.dailyEnabled
+                    ? `Programado a las ${formatReminderClockWeb(cfg.dailyHour, cfg.dailyMinute)}`
+                    : "Desactivado"
+                })
+              ]),
+              el("label", { class: "switch" }, [
+                el("input", {
+                  type: "checkbox",
+                  checked: cfg.dailyEnabled,
+                  "data-testid": "custom_daily_switch",
+                  onchange: async (e) => {
+                    const next = loadCustomRemindersWeb();
+                    next.dailyEnabled = e.target.checked;
+                    if (next.dailyEnabled) await ensureWebNotifPerm();
+                    saveCustomRemindersWeb(next);
+                    scheduleCustomRemindersWeb();
+                    render();
+                  }
+                }),
+                el("span", { class: "slider" })
+              ])
+            ]),
+            dailyTimeInput,
+            dailyTitleInput,
+            dailyMsgInput,
+            el("div", {
+              style: { fontSize: "0.75rem", color: "var(--text-muted)" },
+              text: "Variables: {nombre}, {dias}."
+            }),
+            el("div", { class: "row-gap" }, [
+              el("button", {
+                type: "button",
+                class: "btn btn-soft",
+                "data-testid": "custom_daily_test_button",
+                text: "Probar",
+                onclick: async () => {
+                  await ensureWebNotifPerm();
+                  const [h, m] = parseTimeVal(dailyTimeInput.value, cfg.dailyHour, cfg.dailyMinute);
+                  const draft = { ...loadCustomRemindersWeb(), dailyHour: h, dailyMinute: m, dailyTitle: dailyTitleInput.value, dailyMessage: dailyMsgInput.value };
+                  const p = buildDailyReminderPayloadWeb(draft);
+                  await showCustomReminderNotificationWeb({ ...p, tag: "amor-daily-preview" });
+                }
+              }),
+              el("button", {
+                type: "button",
+                class: "btn btn-primary",
+                "data-testid": "custom_daily_save_button",
+                text: "Guardar",
+                onclick: () => {
+                  const [h, m] = parseTimeVal(dailyTimeInput.value, cfg.dailyHour, cfg.dailyMinute);
+                  const next = { ...loadCustomRemindersWeb(), dailyHour: h, dailyMinute: m, dailyTitle: dailyTitleInput.value.trim(), dailyMessage: dailyMsgInput.value.trim() };
+                  saveCustomRemindersWeb(next);
+                  scheduleCustomRemindersWeb();
+                  showToast("Mensaje diario guardado.");
+                  render();
+                }
+              })
+            ])
+          ]),
+
+          el("div", { class: "toggle-row", style: { flexDirection: "column", alignItems: "stretch", gap: "8px" } }, [
+            el("div", { class: "row-between", style: { gap: "10px", alignItems: "center" } }, [
+              el("div", { style: { minWidth: "0", flex: "1 1 auto" } }, [
+                el("div", { style: { fontWeight: "700" }, text: "💍 Recordatorio de aniversario" }),
+                el("div", {
+                  style: { fontSize: "0.8rem", color: "var(--text-muted)" },
+                  text: !cfg.anniversaryEnabled
+                    ? "Desactivado"
+                    : annivInfo?.isToday
+                      ? `¡Hoy es su aniversario #${annivInfo.upcomingYearNumber}! 🎉`
+                      : annivInfo
+                        ? `Faltan ${annivInfo.daysRemaining} días · Aviso a las ${formatReminderClockWeb(cfg.anniversaryHour, cfg.anniversaryMinute)}`
+                        : `Aviso a las ${formatReminderClockWeb(cfg.anniversaryHour, cfg.anniversaryMinute)}`
+                })
+              ]),
+              el("label", { class: "switch" }, [
+                el("input", {
+                  type: "checkbox",
+                  checked: cfg.anniversaryEnabled,
+                  "data-testid": "custom_anniversary_switch",
+                  onchange: async (e) => {
+                    const next = loadCustomRemindersWeb();
+                    next.anniversaryEnabled = e.target.checked;
+                    if (next.anniversaryEnabled) await ensureWebNotifPerm();
+                    saveCustomRemindersWeb(next);
+                    scheduleCustomRemindersWeb();
+                    render();
+                  }
+                }),
+                el("span", { class: "slider" })
+              ])
+            ]),
+            el("div", { class: "chip-row" }, leadOptions.map(([days, label]) =>
+              el("button", {
+                type: "button",
+                class: `chip ${cfg.anniversaryDaysBefore === days ? "active" : ""}`,
+                "data-testid": `anniv_days_chip_${days}`,
+                text: label,
+                onclick: () => {
+                  const next = { ...loadCustomRemindersWeb(), anniversaryDaysBefore: days };
+                  saveCustomRemindersWeb(next);
+                  scheduleCustomRemindersWeb();
+                  render();
+                }
+              })
+            )),
+            annivTimeInput,
+            annivMsgInput,
+            el("div", {
+              style: { fontSize: "0.75rem", color: "var(--text-muted)" },
+              text: "Variables: {nombre}, {dias}, {faltan}, {años}."
+            }),
+            el("div", { class: "row-gap" }, [
+              el("button", {
+                type: "button",
+                class: "btn btn-soft",
+                "data-testid": "custom_anniversary_test_button",
+                text: "Probar",
+                onclick: async () => {
+                  await ensureWebNotifPerm();
+                  const [h, m] = parseTimeVal(annivTimeInput.value, cfg.anniversaryHour, cfg.anniversaryMinute);
+                  const draft = { ...loadCustomRemindersWeb(), anniversaryHour: h, anniversaryMinute: m, anniversaryMessage: annivMsgInput.value };
+                  const p = buildAnniversaryReminderPayloadWeb(draft, Date.now(), true);
+                  if (p) await showCustomReminderNotificationWeb({ ...p, tag: "amor-anniv-preview" });
+                }
+              }),
+              el("button", {
+                type: "button",
+                class: "btn btn-primary",
+                "data-testid": "custom_anniversary_save_button",
+                text: "Guardar",
+                onclick: () => {
+                  const [h, m] = parseTimeVal(annivTimeInput.value, cfg.anniversaryHour, cfg.anniversaryMinute);
+                  const next = { ...loadCustomRemindersWeb(), anniversaryHour: h, anniversaryMinute: m, anniversaryMessage: annivMsgInput.value.trim() };
+                  saveCustomRemindersWeb(next);
+                  scheduleCustomRemindersWeb();
+                  showToast("Recordatorio de aniversario guardado.");
+                  render();
+                }
+              })
+            ])
+          ])
         ]);
       })(),
 
@@ -10944,13 +12075,11 @@ function buildLetterPickerModal() {
 // Main Render
 // ---------------------------------------------------------------------------
 function syncSnowState() {
-  const showSnow = isAnimationsEnabled() && state.prefs.snowEnabled && (state.tab === "home" || state.tab === "tree");
-  snowController.sync(showSnow);
+  snowController.sync(false);
 }
 
 function syncSeasonalState() {
-  const showSeasonal = isAnimationsEnabled() && state.prefs.seasonalEffectsEnabled !== false;
-  seasonalController.sync(showSeasonal);
+  seasonalController.sync(false);
 }
 
 let _renderRafId = 0;
@@ -11034,6 +12163,7 @@ render();
 
 recordLocalActivityPingWeb(Date.now());
 scheduleNextWindDownCheckWeb();
+scheduleCustomRemindersWeb();
 
 window.addEventListener("online", () => {
   state.online = true;
@@ -11041,12 +12171,14 @@ window.addEventListener("online", () => {
   updateMyPresence({ onlineNow: true, lastActiveAtMillis: Date.now() });
   flushChatOutboxQueue();
   runWindDownCheckWeb().catch(() => scheduleNextWindDownCheckWeb());
+  runCustomRemindersCheckWeb().catch(() => scheduleCustomRemindersWeb());
   render();
 });
 window.addEventListener("offline", () => { state.online = false; render(); });
 window.addEventListener("focus", () => {
   recordLocalActivityPingWeb(Date.now());
   runWindDownCheckWeb().catch(() => scheduleNextWindDownCheckWeb());
+  runCustomRemindersCheckWeb().catch(() => scheduleCustomRemindersWeb());
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
@@ -11065,6 +12197,7 @@ document.addEventListener("visibilitychange", () => {
     renderScreenInvasionOverlay();
     updateMyPresence({ onlineNow: true, lastActiveAtMillis: Date.now() });
     runWindDownCheckWeb().catch(() => scheduleNextWindDownCheckWeb());
+    runCustomRemindersCheckWeb().catch(() => scheduleCustomRemindersWeb());
     if (state.tab === "chat") markLatestPartnerMessagesRead();
   }
 });

@@ -43,6 +43,7 @@ import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
 import com.example.amordiario.data.CoupleMemoryDoc
+import com.example.amordiario.data.CustomRemindersConfig
 import com.example.amordiario.data.CoupleQuestion
 import com.example.amordiario.data.CoupleRecipeDoc
 import com.example.amordiario.data.CoupleRoomDoc
@@ -242,6 +243,9 @@ class LoveViewModel(
     private val _unlinkBusy = MutableStateFlow(false)
     val unlinkBusy: StateFlow<Boolean> = _unlinkBusy.asStateFlow()
 
+    private val _isResettingPairing = MutableStateFlow(false)
+    val isResettingPairing: StateFlow<Boolean> = _isResettingPairing.asStateFlow()
+
     private val _watchConnectedNodes = MutableStateFlow(0)
     val watchConnectedNodes: StateFlow<Int> = _watchConnectedNodes.asStateFlow()
 
@@ -381,6 +385,9 @@ class LoveViewModel(
 
     val notifMinute: StateFlow<Int> = preferences.notifMinuteFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 0)
+
+    val customRemindersConfig: StateFlow<CustomRemindersConfig> = preferences.customRemindersFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), CustomRemindersConfig())
 
     val specialDateLabel: StateFlow<String> = preferences.specialDateLabelFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), "Cumpleaños especial")
@@ -863,13 +870,14 @@ class LoveViewModel(
             }
         }
 
-        // Notify in real time when a new incoming friend request arrives
+        // Notify in real time when a new incoming friend request arrives (respecting Ajustes -> Sonido)
         viewModelScope.launch {
             incomingRequests.collect { list ->
                 val latest = list.firstOrNull { it.status == "pending" } ?: return@collect
                 val lastReqId = preferences.lastNotifiedRequestIdFlow.first()
                 if (latest.id.isNotBlank() && latest.id != lastReqId) {
                     preferences.setLastNotifiedRequestId(latest.id)
+                    if (!notificationsEnabled.value) return@collect
                     val modeLabel = if (latest.relationshipMode == "nearby") "Cercana" else "A distancia"
                     notificationManager.showFriendRequestNotification(
                         requestId = latest.id,
@@ -891,6 +899,19 @@ class LoveViewModel(
                         if (myDoc == null || myDoc.memberUids != room.memberUids) {
                             repository.syncMemberListOnSelfStatus(room.id, room.memberUids)
                         }
+                    }
+                }
+            }
+        }
+
+        // Keep anniversary date & partner name cached for background daily/anniversary workers
+        viewModelScope.launch {
+            userProfile.collect { prof ->
+                if (prof != null) {
+                    val annivMs = prof.anniversaryMillis ?: 0L
+                    val pName = prof.girlfriendNickname.ifBlank { prof.girlfriendName }
+                    runCatching {
+                        preferences.updateCustomReminderProfileCache(annivMs, pName)
                     }
                 }
             }
@@ -1768,6 +1789,50 @@ class LoveViewModel(
         )
     }
 
+    fun saveCustomRemindersConfig(config: CustomRemindersConfig) {
+        emitSound(AppSoundEffect.SWITCH_TOGGLE)
+        viewModelScope.launch {
+            val prof = userProfile.value
+            val merged = config.copy(
+                anniversaryDateMillis = prof?.anniversaryMillis?.takeIf { it > 0L } ?: config.anniversaryDateMillis,
+                partnerDisplayName = prof?.girlfriendNickname?.ifBlank { prof.girlfriendName }
+                    ?.takeIf { it.isNotBlank() } ?: config.partnerDisplayName
+            )
+            preferences.saveCustomReminders(merged)
+            com.example.amordiario.notifications.CustomReminderScheduler.syncSchedules(appContext, merged)
+            _statusBanner.value = "Recordatorios personalizados guardados."
+        }
+    }
+
+    fun sendTestDailyReminder(config: CustomRemindersConfig) {
+        emitSound(AppSoundEffect.TAP)
+        val prof = userProfile.value
+        val merged = config.copy(
+            anniversaryDateMillis = prof?.anniversaryMillis?.takeIf { it > 0L } ?: config.anniversaryDateMillis,
+            partnerDisplayName = prof?.girlfriendNickname?.ifBlank { prof.girlfriendName }
+                ?.takeIf { it.isNotBlank() } ?: config.partnerDisplayName
+        )
+        val (title, body) = com.example.amordiario.notifications.CustomReminderFormatter.buildDailyNotificationContent(merged)
+        notificationManager.showCustomDailyNotification(title, body)
+        _statusBanner.value = "Vista previa de mensaje diario enviada."
+    }
+
+    fun sendTestAnniversaryReminder(config: CustomRemindersConfig) {
+        emitSound(AppSoundEffect.TAP)
+        val prof = userProfile.value
+        val merged = config.copy(
+            anniversaryDateMillis = prof?.anniversaryMillis?.takeIf { it > 0L } ?: config.anniversaryDateMillis,
+            partnerDisplayName = prof?.girlfriendNickname?.ifBlank { prof.girlfriendName }
+                ?.takeIf { it.isNotBlank() } ?: config.partnerDisplayName
+        )
+        val payload = com.example.amordiario.notifications.CustomReminderFormatter.buildAnniversaryNotificationContent(
+            config = merged,
+            forcePreview = true
+        ) ?: return
+        notificationManager.showAnniversaryReminderNotification(payload.first, payload.second)
+        _statusBanner.value = "Vista previa de aniversario enviada."
+    }
+
     fun onUsernameInputChanged(raw: String) {
         _usernameSaveError.value = null
         usernameCheckJob?.cancel()
@@ -2064,6 +2129,77 @@ class LoveViewModel(
             _watchConnectedNodes.value = com.example.amordiario.wear.PhoneWearSyncManager.checkConnectedWatchNodes(appContext)
             _statusBanner.value = tr(R.string.watch_pair_unlinked_ok)
             emitSound(AppSoundEffect.TAP)
+        }
+    }
+
+    fun resetPairingCompletely(onDone: () -> Unit = {}) {
+        if (_unlinkBusy.value || _isResettingPairing.value) return
+        viewModelScope.launch {
+            _unlinkBusy.value = true
+            _isResettingPairing.value = true
+            try {
+                val activeCoupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
+                    ?: userProfile.value?.coupleId.orEmpty().trim()
+                val myLoveId = userProfile.value?.myLoveId.orEmpty().trim()
+
+                // 1. Unlink in Firestore FIRST while authenticated (respecting firestore.rules)
+                val remoteRes = repository.unlinkPartner(
+                    coupleId = activeCoupleId,
+                    myLoveId = myLoveId,
+                    clearAllRequests = true
+                )
+                if (remoteRes.isFailure) {
+                    emitSound(AppSoundEffect.ERROR)
+                    val err = remoteRes.exceptionOrNull()
+                    _statusBanner.value = if (err != null) {
+                        fmtErr(err, R.string.vm_err_update_status)
+                    } else {
+                        "No se pudo reiniciar el vínculo en la nube. Verifica tu conexión."
+                    }
+                    return@launch
+                }
+
+                // 2. Clear in-memory pairing & room state
+                seededMessagesCoupleId = null
+                knownMessageIds = emptySet()
+                seededMemoriesCoupleId = null
+                knownMemoryIds = emptySet()
+                seededBlindCoupleId = null
+                knownBlindIds = emptySet()
+                seededMembersCoupleId = null
+                lastPartnerMoodKey = null
+                lastPartnerHugMillis = null
+                lastObservedCoupleId = ""
+                lastVerifiedCoupleRoom = null
+                _seededUserProfile.value = _seededUserProfile.value?.copy(
+                    coupleId = "",
+                    partnerUid = "",
+                    partnerHandle = "",
+                    partnerLoveId = ""
+                )
+                _roomErrorMessage.value = null
+                _searchHandleResult.value = null
+                _searchHandleError.value = null
+
+                // 3. Clear DataStore, local SharedPrefs, cached bg/avatar files, notifications, widget & Wear OS
+                withContext(Dispatchers.IO) {
+                    runCatching { preferences.resetAllLocalStateForNewPairing() }
+                    runCatching { File(appContext.filesDir, "chat_bg.jpg").delete() }
+                    runCatching { File(appContext.filesDir, "chat_bg.tmp").delete() }
+                    runCatching { notificationManager.cancelAllNotifications() }
+                    runCatching { com.example.amordiario.widget.AmorWidgetProvider.clearSessionData(appContext) }
+                    runCatching { com.example.amordiario.wear.PhoneWearSyncManager.sendWatchReset(appContext) }
+                }
+                _watchConnectedNodes.value = withContext(Dispatchers.IO) {
+                    com.example.amordiario.wear.PhoneWearSyncManager.checkConnectedWatchNodes(appContext)
+                }
+                _statusBanner.value = "Vínculo, caché y reloj reiniciados. Listo para vincular a una persona nueva."
+                emitSound(AppSoundEffect.TAP)
+                onDone()
+            } finally {
+                _unlinkBusy.value = false
+                _isResettingPairing.value = false
+            }
         }
     }
 
@@ -3060,6 +3196,32 @@ class LoveViewModel(
         }
     }
 
+    fun voteChatPoll(pollId: String, optionIndex: Int) {
+        val coupleId = userProfile.value?.coupleId.orEmpty()
+        if (coupleId.isBlank() || pollId.isBlank()) return
+        val members = coupleRoom.value?.memberUids ?: listOf(currentUserId)
+        val safePoll = pollId.replace(Regex("[^a-zA-Z0-9_-]"), "").take(48)
+        val safeUid = currentUserId.replace(Regex("[^a-zA-Z0-9_-]"), "").take(48)
+        val docId = "pollvote_${safePoll}_$safeUid"
+        val knownExists = memories.value.any { it.id == docId }
+        viewModelScope.launch {
+            val result = repository.voteChatPoll(
+                coupleId = coupleId,
+                memberUids = members,
+                pollId = pollId,
+                optionIndex = optionIndex,
+                knownExists = knownExists
+            )
+            if (result.isSuccess) {
+                emitSound(GameSoundEffect.CHIP_SELECT)
+            } else {
+                emitSound(GameSoundEffect.ERROR)
+                val err = result.exceptionOrNull()
+                _statusBanner.value = if (err != null) fmtErr(err, R.string.vm_err_react_message) else null
+            }
+        }
+    }
+
     fun editChatMessage(msg: CoupleChatMessageDoc, newText: String) {
         val coupleId = userProfile.value?.coupleId.orEmpty()
         if (coupleId.isBlank() || msg.id.isBlank()) return
@@ -3142,7 +3304,6 @@ class LoveViewModel(
     fun updateMyAvatar(avatarBase64: String?, photoUrl: String? = auth.currentUser?.photoUrl?.toString()) {
         val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
             ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
-            ?: return
         val cleanB64 = avatarBase64?.trim()?.ifBlank { null }
         if (cleanB64 != null && cleanB64.length > 120_000) {
             emitSound(GameSoundEffect.ERROR)
@@ -3158,6 +3319,10 @@ class LoveViewModel(
             val result = repository.updateMyAvatar(coupleId, cleanB64, resolvedPhotoUrl)
             if (result.isSuccess) {
                 runCatching { preferences.cacheSelfAvatar(cleanB64, resolvedPhotoUrl) }
+                _seededUserProfile.value = _seededUserProfile.value?.copy(
+                    avatarBase64 = cleanB64,
+                    photoUrl = resolvedPhotoUrl
+                )
                 emitSound(GameSoundEffect.SUCCESS)
                 triggerHearts()
                 _statusBanner.value = if (cleanB64 != null) {

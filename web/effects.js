@@ -127,16 +127,13 @@ export function setSoundVolume(vol) {
 }
 
 export function isChristmasMusicEnabled() {
-  return christmasMusicEnabled;
+  return false;
 }
 
-export function setChristmasMusicEnabled(enabled) {
-  christmasMusicEnabled = Boolean(enabled);
-  writeBoolPref(EFFECT_PREF_KEYS.christmasMusicEnabled, christmasMusicEnabled);
-  if (christmasMusicEnabled) {
-    unlockAudioOnGesture();
-  }
-  syncChristmasMusicState();
+export function setChristmasMusicEnabled(_enabled) {
+  christmasMusicEnabled = false;
+  writeBoolPref(EFFECT_PREF_KEYS.christmasMusicEnabled, false);
+  stopChristmasLoop();
 }
 
 export function isAnimationsEnabled() {
@@ -173,7 +170,7 @@ const lastPlayAtMs = new Map();
 const variantCounters = new Map();
 const PENDING_TTL_MS = 4500;
 const PENDING_MAX = 16;
-const SFX_CACHE_VER = "9.4.0";
+const SFX_CACHE_VER = "9.5.0";
 
 function prefersReducedMotion() {
   try {
@@ -590,24 +587,8 @@ function scheduleNextChristmasNote() {
 }
 
 export function syncChristmasMusicState() {
-  if (!musicVisibilityBound && typeof document !== "undefined") {
-    musicVisibilityBound = true;
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
-        stopChristmasLoop();
-      } else {
-        syncChristmasMusicState();
-      }
-    });
-  }
-  const shouldPlay = christmasMusicEnabled && soundEnabled && soundVolume > 0.01 && !document.hidden;
-  if (!shouldPlay) {
-    stopChristmasLoop();
-    return;
-  }
-  if (!musicTimerId) {
-    scheduleNextChristmasNote();
-  }
+  christmasMusicEnabled = false;
+  stopChristmasLoop();
 }
 
 export function stopAllAudio() {

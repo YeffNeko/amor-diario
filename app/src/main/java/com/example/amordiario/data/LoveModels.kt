@@ -483,6 +483,20 @@ sealed interface UsernameAvailabilityState {
     data class Error(val message: String) : UsernameAvailabilityState
 }
 
+object NumericUidHelper {
+    fun fromUid(rawUid: String): String {
+        val clean = rawUid.trim()
+        if (clean.isEmpty()) return ""
+        val bytes = clean.toByteArray(Charsets.UTF_8)
+        var hash = 0x811c9dc5u
+        for (b in bytes) {
+            hash = (hash xor (b.toUInt() and 0xFFu)) * 0x01000193u
+        }
+        val nineDigits = (hash % 900_000_000u) + 100_000_000u
+        return nineDigits.toString()
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class UserProfileDoc(
@@ -498,6 +512,8 @@ data class UserProfileDoc(
     val partnerUid: String = "",
     val partnerHandle: String = "",
     val fcmToken: String = "",
+    val avatarBase64: String? = null,
+    val photoUrl: String? = null,
     val boyfriendName: String = "Tú",
     val girlfriendName: String = "Mi Amor",
     val girlfriendNickname: String = "Mi Vida",

@@ -751,14 +751,6 @@ function animateElementBounce(node) {
   );
 }
 
-const open = mkBtn("🐾 Mascota", () => {
-  petSfx.playSpecies(pet?.petSpecies || "chick");
-  panel.style.display = "flex";
-  notice = null;
-  renderPanel();
-}, "soft");
-open.style.display = "none";
-
 const panel = make(
   "div",
   "position:fixed;inset:0;z-index:998;display:none;flex-direction:column;align-items:center;justify-content:flex-start;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(20px + env(safe-area-inset-top)) 16px calc(88px + env(safe-area-inset-bottom));box-sizing:border-box",
@@ -774,8 +766,6 @@ const card = make(
 );
 
 panel.append(card);
-const dockItems = document.getElementById("dock-items");
-if (dockItems) dockItems.append(open);
 document.body.append(panel);
 
 function showNotice(kind, text) {
@@ -1632,7 +1622,6 @@ function renderPanel() {
 function watch(user) {
   stops.forEach((s) => { try { s(); } catch { /* ignore */ } });
   stops = [];
-  open.style.display = "none";
   panel.style.display = "none";
   pet = null;
   ref = null;
@@ -1665,9 +1654,6 @@ function watch(user) {
       stopPet = onSnapshot(ref, (s) => {
         pet = s.data();
         if (!pet) return;
-        const c = computePet(pet, pet91);
-        open.style.display = "block";
-        open.textContent = c.status === "deceased" ? "🕊️ Adoptar mascota" : `🐾 ${c.petName}`;
         if (panel.style.display === "flex") renderPanel();
         flushPendingOps();
       });
@@ -1717,7 +1703,16 @@ window.__amorPetBridge = {
   },
   unlockOrSwitchPet: (speciesKey, rawName, outfitKey, options) =>
     unlockOrSwitchPet(speciesKey, rawName, outfitKey, options),
-  flushPendingOps: () => flushPendingOps()
+  flushPendingOps: () => flushPendingOps(),
+  isReady: () => Boolean(pet),
+  openPanel: () => {
+    if (!pet) return false;
+    petSfx.playSpecies(pet?.petSpecies || "chick");
+    panel.style.display = "flex";
+    notice = null;
+    renderPanel();
+    return true;
+  }
 };
 
 const wait = setInterval(() => {

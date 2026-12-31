@@ -1937,6 +1937,268 @@ body.modal-open {
   min-width: 0;
 }
 
+/* Unified cohesive dark theme for Connect Bond / Vincular pareja card */
+#pairing-card {
+  background: #12131A !important;
+  border: 1px solid #313548 !important;
+  color: #F3F4F8 !important;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.52) !important;
+}
+
+#pairing-card .card-title,
+#pairing-card strong,
+#pairing-card .pairing-req-title {
+  color: #F3F4F8 !important;
+}
+
+#pairing-card .card-subtitle,
+#pairing-card .pairing-req-handle,
+#pairing-card .muted,
+#pairing-card label {
+  color: #B5BACB !important;
+}
+
+#pairing-card .pairing-box {
+  background: #1B1D27 !important;
+  border: 1px solid #313548 !important;
+  color: #F3F4F8 !important;
+  box-shadow: none !important;
+}
+
+#pairing-card .pairing-linked-badge {
+  background: #1B1D27 !important;
+  border: 1px solid rgba(134, 239, 172, 0.42) !important;
+  color: #F3F4F8 !important;
+}
+
+#pairing-card .pairing-linked-badge * {
+  color: #F3F4F8 !important;
+}
+
+#pairing-card .pairing-req-item {
+  background: #14151E !important;
+  border: 1px solid #313548 !important;
+  color: #F3F4F8 !important;
+}
+
+#pairing-card .pairing-status {
+  background: #14151E !important;
+  border: 1px solid #313548 !important;
+  color: #D5D9E6 !important;
+}
+
+#pairing-card .pairing-status.ok {
+  background: rgba(34, 197, 94, 0.14) !important;
+  border-color: rgba(134, 239, 172, 0.45) !important;
+  color: #A7F3D0 !important;
+}
+
+#pairing-card .pairing-status.err {
+  background: rgba(244, 63, 94, 0.14) !important;
+  border-color: rgba(253, 164, 175, 0.48) !important;
+  color: #FECDD3 !important;
+}
+
+#pairing-card .pairing-status.info {
+  background: rgba(129, 140, 248, 0.14) !important;
+  border-color: rgba(165, 180, 252, 0.40) !important;
+  color: #E0E7FF !important;
+}
+
+#pairing-card .pairing-pill {
+  background: #252836 !important;
+  border: 1px solid #3D4258 !important;
+  color: #F3F4F8 !important;
+}
+
+#pairing-card .pairing-pill.accepted,
+#pairing-card .pairing-pill.linked {
+  background: rgba(34, 197, 94, 0.18) !important;
+  border-color: rgba(134, 239, 172, 0.55) !important;
+  color: #DCFCE7 !important;
+}
+
+#pairing-card .pairing-pill.pending {
+  background: rgba(251, 191, 36, 0.16) !important;
+  border-color: rgba(253, 224, 71, 0.45) !important;
+  color: #FEF3C7 !important;
+}
+
+#pairing-card .pairing-pill.rejected,
+#pairing-card .pairing-pill.cancelled {
+  background: rgba(244, 63, 94, 0.18) !important;
+  border-color: rgba(253, 164, 175, 0.52) !important;
+  color: #FFE4E6 !important;
+}
+
+#pairing-card .input,
+#pairing-card .pairing-at-wrap {
+  background: #14151E !important;
+  border: 1px solid #3A3E52 !important;
+  color: #F3F4F8 !important;
+}
+
+#pairing-card .input::placeholder {
+  color: #8E95AA !important;
+}
+
+#pairing-card .chip {
+  background: #14151E !important;
+  border: 1px solid #3A3E52 !important;
+  color: #D5D9E6 !important;
+}
+
+#pairing-card .chip.active {
+  background: rgba(244, 143, 177, 0.20) !important;
+  border-color: #F48FB1 !important;
+  color: #FFE4EC !important;
+}
+
+#pairing-card .btn-primary {
+  background: #F48FB1 !important;
+  border: 1px solid #F9B4CB !important;
+  color: #1B1117 !important;
+}
+
+#pairing-card .btn-ghost,
+#pairing-card .btn-soft {
+  background: #232634 !important;
+  border: 1px solid #3A3E52 !important;
+  color: #F3F4F8 !important;
+}
+
+#pairing-card .btn-danger {
+  background: rgba(244, 63, 94, 0.18) !important;
+  border: 1px solid rgba(253, 164, 175, 0.55) !important;
+  color: #FECDD3 !important;
+}
+
+#pairing-card .uid-direct-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  background: #14151E;
+  border: 1px solid #3A3E52;
+  border-radius: 14px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+
+#pairing-card .uid-direct-code {
+  flex: 1 0 auto;
+  min-width: 0;
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  color: #F3F4F8;
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+#pairing-card .uid-copy-btn {
+  padding: 6px 10px !important;
+  font-size: 0.78rem !important;
+  min-height: 36px !important;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+@media (max-width: 400px) {
+  #pairing-card .uid-direct-row {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  #pairing-card .uid-direct-code {
+    font-size: 0.86rem;
+    letter-spacing: 0.03em;
+  }
+
+  #pairing-card .uid-copy-btn {
+    padding: 6px 8px !important;
+    font-size: 0.75rem !important;
+  }
+}
+
+.ios-push-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primary, #F48FB1) 12%, var(--surface-variant, rgba(255, 255, 255, 0.08)));
+  border: 1px solid color-mix(in srgb, var(--primary, #F48FB1) 36%, transparent);
+  color: var(--text-main);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.ios-a2hs-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ios-a2hs-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--primary, #F48FB1) 40%, transparent);
+  background: color-mix(in srgb, var(--primary, #F48FB1) 10%, var(--surface, #1B1D27));
+}
+
+.ios-a2hs-banner-copy {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+
+.ios-a2hs-banner-title {
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
+.ios-a2hs-banner-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.ios-a2hs-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ios-a2hs-cta {
+  min-height: 44px;
+  padding: 0 12px;
+}
+
+.ios-a2hs-dismiss {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* Empty state & utilities */
 .empty-note {
   text-align: center;

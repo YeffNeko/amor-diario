@@ -26,6 +26,23 @@ data class NotificationAudioSnapshot(
     val soundMuted: Boolean = false
 )
 
+data class CustomRemindersConfig(
+    val dailyEnabled: Boolean = false,
+    val dailyHour: Int = 9,
+    val dailyMinute: Int = 0,
+    val dailyTitle: String = "",
+    val dailyMessage: String = "",
+    val dailyLastSentDayKey: String = "",
+    val anniversaryEnabled: Boolean = true,
+    val anniversaryDaysBefore: Int = 7,
+    val anniversaryHour: Int = 9,
+    val anniversaryMinute: Int = 0,
+    val anniversaryMessage: String = "",
+    val anniversaryLastSentKey: String = "",
+    val anniversaryDateMillis: Long = 0L,
+    val partnerDisplayName: String = ""
+)
+
 class LovePreferences(private val context: Context) {
 
     private object Keys {
@@ -109,6 +126,20 @@ class LovePreferences(private val context: Context) {
         val NAV_CAPSULE_CONFIG = stringPreferencesKey("nav_capsule_config_v1")
         val EASTER_EGG_ENABLED = booleanPreferencesKey("easter_egg_enabled_v1")
         val EASTER_EGG_KEYWORD = stringPreferencesKey("easter_egg_keyword_v1")
+        val CUSTOM_DAILY_ENABLED = booleanPreferencesKey("custom_daily_enabled_v1")
+        val CUSTOM_DAILY_HOUR = intPreferencesKey("custom_daily_hour_v1")
+        val CUSTOM_DAILY_MINUTE = intPreferencesKey("custom_daily_minute_v1")
+        val CUSTOM_DAILY_TITLE = stringPreferencesKey("custom_daily_title_v1")
+        val CUSTOM_DAILY_MESSAGE = stringPreferencesKey("custom_daily_message_v1")
+        val CUSTOM_DAILY_LAST_SENT_DAY = stringPreferencesKey("custom_daily_last_sent_day_v1")
+        val CUSTOM_ANNIV_ENABLED = booleanPreferencesKey("custom_anniv_enabled_v1")
+        val CUSTOM_ANNIV_DAYS_BEFORE = intPreferencesKey("custom_anniv_days_before_v1")
+        val CUSTOM_ANNIV_HOUR = intPreferencesKey("custom_anniv_hour_v1")
+        val CUSTOM_ANNIV_MINUTE = intPreferencesKey("custom_anniv_minute_v1")
+        val CUSTOM_ANNIV_MESSAGE = stringPreferencesKey("custom_anniv_message_v1")
+        val CUSTOM_ANNIV_LAST_SENT_KEY = stringPreferencesKey("custom_anniv_last_sent_key_v1")
+        val CUSTOM_ANNIV_DATE_MILLIS = longPreferencesKey("custom_anniv_date_millis_v1")
+        val CUSTOM_PARTNER_DISPLAY_NAME = stringPreferencesKey("custom_partner_display_name_v1")
     }
 
     val appVersionFlow: Flow<String> = context.loveDataStore.data.map { prefs ->
@@ -859,6 +890,36 @@ class LovePreferences(private val context: Context) {
         }
     }
 
+    /**
+     * Full local reset for starting a fresh couple pairing from scratch.
+     * Clears DataStore keys, notification dedupe IDs, and local SharedPreferences
+     * without forcing or preserving any previous coupleId.
+     */
+    suspend fun resetAllLocalStateForNewPairing() {
+        context.loveDataStore.edit { prefs ->
+            prefs.clear()
+        }
+        runCatching {
+            val prefsDir = java.io.File(context.applicationInfo.dataDir, "shared_prefs")
+            prefsDir.listFiles()?.forEach { file ->
+                if (file.name.endsWith(".xml")) {
+                    val name = file.name.removeSuffix(".xml")
+                    // Do not touch Firebase Auth / GMS internal persistence files
+                    if (!name.startsWith("com.google.firebase.") &&
+                        !name.startsWith("com.google.android.gms.") &&
+                        !name.startsWith("FirebaseAppHeartBeat") &&
+                        name != "${context.packageName}_preferences"
+                    ) {
+                        context.getSharedPreferences(name, android.content.Context.MODE_PRIVATE)
+                            .edit()
+                            .clear()
+                            .commit()
+                    }
+                }
+            }
+        }
+    }
+
     val chatBackgroundPathFlow: Flow<String?> = context.loveDataStore.data.map { prefs ->
         prefs[Keys.CHAT_BG_PATH]?.takeIf { it.isNotBlank() }
     }
@@ -989,5 +1050,65 @@ class LovePreferences(private val context: Context) {
     suspend fun setEasterEggKeyword(keyword: String) {
         val clean = keyword.trim().take(32).ifBlank { "tiramisu" }
         context.loveDataStore.edit { it[Keys.EASTER_EGG_KEYWORD] = clean }
+    }
+
+    val customRemindersFlow: Flow<CustomRemindersConfig> = context.loveDataStore.data.map { prefs ->
+        CustomRemindersConfig(
+            dailyEnabled = prefs[Keys.CUSTOM_DAILY_ENABLED] ?: false,
+            dailyHour = (prefs[Keys.CUSTOM_DAILY_HOUR] ?: 9).coerceIn(0, 23),
+            dailyMinute = (prefs[Keys.CUSTOM_DAILY_MINUTE] ?: 0).coerceIn(0, 59),
+            dailyTitle = prefs[Keys.CUSTOM_DAILY_TITLE].orEmpty(),
+            dailyMessage = prefs[Keys.CUSTOM_DAILY_MESSAGE].orEmpty(),
+            dailyLastSentDayKey = prefs[Keys.CUSTOM_DAILY_LAST_SENT_DAY].orEmpty(),
+            anniversaryEnabled = prefs[Keys.CUSTOM_ANNIV_ENABLED] ?: true,
+            anniversaryDaysBefore = prefs[Keys.CUSTOM_ANNIV_DAYS_BEFORE] ?: 7,
+            anniversaryHour = (prefs[Keys.CUSTOM_ANNIV_HOUR] ?: 9).coerceIn(0, 23),
+            anniversaryMinute = (prefs[Keys.CUSTOM_ANNIV_MINUTE] ?: 0).coerceIn(0, 59),
+            anniversaryMessage = prefs[Keys.CUSTOM_ANNIV_MESSAGE].orEmpty(),
+            anniversaryLastSentKey = prefs[Keys.CUSTOM_ANNIV_LAST_SENT_KEY].orEmpty(),
+            anniversaryDateMillis = prefs[Keys.CUSTOM_ANNIV_DATE_MILLIS] ?: 0L,
+            partnerDisplayName = prefs[Keys.CUSTOM_PARTNER_DISPLAY_NAME].orEmpty()
+        )
+    }
+
+    suspend fun saveCustomReminders(config: CustomRemindersConfig) {
+        context.loveDataStore.edit { prefs ->
+            prefs[Keys.CUSTOM_DAILY_ENABLED] = config.dailyEnabled
+            prefs[Keys.CUSTOM_DAILY_HOUR] = config.dailyHour.coerceIn(0, 23)
+            prefs[Keys.CUSTOM_DAILY_MINUTE] = config.dailyMinute.coerceIn(0, 59)
+            prefs[Keys.CUSTOM_DAILY_TITLE] = config.dailyTitle.trim().take(80)
+            prefs[Keys.CUSTOM_DAILY_MESSAGE] = config.dailyMessage.trim().take(240)
+            prefs[Keys.CUSTOM_ANNIV_ENABLED] = config.anniversaryEnabled
+            prefs[Keys.CUSTOM_ANNIV_DAYS_BEFORE] = config.anniversaryDaysBefore.coerceIn(0, 30)
+            prefs[Keys.CUSTOM_ANNIV_HOUR] = config.anniversaryHour.coerceIn(0, 23)
+            prefs[Keys.CUSTOM_ANNIV_MINUTE] = config.anniversaryMinute.coerceIn(0, 59)
+            prefs[Keys.CUSTOM_ANNIV_MESSAGE] = config.anniversaryMessage.trim().take(240)
+            if (config.anniversaryDateMillis > 0L) {
+                prefs[Keys.CUSTOM_ANNIV_DATE_MILLIS] = config.anniversaryDateMillis
+            }
+            if (config.partnerDisplayName.isNotBlank()) {
+                prefs[Keys.CUSTOM_PARTNER_DISPLAY_NAME] = config.partnerDisplayName.trim().take(60)
+            }
+        }
+    }
+
+    suspend fun updateCustomReminderProfileCache(anniversaryMillis: Long, partnerName: String) {
+        context.loveDataStore.edit { prefs ->
+            if (anniversaryMillis > 0L) {
+                prefs[Keys.CUSTOM_ANNIV_DATE_MILLIS] = anniversaryMillis
+            }
+            val cleanName = partnerName.trim().take(60)
+            if (cleanName.isNotBlank()) {
+                prefs[Keys.CUSTOM_PARTNER_DISPLAY_NAME] = cleanName
+            }
+        }
+    }
+
+    suspend fun markDailyReminderSent(dayKey: String) {
+        context.loveDataStore.edit { it[Keys.CUSTOM_DAILY_LAST_SENT_DAY] = dayKey }
+    }
+
+    suspend fun markAnniversaryReminderSent(key: String) {
+        context.loveDataStore.edit { it[Keys.CUSTOM_ANNIV_LAST_SENT_KEY] = key }
     }
 }

@@ -256,6 +256,68 @@ class LoveNotificationManager(private val context: Context) {
         }
     }
 
+    fun showCustomDailyNotification(title: String, body: String) {
+        if (!hasNotificationPermission()) return
+        ensureChannels()
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            2031,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_DAILY)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .applyAudioPreferences()
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(2031, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    fun showAnniversaryReminderNotification(title: String, body: String) {
+        if (!hasNotificationPermission()) return
+        ensureChannels()
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            2032,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_DAILY)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .applyAudioPreferences()
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(2032, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+
     fun showNightWindDownNotification(
         title: String,
         body: String,
@@ -386,6 +448,13 @@ class LoveNotificationManager(private val context: Context) {
         if (callId.isBlank()) return
         try {
             NotificationManagerCompat.from(context).cancel(("call_$callId").hashCode())
+        } catch (_: Exception) {
+        }
+    }
+
+    fun cancelAllNotifications() {
+        try {
+            NotificationManagerCompat.from(context).cancelAll()
         } catch (_: Exception) {
         }
     }

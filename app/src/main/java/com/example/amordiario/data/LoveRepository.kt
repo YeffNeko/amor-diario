@@ -79,7 +79,6 @@ class LoveRepository(
 
     companion object {
         private const val TAG = "LoveRepository"
-        const val PRIMARY_SHARED_ROOM_ID = "PAREJA-705E156323"
         const val MAX_AVATAR_BASE64_CHARS = 120_000
         private val DIRECT_UID_REGEX = Regex("^[A-Za-z0-9_-]{20,128}$")
 
@@ -285,13 +284,54 @@ class LoveRepository(
                     )
                 }
                 if (activeProfile != null && activeProfile.coupleId.isNotBlank()) {
-                    Log.w(TAG, "coupleId=${activeProfile.coupleId} confirmed inaccessible on server for uid=$uid; repairing with fresh personal room.")
+                    Log.w(TAG, "coupleId=${activeProfile.coupleId} confirmed inaccessible on server for uid=$uid; clearing stale link fields.")
+                    path = userRef.path
+                    currentOp = OperationType.UPDATE
+                    runCatching {
+                        userRef.update(
+                            mapOf(
+                                "coupleId" to FieldValue.delete(),
+                                "partnerLoveId" to FieldValue.delete(),
+                                "partnerUid" to FieldValue.delete(),
+                                "partnerHandle" to FieldValue.delete(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                    }
+                }
+
+                // Keep existing users unlinked without auto-provisioning/restoring a previous room ID.
+                if (activeProfile != null) {
+                    val safeLoveId = activeProfile.myLoveId.ifBlank { generateInternalRoomId(uid) }
+                    if (activeProfile.myLoveId.isBlank()) {
+                        runCatching {
+                            userRef.update(
+                                mapOf(
+                                    "myLoveId" to safeLoveId,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            ).await()
+                        }
+                    }
+                    return@withContext Result.success(
+                        activeProfile.copy(
+                            myLoveId = safeLoveId,
+                            coupleId = "",
+                            partnerLoveId = "",
+                            partnerUid = "",
+                            partnerHandle = "",
+                            username = activeProfile.username.ifBlank { resolvedUsername },
+                            usernameLower = activeProfile.usernameLower.ifBlank { resolvedUsername },
+                            handle = activeProfile.handle.ifBlank { handleStored },
+                            handleKey = activeProfile.handleKey.ifBlank { handleKey }
+                        )
+                    )
                 }
 
                 val (validRoomId, newPath, newOp) = provisionFreePersonalRoom(
                     uid = uid,
-                    preferredCode = activeProfile?.myLoveId?.takeIf { it.isNotBlank() } ?: generateInternalRoomId(uid),
-                    displayName = activeProfile?.boyfriendName?.ifBlank { displayName } ?: displayName
+                    preferredCode = generateInternalRoomId(uid),
+                    displayName = displayName
                 )
                 path = newPath
                 currentOp = newOp
@@ -674,6 +714,9 @@ class LoveRepository(
             .collection("members").document(uid)
         val memberSnap = memberRef.get().await()
         val authPhotoUrl = auth.currentUser?.photoUrl?.toString()?.take(500)?.ifBlank { null }
+        val userAvatarSnap = runCatching { db.collection("users").document(uid).get().await() }.getOrNull()
+        val userSavedB64 = userAvatarSnap?.getString("avatarBase64")?.trim()?.takeIf { it.isNotBlank() && it.length <= MAX_AVATAR_BASE64_CHARS }
+        val userSavedPhotoUrl = userAvatarSnap?.getString("photoUrl")?.trim()?.take(500)?.ifBlank { null } ?: authPhotoUrl
         if (!memberSnap.exists()) {
             val payload = mutableMapOf<String, Any?>(
                 "userId" to uid,
@@ -682,7 +725,8 @@ class LoveRepository(
                 "moodEmoji" to "🥰",
                 "moodLabel" to "Feliz contigo",
                 "locationShared" to false,
-                "photoUrl" to authPhotoUrl,
+                "avatarBase64" to userSavedB64,
+                "photoUrl" to userSavedPhotoUrl,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null } as Map<String, Any>
@@ -693,9 +737,13 @@ class LoveRepository(
             if (currentList != roomMembers && roomMembers.contains(uid)) {
                 updates["memberUids"] = roomMembers
             }
+            val currentB64 = memberSnap.getString("avatarBase64")
+            if (currentB64.isNullOrBlank() && !userSavedB64.isNullOrBlank()) {
+                updates["avatarBase64"] = userSavedB64
+            }
             val currentPhoto = memberSnap.getString("photoUrl")
-            if (currentPhoto.isNullOrBlank() && !authPhotoUrl.isNullOrBlank()) {
-                updates["photoUrl"] = authPhotoUrl
+            if (currentPhoto.isNullOrBlank() && !userSavedPhotoUrl.isNullOrBlank()) {
+                updates["photoUrl"] = userSavedPhotoUrl
             }
             if (updates.isNotEmpty()) {
                 updates["updatedAt"] = FieldValue.serverTimestamp()
@@ -1180,8 +1228,8 @@ class LoveRepository(
     /**
      * Single source-of-truth verification for the active couple link.
      * Checks `users/{uid}.coupleId` (preferredCoupleId) and `couples/{id}.memberUids`,
-     * auto-recognizes the shared room [PRIMARY_SHARED_ROOM_ID] when the user is a member,
-     * and preserves the existing link during transient network/cache errors.
+     * never forcing or protecting any hardcoded prior room ID,
+     * and preserves the active link during transient network/cache errors.
      */
     suspend fun verifyActiveCoupleLink(
         uid: String,
@@ -1189,32 +1237,21 @@ class LoveRepository(
         displayName: String = "Tú"
     ): String {
         val cleanPreferred = preferredCoupleId.trim()
-        val candidates = buildList {
-            if (cleanPreferred.isNotBlank()) add(cleanPreferred)
-            if (cleanPreferred != PRIMARY_SHARED_ROOM_ID) add(PRIMARY_SHARED_ROOM_ID)
-        }
-        var transientFailure = false
-        for (candidate in candidates) {
-            try {
-                val accessible = verifyRoomAccessAndSyncMember(candidate, uid, displayName)
-                if (accessible) {
-                    return candidate
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (isTransientFirestoreError(e)) {
-                    transientFailure = true
-                    Log.w(TAG, "verifyActiveCoupleLink transient error for couples/$candidate: ${e.message}")
-                    if (candidate == cleanPreferred && cleanPreferred.isNotBlank()) {
-                        return cleanPreferred
-                    }
-                } else {
-                    Log.w(TAG, "verifyActiveCoupleLink non-transient error for couples/$candidate: ${e.message}")
-                }
+        if (cleanPreferred.isBlank()) return ""
+        return try {
+            val accessible = verifyRoomAccessAndSyncMember(cleanPreferred, uid, displayName)
+            if (accessible) cleanPreferred else ""
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isTransientFirestoreError(e)) {
+                Log.w(TAG, "verifyActiveCoupleLink transient error for couples/$cleanPreferred: ${e.message}")
+                cleanPreferred
+            } else {
+                Log.w(TAG, "verifyActiveCoupleLink non-transient error for couples/$cleanPreferred: ${e.message}")
+                ""
             }
         }
-        return if (transientFailure && cleanPreferred.isNotBlank()) cleanPreferred else ""
     }
 
     suspend fun cancelOutgoingRequest(requestId: String): Result<Unit> {
@@ -1317,34 +1354,49 @@ class LoveRepository(
      * Clears coupleId/partnerUid/partnerHandle/partnerLoveId on users/{uid}, deletes own members/{uid} doc,
      * and deletes any friendshipRequests linked to this coupleId where the current user is a participant.
      */
-    suspend fun unlinkPartner(coupleId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun unlinkPartner(
+        coupleId: String,
+        myLoveId: String = "",
+        clearAllRequests: Boolean = false
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: return@withContext Result.failure(IllegalStateException("Inicia sesión para desvincular."))
         val userRef = db.collection("users").document(uid)
         val cleanCoupleId = coupleId.trim()
+        val cleanLoveId = myLoveId.trim()
         return@withContext try {
-            // 1. Delete matching friendshipRequests owned/received by current user
-            if (cleanCoupleId.isNotBlank()) {
-                val fromQ = db.collection("friendshipRequests")
-                    .whereEqualTo("fromUid", uid)
-                    .get()
-                    .await()
-                val toQ = db.collection("friendshipRequests")
-                    .whereEqualTo("toUid", uid)
-                    .get()
-                    .await()
-                val toDelete = (fromQ.documents + toQ.documents)
+            // 1. Delete matching (or all, during full reset) friendshipRequests owned/received by current user
+            if (cleanCoupleId.isNotBlank() || clearAllRequests) {
+                val fromQ = runCatching {
+                    db.collection("friendshipRequests")
+                        .whereEqualTo("fromUid", uid)
+                        .get()
+                        .await()
+                }.getOrNull()
+                val toQ = runCatching {
+                    db.collection("friendshipRequests")
+                        .whereEqualTo("toUid", uid)
+                        .get()
+                        .await()
+                }.getOrNull()
+                val allDocs = (fromQ?.documents.orEmpty() + toQ?.documents.orEmpty())
                     .distinctBy { it.id }
-                    .filter { doc ->
+                val toDelete = if (clearAllRequests) {
+                    allDocs
+                } else {
+                    allDocs.filter { doc ->
                         val docCouple = doc.getString("coupleId").orEmpty()
                         val status = doc.getString("status").orEmpty()
                         docCouple == cleanCoupleId || status in listOf("accepted", "linked")
                     }
+                }
                 for (reqDoc in toDelete) {
                     runCatching { reqDoc.reference.delete().await() }
                 }
+            }
 
-                // 2. Remove own member presence document in the shared room
+            // 2. Remove own member presence document in the shared room (leaves couples/* base structure intact)
+            if (cleanCoupleId.isNotBlank()) {
                 runCatching {
                     db.collection("couples")
                         .document(cleanCoupleId)
@@ -1355,7 +1407,18 @@ class LoveRepository(
                 }
             }
 
-            // 3. Clear partner link fields on users/{uid} (strictly owner-only update)
+            // 3. On full reset, delete own legacy loveCodes/{code} mapping if owned by current user
+            if (clearAllRequests && cleanLoveId.isNotBlank() && Regex("^[a-zA-Z0-9_\\-]+$").matches(cleanLoveId)) {
+                runCatching {
+                    val codeRef = db.collection("loveCodes").document(cleanLoveId)
+                    val codeSnap = codeRef.get().await()
+                    if (codeSnap.exists() && codeSnap.getString("ownerUid") == uid) {
+                        codeRef.delete().await()
+                    }
+                }
+            }
+
+            // 4. Clear partner link fields on users/{uid} (strictly owner-only update)
             userRef.update(
                 mapOf(
                     "coupleId" to FieldValue.delete(),
@@ -1970,7 +2033,7 @@ class LoveRepository(
     }
 
     suspend fun updateMyAvatar(
-        coupleId: String,
+        coupleId: String?,
         avatarBase64: String?,
         photoUrl: String?
     ): Result<Unit> {
@@ -1980,30 +2043,28 @@ class LoveRepository(
             return Result.failure(IllegalArgumentException("La imagen es demasiado grande (${cleanB64.length} chars > $MAX_AVATAR_BASE64_CHARS). Elige otra o redúcela."))
         }
         val cleanUrl = photoUrl?.trim()?.take(500)?.ifBlank { null }
-        val path = "couples/$coupleId/members/$uid"
+        val cleanCoupleId = coupleId?.trim()?.takeIf { it.isNotBlank() }
+        val path = if (cleanCoupleId != null) "couples/$cleanCoupleId/members/$uid" else "users/$uid"
         return try {
-            val payload = mutableMapOf<String, Any?>(
+            val userPayload = mutableMapOf<String, Any?>(
                 "userId" to uid,
                 "avatarBase64" to cleanB64,
                 "photoUrl" to cleanUrl,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            db.collection("couples").document(coupleId)
-                .collection("members").document(uid)
-                .set(payload, SetOptions.merge()).await()
-            // Best-effort mirror to users/{uid} so Ajustes & Chat share the same avatar source
-            runCatching {
-                db.collection("users").document(uid)
-                    .set(
-                        mapOf(
-                            "avatarBase64" to cleanB64,
-                            "photoUrl" to cleanUrl,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        ),
-                        SetOptions.merge()
-                    ).await()
-            }.onFailure { err ->
-                Log.w(TAG, "Best-effort users/$uid avatar mirror skipped: ${err.message}")
+            // Always update users/{uid} so Ajustes, Tu UID directo, and future links share one source
+            db.collection("users").document(uid)
+                .set(userPayload, SetOptions.merge()).await()
+            if (cleanCoupleId != null) {
+                val memberPayload = mutableMapOf<String, Any?>(
+                    "userId" to uid,
+                    "avatarBase64" to cleanB64,
+                    "photoUrl" to cleanUrl,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                db.collection("couples").document(cleanCoupleId)
+                    .collection("members").document(uid)
+                    .set(memberPayload, SetOptions.merge()).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -2080,6 +2141,57 @@ class LoveRepository(
                 "body" to cleanText,
                 "category" to "chat_edit",
                 "eventTimestamp" to editedAtMillis.coerceAtLeast(0L),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            upsertMemoryNoGet(ref, knownExists == true, createPayload, updatePayload)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(FirestoreOperationException(OperationType.UPDATE, path, e))
+        }
+    }
+
+    suspend fun voteChatPoll(
+        coupleId: String,
+        memberUids: List<String>,
+        pollId: String,
+        optionIndex: Int,
+        knownExists: Boolean? = null
+    ): Result<Unit> {
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        val safePoll = pollId.replace(Regex("[^a-zA-Z0-9_-]"), "").take(48)
+        val safeUid = uid.replace(Regex("[^a-zA-Z0-9_-]"), "").take(48)
+        val docId = "pollvote_${safePoll}_$safeUid"
+        val path = "couples/$coupleId/memories/$docId"
+        return try {
+            val ref = db.collection("couples").document(coupleId)
+                .collection("memories").document(docId)
+            val cleanMembers = memberUids.ifEmpty { listOf(uid) }.let { list ->
+                if (uid in list) list else listOf(uid) + list
+            }.distinct().take(2)
+            val updatePayload = mapOf(
+                "title" to "Voto encuesta",
+                "body" to optionIndex.coerceIn(0, 9).toString(),
+                "category" to "chat_poll_vote",
+                "emoji" to pollId.trim().take(16),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val createPayload = mapOf(
+                "coupleId" to coupleId,
+                "authorUid" to uid,
+                "memberUids" to cleanMembers,
+                "memoryType" to "quiz",
+                "title" to "Voto encuesta",
+                "body" to optionIndex.coerceIn(0, 9).toString(),
+                "category" to "chat_poll_vote",
+                "emoji" to pollId.trim().take(16),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -3134,6 +3246,23 @@ class LoveRepository(
                 ?: "Tú"
 
             val rawCoupleId = userSnap.getString("coupleId").orEmpty().trim()
+            if (type == "reset_pairing") {
+                val myLoveId = userSnap.getString("myLoveId").orEmpty().trim()
+                val unlinkRes = unlinkPartner(
+                    coupleId = rawCoupleId,
+                    myLoveId = myLoveId,
+                    clearAllRequests = true
+                )
+                context?.applicationContext?.let { appCtx ->
+                    runCatching { LovePreferences(appCtx).resetAllLocalStateForNewPairing() }
+                    runCatching { java.io.File(appCtx.filesDir, "chat_bg.jpg").delete() }
+                    runCatching { java.io.File(appCtx.filesDir, "chat_bg.tmp").delete() }
+                    runCatching { com.example.amordiario.notifications.LoveNotificationManager(appCtx).cancelAllNotifications() }
+                    runCatching { AmorWidgetProvider.clearSessionData(appCtx) }
+                    runCatching { PhoneWearSyncManager.sendWatchReset(appCtx) }
+                }
+                return unlinkRes
+            }
             val coupleId = rawCoupleId.ifBlank {
                 verifyActiveCoupleLink(uid = uid, preferredCoupleId = "", displayName = displayName)
             }

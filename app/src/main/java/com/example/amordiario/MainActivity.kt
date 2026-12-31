@@ -347,8 +347,8 @@ class MainActivity : ComponentActivity() {
                     enabled = soundEnabled,
                     volumeLevel = soundVolume
                 )
-                christmasMusicPlayer.setVolume(soundVolume)
-                christmasMusicPlayer.setEnabled(christmasMusicEnabled && soundEnabled)
+                christmasMusicPlayer.setVolume(0f)
+                christmasMusicPlayer.setEnabled(false)
             }
 
             LaunchedEffect(startupReady) {
@@ -657,6 +657,7 @@ private fun AuthenticatedAmorApp(
     val notificationsEnabled by viewModel.notificationsEnabled.collectAsStateWithLifecycle()
     val notifHour by viewModel.notifHour.collectAsStateWithLifecycle()
     val notifMinute by viewModel.notifMinute.collectAsStateWithLifecycle()
+    val customRemindersConfig by viewModel.customRemindersConfig.collectAsStateWithLifecycle()
     val aiState by viewModel.aiState.collectAsStateWithLifecycle()
     val mapsDiscoveryState by viewModel.mapsDiscoveryState.collectAsStateWithLifecycle()
     val myWeather by viewModel.myWeather.collectAsStateWithLifecycle()
@@ -1356,6 +1357,7 @@ private fun AuthenticatedAmorApp(
         bondMode
     ) {
         withContext(Dispatchers.IO) {
+            if (viewModel.isResettingPairing.value) return@withContext
             syncWidgets()
             if (profile != null || coupleRoom != null) {
                 PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
@@ -1366,9 +1368,18 @@ private fun AuthenticatedAmorApp(
     LaunchedEffect(Unit) {
         WearActionBus.actions.collect { action ->
             when (action.type) {
+                "reset_pairing" -> {
+                    viewModel.resetPairingCompletely {
+                        scope.launch {
+                            signOut(credentialManager = credentialManager, scope = scope)
+                        }
+                    }
+                }
                 "sync_now" -> {
-                    scope.launch(Dispatchers.IO) {
-                        PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
+                    if (!viewModel.isResettingPairing.value) {
+                        scope.launch(Dispatchers.IO) {
+                            PhoneWearSyncManager.pushSummaryToWatch(context, buildWearPayload())
+                        }
                     }
                 }
                 "thinking" -> viewModel.publishThinkingStatus(
@@ -1890,6 +1901,7 @@ private fun AuthenticatedAmorApp(
                                     chatBackgroundPreset = chatBackgroundPreset,
                                     chatBackgroundAuthorName = chatBackgroundAuthorName,
                                     chatEdits = chatEdits,
+                                    memories = memories,
                                     readReceiptsEnabled = readReceiptsEnabled,
                                     pendingMessages = pendingChatMessages,
                                     viewModel = viewModel,
@@ -2239,6 +2251,7 @@ private fun AuthenticatedAmorApp(
                                     notificationsEnabled = notificationsEnabled,
                                     notifHour = notifHour,
                                     notifMinute = notifMinute,
+                                    customRemindersConfig = customRemindersConfig,
                                     specialDateLabel = specialDateLabel,
                                     specialDateMillis = specialDateMillis,
                                     userEmail = user.email,
@@ -2310,6 +2323,9 @@ private fun AuthenticatedAmorApp(
                                         viewModel.updateNotificationSettings(enabled, hour, minute)
                                     },
                                     onSendTestNotification = { viewModel.sendTestNotification() },
+                                    onSaveCustomReminders = { viewModel.saveCustomRemindersConfig(it) },
+                                    onTestDailyReminder = { viewModel.sendTestDailyReminder(it) },
+                                    onTestAnniversaryReminder = { viewModel.sendTestAnniversaryReminder(it) },
                                     onUpdateGpsLocation = { lat, lon, city ->
                                         viewModel.updateMyLocation(lat, lon, city)
                                     },
@@ -2334,6 +2350,14 @@ private fun AuthenticatedAmorApp(
                                     watchLastSyncMs = watchLastSyncMs,
                                     onUnlinkWatch = { viewModel.unlinkWatchFromPhone() },
                                     onRefreshWatchStatus = { viewModel.refreshWatchConnectionStatus() },
+                                    onResetPairing = {
+                                        soundManager.play(AppSoundEffect.TAP)
+                                        viewModel.resetPairingCompletely {
+                                            scope.launch {
+                                                signOut(credentialManager = credentialManager, scope = scope)
+                                            }
+                                        }
+                                    },
                                     onSignOut = {
                                         soundManager.play(AppSoundEffect.TAP)
                                         viewModel.prepareSignOut()
@@ -2457,7 +2481,7 @@ private fun AuthenticatedAmorApp(
             FloatingHeartsEffect(trigger = heartTrigger)
 
             com.example.amordiario.ui.components.SeasonalOverlay(
-                enabled = seasonalEffectsEnabled && !quietModeEnabled,
+                enabled = false,
                 isAppForeground = isAppForeground
             )
 
@@ -2526,6 +2550,17 @@ private fun AuthenticatedAmorApp(
             accountErrorMessage = roomErrorMessage,
             onRetryAccountSetup = { viewModel.retryAccountAndRoomSetup() },
             myUid = user.uid,
+            myDisplayName = selfStatus?.displayName?.takeIf { it.isNotBlank() }
+                ?: profile?.boyfriendName?.takeIf { it.isNotBlank() }
+                ?: user.displayName
+                ?: "Tú",
+            myAvatarBase64 = selfStatus?.avatarBase64?.takeIf { it.isNotBlank() }
+                ?: profile?.avatarBase64?.takeIf { it.isNotBlank() }
+                ?: cachedSelfAvatarBase64?.takeIf { it.isNotBlank() },
+            myPhotoUrl = selfStatus?.photoUrl?.takeIf { it.isNotBlank() }
+                ?: profile?.photoUrl?.takeIf { it.isNotBlank() }
+                ?: cachedSelfPhotoUrl?.takeIf { it.isNotBlank() }
+                ?: user.photoUrl?.toString()?.takeIf { it.isNotBlank() },
             partnerHandle = profile?.partnerHandle.orEmpty(),
             unlinkBusy = unlinkBusy,
             onUnlinkPartner = { viewModel.unlinkPartner() }

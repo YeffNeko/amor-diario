@@ -669,11 +669,10 @@ fun ChristmasTreeScreen(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
-        // Gentle winter snowfall layered non-interactively over the tree stage and cards
         SnowfallOverlay(
-            enabled = snowEnabled && !quietModeEnabled,
-            flakeCount = 32,
-            tintColor = Color.White.copy(alpha = 0.75f)
+            enabled = false,
+            flakeCount = 0,
+            tintColor = Color.Transparent
         )
     }
 

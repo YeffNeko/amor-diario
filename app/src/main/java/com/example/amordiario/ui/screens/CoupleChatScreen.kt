@@ -83,6 +83,9 @@ import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Poll
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
@@ -239,6 +242,8 @@ fun CoupleChatScreen(
     onPickChatBackground: (Uri) -> Unit = {},
     onClearChatBackground: () -> Unit = {},
     chatEdits: Map<String, CoupleMemoryDoc> = emptyMap(),
+    memories: List<CoupleMemoryDoc> = emptyList(),
+    onVotePoll: (pollId: String, optionIndex: Int) -> Unit = { _, _ -> },
     readReceiptsEnabled: Boolean = true,
     pendingMessages: List<PendingChatMessage> = emptyList(),
     onRetryPendingMessage: (String) -> Unit = {},
@@ -284,6 +289,7 @@ fun CoupleChatScreen(
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var showLetterPicker by remember { mutableStateOf(false) }
+    var showPollDialog by remember { mutableStateOf(false) }
     var showAnimalSoundSheet by remember { mutableStateOf(false) }
     var showHeaderMenu by remember { mutableStateOf(false) }
     var showBgPicker by remember { mutableStateOf(false) }
@@ -1026,6 +1032,15 @@ fun CoupleChatScreen(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Encuesta o mini reto") },
+                                    leadingIcon = { Icon(Icons.Default.Poll, contentDescription = null) },
+                                    onClick = {
+                                        playSound(AppSoundEffect.CARD_OPEN)
+                                        showHeaderMenu = false
+                                        showPollDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text(stringResource(R.string.chat_menu_ask_varka)) },
                                     leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
                                     onClick = {
@@ -1472,6 +1487,9 @@ fun CoupleChatScreen(
                                 displayMessageText = effectiveText,
                                 editedAtMillis = editedAtMillis,
                                 isMine = isMine,
+                                currentUserId = currentUserId,
+                                memories = memories,
+                                onVotePoll = onVotePoll,
                                 isGroupedWithPrev = isGroupedWithPrev,
                                 isGroupedWithNext = isGroupedWithNext,
                                 animalSoundState = animalSoundState,
@@ -1849,6 +1867,25 @@ fun CoupleChatScreen(
         )
     }
 
+    if (showPollDialog) {
+        com.example.amordiario.ui.components.CreateChatPollDialog(
+            onDismiss = {
+                playSound(AppSoundEffect.TAP)
+                showPollDialog = false
+            },
+            onCreate = { kind, question, options ->
+                playSound(AppSoundEffect.MSG_SENT)
+                val encoded = com.example.amordiario.ui.components.ChatPollCodec.encode(kind, question, options)
+                sendWithReply(
+                    text = encoded,
+                    stickerEmoji = if (kind == "challenge") "🎯" else "📊",
+                    msgType = "quiz"
+                )
+                showPollDialog = false
+            }
+        )
+    }
+
     if (showLetterPicker) {
         AlertDialog(
             onDismissRequest = {
@@ -2111,6 +2148,9 @@ private fun ChatMessageBubble(
     displayMessageText: String = msg.messageText,
     editedAtMillis: Long = 0L,
     isMine: Boolean,
+    currentUserId: String = "",
+    memories: List<CoupleMemoryDoc> = emptyList(),
+    onVotePoll: (pollId: String, optionIndex: Int) -> Unit = { _, _ -> },
     isGroupedWithPrev: Boolean = false,
     isGroupedWithNext: Boolean = false,
     animalSoundState: SoundPlaybackState = SoundPlaybackState.Idle,
@@ -2248,7 +2288,9 @@ private fun ChatMessageBubble(
                 modifier = Modifier.padding(bottom = 6.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -2260,23 +2302,28 @@ private fun ChatMessageBubble(
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
                                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                            }
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .semantics { contentDescription = "Reaccionar con $emoji" }
                         ) {
-                            Text(
-                                text = emoji,
-                                fontSize = 18.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = emoji,
+                                    fontSize = 19.sp
+                                )
+                            }
                         }
                     }
                     Surface(
                         onClick = onReplyClick,
                         shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Filled.Reply,
@@ -2284,7 +2331,7 @@ private fun ChatMessageBubble(
                                 modifier = Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.primary
                             )
-                            Spacer(modifier = Modifier.width(3.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = stringResource(R.string.chat_reply_short),
                                 style = MaterialTheme.typography.labelSmall,
@@ -2498,10 +2545,21 @@ private fun ChatMessageBubble(
                         }
                     }
 
+                    val pollPayload = remember(displayMessageText) {
+                        com.example.amordiario.ui.components.ChatPollCodec.parse(displayMessageText)
+                    }
                     val animalPayload = remember(displayMessageText, msg.stickerEmoji) {
                         AnimalSoundChatPayload.parse(displayMessageText, msg.stickerEmoji)
                     }
-                    if (animalPayload != null) {
+                    if (pollPayload != null) {
+                        com.example.amordiario.ui.components.ChatPollCard(
+                            poll = pollPayload,
+                            memories = memories,
+                            currentUserId = currentUserId,
+                            partnerName = partnerName,
+                            onVote = onVotePoll
+                        )
+                    } else if (animalPayload != null) {
                         val isPlayingSound = (animalSoundState as? SoundPlaybackState.Playing)?.soundId == animalPayload.soundId
                         val isLoadingSound = (animalSoundState as? SoundPlaybackState.Loading)?.soundId == animalPayload.soundId
                         val soundErrorMessage = (animalSoundState as? SoundPlaybackState.Error)
