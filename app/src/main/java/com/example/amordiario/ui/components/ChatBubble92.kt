@@ -447,13 +447,14 @@ fun WhatsAppMetaInlineRow(
     modifier: Modifier = Modifier
 ) {
     val themePreset = LocalAmorThemePreset.current
+    val isDark = isDarkSurface()
     val mutedColor = when {
         themePreset == AmorThemePreset.SPIDER_VERSE_RED && isMine ->
-            Color(0xFFF8F4F5).copy(alpha = 0.78f)
+            Color(0xFFF8F4F5).copy(alpha = 0.92f)
         themePreset == AmorThemePreset.SYMBIOTE_BLACK ->
-            Color(0xFF8D96A0).copy(alpha = 0.92f)
-        isDarkSurface() -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f)
-        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
+            Color(0xFFC8CED8)
+        isDark -> Color(0xFFE2E6F0).copy(alpha = 0.90f)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f)
     }
     Row(
         modifier = modifier,
@@ -465,7 +466,7 @@ fun WhatsAppMetaInlineRow(
                 text = editedLabel,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = AmorMetaSnasmFont,
-                    fontSize = 9.5.sp
+                    fontSize = 10.sp
                 ),
                 color = mutedColor
             )
@@ -474,7 +475,8 @@ fun WhatsAppMetaInlineRow(
             text = timeText,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = AmorMetaSnasmFont,
-                fontSize = 10.sp,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
                 fontFeatureSettings = "tnum"
             ),
             color = mutedColor
@@ -494,13 +496,14 @@ fun WhatsAppMetaInlineRow(
                     else -> sentDesc
                 },
                 tint = when {
-                    deliveryState == ChatDeliveryState.FAILED -> MaterialTheme.colorScheme.error
+                    deliveryState == ChatDeliveryState.FAILED -> Color(0xFFFDA4AF)
                     deliveryState == ChatDeliveryState.SEEN && themePreset == AmorThemePreset.SPIDER_VERSE_RED ->
-                        Color(0xFF6AA8FF)
-                    deliveryState == ChatDeliveryState.SEEN -> MaterialTheme.colorScheme.primary
+                        Color(0xFF7CC0FF)
+                    deliveryState == ChatDeliveryState.SEEN && isDark -> Color(0xFFF48FB1)
+                    deliveryState == ChatDeliveryState.SEEN -> Color(0xFFC2185B)
                     else -> mutedColor
                 },
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(14.5.dp)
             )
         }
     }
@@ -521,24 +524,18 @@ fun WhatsAppQuickReactionPill(
         exit = scaleOut() + fadeOut(),
         modifier = modifier
     ) {
-        val useGlass = isUniversalGlassTheme()
-        val isDark = isDarkSurface()
         Surface(
             onClick = onClick,
             shape = RoundedCornerShape(999.dp),
-            color = when {
-                useGlass && isDark -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
-                useGlass -> Color.White.copy(alpha = 0.84f)
-                else -> MaterialTheme.colorScheme.surface
-            },
-            shadowElevation = if (useGlass) 1.dp else 2.dp,
-            border = if (useGlass) liquidGlassSpecularBorder(alphaScale = 0.78f)
-            else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.20f))
+            color = Color(0xFF1B1D27).copy(alpha = 0.94f),
+            tonalElevation = 0.dp,
+            shadowElevation = 4.dp,
+            border = BorderStroke(1.dp, Color(0xFF313548))
         ) {
             Text(
                 text = emoji,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                fontSize = 13.5.sp,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
             )
         }
     }

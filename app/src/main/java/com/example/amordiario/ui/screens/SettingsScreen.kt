@@ -279,6 +279,11 @@ fun SettingsScreen(
     onSyncWearNow: () -> Unit,
     currentUserId: String = "",
     isCoupleLinked: Boolean = false,
+    isPairPending: Boolean = false,
+    partnerDisplayName: String = "",
+    partnerHandle: String = "",
+    unlinkBusy: Boolean = false,
+    onUnlinkPartner: () -> Unit = {},
     watchPaired: Boolean = false,
     watchConnectedNodes: Int = 0,
     watchLastSyncMs: Long = 0L,
@@ -640,6 +645,12 @@ fun SettingsScreen(
                             onSaveNewUsername = onSaveNewUsername,
                             onOpenFriendRequests = onOpenFriendRequests,
                             onRetryAccountSetup = onRetryAccountSetup,
+                            isCoupleLinked = isCoupleLinked,
+                            isPairPending = isPairPending,
+                            partnerDisplayName = partnerDisplayName,
+                            partnerHandle = partnerHandle,
+                            unlinkBusy = unlinkBusy,
+                            onUnlinkPartner = onUnlinkPartner,
                             modifier = Modifier.weight(1f)
                         )
                         SettingsModeCard(
@@ -670,7 +681,13 @@ fun SettingsScreen(
                             onUsernameInputChanged = onUsernameInputChanged,
                             onSaveNewUsername = onSaveNewUsername,
                             onOpenFriendRequests = onOpenFriendRequests,
-                            onRetryAccountSetup = onRetryAccountSetup
+                            onRetryAccountSetup = onRetryAccountSetup,
+                            isCoupleLinked = isCoupleLinked,
+                            isPairPending = isPairPending,
+                            partnerDisplayName = partnerDisplayName,
+                            partnerHandle = partnerHandle,
+                            unlinkBusy = unlinkBusy,
+                            onUnlinkPartner = onUnlinkPartner
                         )
                     }
                 }
@@ -1517,80 +1534,10 @@ fun SettingsScreen(
                         }
 
                         SettingsSectionLabel("Barra de navegación")
-                        Card(
-                            shape = amorSubcardShape(),
-                            colors = amorCardColors(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
-                            border = amorCardBorder(),
-                            modifier = Modifier.testTag("settings_tree_nav_selector")
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.Park,
-                                        contentDescription = stringResource(R.string.settings_tree_nav_title),
-                                        tint = Color(0xFF1F7A5C)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text(stringResource(R.string.settings_tree_nav_title), fontWeight = FontWeight.SemiBold)
-                                        Text(
-                                            text = stringResource(R.string.settings_tree_nav_sub),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    val options = listOf(
-                                        com.example.amordiario.data.TreeTabVisibility.AUTO_DECEMBER to R.string.settings_tree_nav_auto,
-                                        com.example.amordiario.data.TreeTabVisibility.ALWAYS_SHOW to R.string.settings_tree_nav_always,
-                                        com.example.amordiario.data.TreeTabVisibility.HOME_ONLY to R.string.settings_tree_nav_home
-                                    )
-                                    options.forEach { (mode, labelRes) ->
-                                        val selected = treeTabVisibility == mode
-                                        Surface(
-                                            onClick = { onSelectTreeTabVisibility(mode) },
-                                            shape = amorControlShape(),
-                                            color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                                            else MaterialTheme.colorScheme.surface,
-                                            border = BorderStroke(
-                                                width = if (selected) 1.5.dp else 1.dp,
-                                                color = if (selected) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                                .testTag("settings_tree_nav_${mode.key}")
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
-                                                Text(
-                                                    text = stringResource(labelRes),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (selected) MaterialTheme.colorScheme.primary
-                                                    else MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
 
                         com.example.amordiario.ui.components.NavCapsuleCustomizerCard(
                             config = navCapsuleConfig,
-                            showTreeInNav = com.example.amordiario.data.ChristmasLogic.shouldShowTreeInNav(treeTabVisibility),
+                            showTreeInNav = false,
                             bondMode = bondMode,
                             isDarkTheme = isDarkMode || quietModeEnabled || colorAccent == ColorAccentPreset.NIGHT_TRANQUIL,
                             isGlassTheme = isLiquidGlassTheme() && !(isDarkMode || quietModeEnabled),
@@ -2342,9 +2289,16 @@ private fun SettingsIdentityCard(
     onSaveNewUsername: (String) -> Unit,
     onOpenFriendRequests: () -> Unit,
     onRetryAccountSetup: () -> Unit,
+    isCoupleLinked: Boolean = false,
+    isPairPending: Boolean = false,
+    partnerDisplayName: String = "",
+    partnerHandle: String = "",
+    unlinkBusy: Boolean = false,
+    onUnlinkPartner: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val soundManager = LocalSoundManager.current
+    var showSettingsUnlinkConfirm by remember { mutableStateOf(false) }
     val hasHandle = rawHandle.isNotBlank()
     val isError = !hasHandle && (!accountErrorMessage.isNullOrBlank() || !isAccountLoading)
     val syncingLabel = stringResource(R.string.settings_identity_syncing)
@@ -2597,7 +2551,78 @@ private fun SettingsIdentityCard(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(stringResource(R.string.settings_manage_bond_btn), fontFamily = AmorMetaSnasmFont)
             }
+
+            if (isCoupleLinked || isPairPending || partnerHandle.isNotBlank()) {
+                OutlinedButton(
+                    onClick = {
+                        soundManager?.play(AppSoundEffect.ALERT)
+                        showSettingsUnlinkConfirm = true
+                    },
+                    enabled = !unlinkBusy,
+                    shape = amorControlShape(),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_unlink_partner_button")
+                ) {
+                    Text(
+                        text = if (unlinkBusy) "Desvinculando…" else "Desvincular pareja",
+                        fontFamily = AmorMetaSnasmFont,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
+    }
+
+    if (showSettingsUnlinkConfirm) {
+        val targetName = partnerDisplayName.ifBlank { partnerHandle.ifBlank { "tu pareja" } }
+        AlertDialog(
+            onDismissRequest = { showSettingsUnlinkConfirm = false },
+            title = {
+                Text(
+                    text = "¿Desvincular pareja?",
+                    fontFamily = AmorDisplayLetterFont,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Se eliminará tu vínculo con $targetName y se limpiará el estado de pareja en tu cuenta. Podrán volver a conectarse cuando quieran con @usuario."
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showSettingsUnlinkConfirm = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancelar")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSettingsUnlinkConfirm = false
+                        soundManager?.play(AppSoundEffect.TAP)
+                        onUnlinkPartner()
+                    },
+                    enabled = !unlinkBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_confirm_unlink_partner_button")
+                ) {
+                    Text("Desvincular", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 }
 

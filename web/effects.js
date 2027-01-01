@@ -1003,7 +1003,7 @@ export function runEntrySplash(themeKey = "rose_classic", versionLabel = "v9.5")
   emblem.className = "amor-splash-emblem";
 
   const logo = document.createElement("img");
-  logo.src = "./icons/icon-192.png";
+  logo.src = "./icons/icon-192.png?v=9.5.5-ios";
   logo.alt = "Amor Diario";
   logo.className = "amor-splash-logo";
   emblem.appendChild(logo);

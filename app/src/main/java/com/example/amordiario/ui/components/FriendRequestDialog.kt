@@ -279,6 +279,7 @@ fun FriendRequestDialog(
                         }
                     }
                     if (memberCount >= 2 || partnerHandle.isNotBlank()) {
+                        val isFullyLinked = memberCount >= 2
                         HorizontalDivider(
                             color = bondCardBorder,
                             modifier = Modifier.padding(horizontal = 14.dp)
@@ -292,9 +293,9 @@ fun FriendRequestDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Vínculo activo",
+                                    text = if (isFullyLinked) "Vínculo activo" else "Esperando confirmación",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = bondSuccess
+                                    color = if (isFullyLinked) bondSuccess else androidx.compose.ui.graphics.Color(0xFFFDE68A)
                                 )
                                 val formattedPartnerHandle = HandleHelper.formatHandleDisplay(partnerHandle)
                                 Text(
@@ -328,7 +329,7 @@ fun FriendRequestDialog(
                                     .testTag("unlink_partner_button")
                             ) {
                                 Text(
-                                    text = if (unlinkBusy) "Quitando…" else "Eliminar",
+                                    text = if (unlinkBusy) "Quitando…" else "Desvincular",
                                     fontFamily = AmorMetaSnasmFont,
                                     fontWeight = FontWeight.Bold
                                 )

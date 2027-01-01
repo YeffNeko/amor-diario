@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.mutableStateListOf
 import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -42,6 +43,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.Arrangement
@@ -115,6 +118,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -124,9 +128,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -520,8 +528,10 @@ fun CoupleChatScreen(
         ImageAndDrawingCodec.decodeBase64ToBitmap(resolvedPartnerAvatarBase64)?.asImageBitmap()
     }
     val resolvedSelfAvatarBase64 = selfStatus?.avatarBase64?.takeIf { it.isNotBlank() }
+        ?: profile?.avatarBase64?.takeIf { it.isNotBlank() }
         ?: cachedSelfAvatarBase64?.takeIf { it.isNotBlank() }
     val resolvedSelfPhotoUrl = selfStatus?.photoUrl?.takeIf { it.isNotBlank() }
+        ?: profile?.photoUrl?.takeIf { it.isNotBlank() }
         ?: cachedSelfPhotoUrl?.takeIf { it.isNotBlank() }
     val selfAvatarBitmap = remember(resolvedSelfAvatarBase64) {
         ImageAndDrawingCodec.decodeBase64ToBitmap(resolvedSelfAvatarBase64)?.asImageBitmap()
@@ -2282,30 +2292,38 @@ private fun ChatMessageBubble(
         AnimatedVisibility(visible = showReactionPicker) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                tonalElevation = if (isGlass) 0.dp else 4.dp,
-                color = if (isGlass) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.surface,
-                border = if (isGlass) liquidGlassSpecularBorder(0.95f) else null,
-                modifier = Modifier.padding(bottom = 6.dp)
+                tonalElevation = 0.dp,
+                shadowElevation = 6.dp,
+                color = ChatCtxSurface,
+                border = BorderStroke(1.dp, ChatCtxBorder),
+                modifier = Modifier.padding(bottom = 10.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     reactionChoices.forEach { emoji ->
+                        val isSelected = activeReaction == emoji
+                        val reactDesc = stringResource(R.string.chat_react_emoji_desc_fmt, emoji)
                         Surface(
                             onClick = { onSelectReaction(emoji) },
                             shape = CircleShape,
-                            color = if (activeReaction == emoji) {
-                                MaterialTheme.colorScheme.primaryContainer
+                            tonalElevation = 0.dp,
+                            color = if (isSelected) {
+                                ChatCtxPinkAccent.copy(alpha = 0.24f)
                             } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                ChatCtxChipSurface
                             },
+                            border = BorderStroke(
+                                width = if (isSelected) 1.2.dp else 0.8.dp,
+                                color = if (isSelected) ChatCtxPinkAccent else ChatCtxBorder.copy(alpha = 0.75f)
+                            ),
                             modifier = Modifier
                                 .size(48.dp)
-                                .semantics { contentDescription = "Reaccionar con $emoji" }
+                                .semantics { contentDescription = reactDesc }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
@@ -2315,28 +2333,33 @@ private fun ChatMessageBubble(
                             }
                         }
                     }
+                    val replyDesc = stringResource(R.string.chat_reply_msg_desc)
                     Surface(
                         onClick = onReplyClick,
                         shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        tonalElevation = 0.dp,
+                        color = ChatCtxChipSurface,
+                        border = BorderStroke(1.dp, ChatCtxPinkAccent.copy(alpha = 0.85f)),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics { contentDescription = replyDesc }
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Filled.Reply,
-                                contentDescription = stringResource(R.string.chat_reply_action),
+                                contentDescription = null,
                                 modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = ChatCtxPinkAccent
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = stringResource(R.string.chat_reply_short),
-                                style = MaterialTheme.typography.labelSmall,
+                                text = stringResource(R.string.chat_reply_action),
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                                color = ChatCtxPinkAccent
                             )
                         }
                     }
@@ -2995,7 +3018,8 @@ private fun ChatMessageBubble(
                 emoji = activeReaction,
                 onClick = onToggleReactionPicker,
                 modifier = Modifier.padding(
-                    top = 1.dp,
+                    top = 6.dp,
+                    bottom = 2.dp,
                     start = if (isMine) 0.dp else if (showAvatar) 38.dp else 12.dp,
                     end = if (isMine) 12.dp else 0.dp
                 )
@@ -3006,53 +3030,83 @@ private fun ChatMessageBubble(
         AnimatedVisibility(visible = showReactionPicker) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                shadowElevation = 2.dp,
-                border = androidx.compose.foundation.BorderStroke(
-                    0.8.dp,
-                    MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
-                ),
-                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                color = ChatCtxSurface,
+                tonalElevation = 0.dp,
+                shadowElevation = 6.dp,
+                border = BorderStroke(1.dp, ChatCtxBorder),
+                modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    IconButton(onClick = onReplyClick, modifier = Modifier.size(48.dp)) {
+                    ChatContextActionButton(
+                        tooltipLabel = stringResource(R.string.chat_reply_action),
+                        contentDescription = stringResource(R.string.chat_reply_msg_desc),
+                        iconTint = ChatCtxPinkAccent,
+                        activeContainerColor = ChatCtxPinkAccent.copy(alpha = 0.18f),
+                        testTag = "chat_ctx_reply_btn",
+                        onClick = onReplyClick
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Filled.Reply,
-                            contentDescription = stringResource(R.string.chat_reply_msg_desc),
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                     if (isSpecialLetter || isQuizDuel) {
-                        IconButton(onClick = onSaveToJar, modifier = Modifier.size(48.dp)) {
+                        ChatContextActionButton(
+                            tooltipLabel = stringResource(R.string.chat_save_jar_desc),
+                            contentDescription = stringResource(R.string.chat_save_jar_desc),
+                            iconTint = ChatCtxSaveAccent,
+                            activeContainerColor = ChatCtxSaveAccent.copy(alpha = 0.18f),
+                            testTag = "chat_ctx_save_btn",
+                            onClick = onSaveToJar
+                        ) {
                             Icon(
                                 Icons.Default.BookmarkAdd,
-                                contentDescription = stringResource(R.string.chat_save_jar_desc),
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.tertiary
+                                contentDescription = null,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
                     if (canEdit) {
-                        IconButton(onClick = onEditClick, modifier = Modifier.size(48.dp)) {
+                        ChatContextActionButton(
+                            tooltipLabel = stringResource(R.string.chat_edit_action),
+                            contentDescription = stringResource(R.string.chat_edit_msg_desc),
+                            iconTint = ChatCtxTextPrimary,
+                            activeContainerColor = ChatCtxTextPrimary.copy(alpha = 0.14f),
+                            testTag = "chat_ctx_edit_btn",
+                            onClick = onEditClick
+                        ) {
                             Icon(
                                 Icons.Default.Edit,
-                                contentDescription = "Editar mensaje",
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                contentDescription = null,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
                     if (canDelete) {
-                        IconButton(onClick = onDeleteClick, modifier = Modifier.size(48.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 2.dp)
+                                .width(1.dp)
+                                .height(20.dp)
+                                .background(ChatCtxBorder)
+                        )
+                        ChatContextActionButton(
+                            tooltipLabel = stringResource(R.string.chat_delete_action),
+                            contentDescription = stringResource(R.string.chat_delete_msg_desc),
+                            iconTint = ChatCtxDeleteAccent,
+                            activeContainerColor = ChatCtxDeleteAccent.copy(alpha = 0.20f),
+                            testTag = "chat_ctx_delete_btn",
+                            onClick = onDeleteClick
+                        ) {
                             Icon(
                                 Icons.Default.Delete,
-                                contentDescription = "Borrar mensaje",
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
+                                contentDescription = null,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
@@ -3064,13 +3118,26 @@ private fun ChatMessageBubble(
                         ),
                         label = "message_heart_pop"
                     )
-                    IconButton(onClick = onToggleHeart, modifier = Modifier.size(48.dp)) {
+                    val isFavActive = activeReaction != null
+                    ChatContextActionButton(
+                        tooltipLabel = if (isFavActive) {
+                            stringResource(R.string.chat_favorite_remove_action)
+                        } else {
+                            stringResource(R.string.chat_favorite_action)
+                        },
+                        contentDescription = stringResource(R.string.chat_heart_react_desc),
+                        iconTint = if (isFavActive) ChatCtxPinkAccent else ChatCtxMutedIcon,
+                        activeContainerColor = ChatCtxPinkAccent.copy(alpha = 0.22f),
+                        isActive = isFavActive,
+                        activeBorderColor = ChatCtxPinkAccent.copy(alpha = 0.7f),
+                        testTag = "chat_ctx_favorite_btn",
+                        onClick = onToggleHeart
+                    ) {
                         Icon(
-                            imageVector = if (activeReaction != null) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = stringResource(R.string.chat_heart_react_desc),
-                            tint = if (activeReaction != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            imageVector = if (isFavActive) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = null,
                             modifier = Modifier
-                                .size(18.dp)
+                                .size(19.dp)
                                 .graphicsLayer {
                                     scaleX = heartScale
                                     scaleY = heartScale
@@ -3080,7 +3147,79 @@ private fun ChatMessageBubble(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(if (isGroupedWithNext) 1.dp else 5.dp))
+        Spacer(modifier = Modifier.height(if (isGroupedWithNext) 2.dp else 6.dp))
+    }
+}
+
+private val ChatCtxSurface = Color(0xFF1B1D27)
+private val ChatCtxChipSurface = Color(0xFF232634)
+private val ChatCtxBorder = Color(0xFF313548)
+private val ChatCtxPinkAccent = Color(0xFFF48FB1)
+private val ChatCtxDeleteAccent = Color(0xFFFDA4AF)
+private val ChatCtxSaveAccent = Color(0xFFFDE68A)
+private val ChatCtxTextPrimary = Color(0xFFF3F4F8)
+private val ChatCtxMutedIcon = Color(0xFFCBD5E1)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatContextActionButton(
+    tooltipLabel: String,
+    contentDescription: String,
+    iconTint: Color,
+    activeContainerColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isActive: Boolean = false,
+    activeBorderColor: Color = Color.Transparent,
+    testTag: String? = null,
+    content: @Composable () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val containerColor = when {
+        isActive -> activeContainerColor
+        isPressed -> activeContainerColor
+        else -> Color.Transparent
+    }
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = {
+            PlainTooltip(
+                containerColor = ChatCtxSurface,
+                contentColor = ChatCtxTextPrimary,
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = tooltipLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        },
+        state = rememberTooltipState(),
+        modifier = modifier
+    ) {
+        IconButton(
+            onClick = onClick,
+            interactionSource = interactionSource,
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = containerColor,
+                contentColor = iconTint
+            ),
+            modifier = Modifier
+                .size(48.dp)
+                .then(
+                    if (isActive && activeBorderColor != Color.Transparent) {
+                        Modifier.border(1.dp, activeBorderColor, CircleShape)
+                    } else {
+                        Modifier
+                    }
+                )
+                .semantics { this.contentDescription = contentDescription }
+                .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+        ) {
+            content()
+        }
     }
 }
 

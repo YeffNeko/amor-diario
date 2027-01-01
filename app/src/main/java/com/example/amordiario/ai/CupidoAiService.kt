@@ -241,7 +241,8 @@ class CupidoAiService {
             " Gustos guardados en común: $coupleTastes."
         } else ""
         val daysContext = if (daysTogether != null && daysTogether > 0) {
-            if (isFriends) " Llevan $daysTogether días compartiendo amistad." else " Llevan $daysTogether días juntos."
+            val dayWord = if (daysTogether == 1L) "día" else "días"
+            if (isFriends) " Llevan $daysTogether $dayWord compartiendo amistad." else " Llevan $daysTogether $dayWord juntos."
         } else ""
         val fullProfileCtx = " Tipo de vínculo: $relationNoun.$daysContext$distanceContext$moodContext$tastesContext"
 

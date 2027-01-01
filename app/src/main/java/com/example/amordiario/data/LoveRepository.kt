@@ -176,7 +176,10 @@ class LoveRepository(
                     null
                 }
 
-                // Ensure user has a unique @username (usernames/{username}) and legacy userHandles/{handleKey}
+                val authPhotoUrl = refreshedUser.photoUrl?.toString()?.trim()
+                    ?.takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
+                    ?.take(500)
+                // Ensure user has a unique @username (usernames/{username}), legacy userHandles/{handleKey}, and permanent 9-digit numericUid mapping
                 val resolvedIdentity = ensureUserIdentityRegistered(
                     uid = uid,
                     preferredUsername = existing?.username?.takeIf { it.isNotBlank() }
@@ -193,16 +196,20 @@ class LoveRepository(
                 val needsNameSync = activeProfile != null &&
                     (activeProfile.boyfriendName.isBlank() || activeProfile.boyfriendName == "Tú") &&
                     displayName != "Tú"
+                val needsPhotoSync = activeProfile != null &&
+                    activeProfile.photoUrl.isNullOrBlank() &&
+                    !authPhotoUrl.isNullOrBlank()
                 if (activeProfile != null && (
                         activeProfile.username != resolvedUsername ||
                         activeProfile.usernameLower != resolvedUsername ||
                         activeProfile.handle != handleStored ||
                         activeProfile.handleKey != handleKey ||
-                        needsNameSync
+                        needsNameSync ||
+                        needsPhotoSync
                     )
                 ) {
                     val resolvedBoyfriendName = if (needsNameSync) displayName else activeProfile.boyfriendName
-                    val handleUpdates = mapOf(
+                    val handleUpdates = mutableMapOf<String, Any>(
                         "username" to resolvedUsername,
                         "usernameLower" to resolvedUsername,
                         "handle" to handleStored,
@@ -210,6 +217,9 @@ class LoveRepository(
                         "boyfriendName" to resolvedBoyfriendName,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
+                    if (needsPhotoSync && authPhotoUrl != null) {
+                        handleUpdates["photoUrl"] = authPhotoUrl
+                    }
                     try {
                         userRef.update(handleUpdates).await()
                     } catch (e: CancellationException) {
@@ -229,7 +239,8 @@ class LoveRepository(
                         usernameLower = resolvedUsername,
                         handle = handleStored,
                         handleKey = handleKey,
-                        boyfriendName = resolvedBoyfriendName
+                        boyfriendName = resolvedBoyfriendName,
+                        photoUrl = if (needsPhotoSync) authPhotoUrl else activeProfile.photoUrl
                     )
                 }
 
@@ -392,7 +403,10 @@ class LoveRepository(
                 return@withContext Result.success(refreshed)
             }
 
-            // Brand-new user registration: claim unique @username, provision personal room, then save users/{uid}
+            // Brand-new user registration: atomically claim unique @username + 9-digit numericUid, provision personal room, then save users/{uid}
+            val authPhotoUrl = refreshedUser.photoUrl?.toString()?.trim()
+                ?.takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
+                ?.take(500)
             val registeredIdentity = ensureUserIdentityRegistered(
                 uid = uid,
                 preferredUsername = null,
@@ -412,7 +426,18 @@ class LoveRepository(
             path = userRef.path
             currentOp = OperationType.CREATE
             val nowMs = System.currentTimeMillis()
-            userRef.set(buildFreshUserPayload(uid, validRoomId, resolvedUsername, handleStored, handleKey, displayName, nowMs)).await()
+            userRef.set(
+                buildFreshUserPayload(
+                    uid = uid,
+                    roomId = validRoomId,
+                    username = resolvedUsername,
+                    handleStored = handleStored,
+                    handleKey = handleKey,
+                    displayName = displayName,
+                    nowMs = nowMs,
+                    photoUrl = authPhotoUrl
+                )
+            ).await()
 
             currentOp = OperationType.GET
             val fresh = userRef.get().await().toObject(
@@ -459,23 +484,25 @@ class LoveRepository(
         handleStored: String,
         handleKey: String,
         displayName: String,
-        nowMs: Long
-    ): Map<String, Any> = mapOf(
-        "userId" to uid,
-        "myLoveId" to roomId,
-        "username" to username,
-        "usernameLower" to username,
-        "handle" to handleStored,
-        "handleKey" to handleKey,
-        "coupleId" to roomId,
-        "boyfriendName" to displayName,
-        "girlfriendName" to "Mi Amor",
-        "girlfriendNickname" to "Mi Vida",
-        "anniversaryMillis" to (nowMs - 86_400_000L * 180L),
-        "reunionMillis" to (nowMs + 86_400_000L * 14L),
-        "createdAt" to FieldValue.serverTimestamp(),
-        "updatedAt" to FieldValue.serverTimestamp()
-    )
+        nowMs: Long,
+        photoUrl: String? = null
+    ): Map<String, Any> = buildMap {
+        put("userId", uid)
+        put("myLoveId", roomId)
+        put("username", username)
+        put("usernameLower", username)
+        put("handle", handleStored)
+        put("handleKey", handleKey)
+        put("coupleId", roomId)
+        put("boyfriendName", displayName)
+        put("girlfriendName", "Mi Amor")
+        put("girlfriendNickname", "Mi Vida")
+        put("anniversaryMillis", nowMs - 86_400_000L * 180L)
+        put("reunionMillis", nowMs + 86_400_000L * 14L)
+        if (!photoUrl.isNullOrBlank()) put("photoUrl", photoUrl)
+        put("createdAt", FieldValue.serverTimestamp())
+        put("updatedAt", FieldValue.serverTimestamp())
+    }
 
     private suspend fun ensureUserIdentityRegistered(
         uid: String,
@@ -563,11 +590,79 @@ class LoveRepository(
         val effectiveLegacyKey = legacyKeyCandidate
             ?: HandleHelper.normalizeHandleKey(preferredHandle ?: "amor${uid.take(6).lowercase()}")
 
+        // Atomically reserve permanent 9-digit numericUid in usernames/{numId} and userHandles/{numId}
+        ensureNumericUidRegistered(uid = uid, displayName = cleanDisplayName)
+
         return RegisteredUserIdentity(
             username = claimedUsername,
             handleStored = handleStored,
             handleKey = effectiveLegacyKey
         )
+    }
+
+    private suspend fun ensureNumericUidRegistered(
+        uid: String,
+        displayName: String
+    ): String? {
+        val cleanDisplayName = displayName.trim().ifBlank { "Tú" }.take(60)
+        val candidates = NumericUidHelper.candidateNumericUids(uid)
+        for (numId in candidates) {
+            val unameRef = db.collection("usernames").document(numId)
+            val handleRef = db.collection("userHandles").document(numId)
+            val reserved = try {
+                db.runTransaction { tx ->
+                    val unameSnap = tx.get(unameRef)
+                    val handleSnap = tx.get(handleRef)
+                    val unameOwner = unameSnap.getString("uid")
+                    val handleOwner = handleSnap.getString("ownerUid")
+                    if ((unameSnap.exists() && unameOwner != uid) ||
+                        (handleSnap.exists() && handleOwner != uid)
+                    ) {
+                        return@runTransaction false
+                    }
+                    if (!unameSnap.exists() || unameSnap.getString("displayName") != cleanDisplayName) {
+                        tx.set(
+                            unameRef,
+                            mapOf(
+                                "uid" to uid,
+                                "username" to numId,
+                                "displayName" to cleanDisplayName,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                    if (!handleSnap.exists()) {
+                        tx.set(
+                            handleRef,
+                            mapOf(
+                                "ownerUid" to uid,
+                                "handle" to numId,
+                                "handleKey" to numId,
+                                "displayName" to cleanDisplayName,
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    } else if (handleSnap.getString("displayName") != cleanDisplayName) {
+                        tx.update(
+                            handleRef,
+                            mapOf(
+                                "handle" to numId,
+                                "displayName" to cleanDisplayName,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                    true
+                }.await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            if (reserved) return numId
+        }
+        return null
     }
 
     private suspend fun findFirstAcceptedOutgoingRequest(uid: String): FriendshipRequestDoc? {
@@ -809,17 +904,18 @@ class LoveRepository(
                 if (!userSnap.exists()) {
                     throw IllegalStateException("Tu perfil aún no está listo. Intenta en unos segundos.")
                 }
+                val protectedNumericUids = NumericUidHelper.candidateNumericUids(uid).toSet()
                 val oldUsernameCandidates = listOf(
                     UsernameHelper.normalize(userSnap.getString("username").orEmpty()),
                     UsernameHelper.normalize(userSnap.getString("usernameLower").orEmpty()),
                     UsernameHelper.normalize(userSnap.getString("handle").orEmpty()),
                     UsernameHelper.normalize(userSnap.getString("handleKey").orEmpty())
                 )
-                    .filter { UsernameHelper.isValidFormat(it) && it != newUsername }
+                    .filter { UsernameHelper.isValidFormat(it) && it != newUsername && it !in protectedNumericUids }
                     .distinct()
 
                 val oldHandleKey = userSnap.getString("handleKey").orEmpty()
-                if (oldHandleKey.isNotBlank() && oldHandleKey != newLegacyKey) {
+                if (oldHandleKey.isNotBlank() && oldHandleKey != newLegacyKey && oldHandleKey !in protectedNumericUids) {
                     oldLegacyKeyToRemove = oldHandleKey
                 }
                 val snapBoyfriendName = userSnap.getString("boyfriendName").orEmpty().trim()
@@ -910,84 +1006,227 @@ class LoveRepository(
         }
     }
 
-    suspend fun searchUserByHandle(rawHandle: String): Result<UserHandleDoc?> {
-        val rawTrimmed = rawHandle.trim()
-        if (isValidDirectUidInput(rawTrimmed)) {
-            return try {
-                requireUserId()
-                val shortUid = rawTrimmed.take(8)
-                Result.success(
-                    UserHandleDoc(
-                        id = rawTrimmed,
-                        ownerUid = rawTrimmed,
-                        handle = "uid:$shortUid",
-                        handleKey = rawTrimmed,
-                        displayName = "Usuario ($shortUid)"
-                    )
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Result.failure(e)
+    data class ResolvedTarget(
+        val doc: UserHandleDoc,
+        val targetUid: String = doc.ownerUid,
+        val resolvedVia: String,
+        val usedFallback: Boolean = false,
+        val isDirectUid: Boolean = false
+    )
+
+    private fun splitTargetQueryAndFallback(rawInput: String, explicitFallback: String = ""): Pair<String, String> {
+        val trimmed = rawInput.trim()
+        val extFb = explicitFallback.trim()
+        if (trimmed.isEmpty()) return "" to extFb
+
+        val atMatch = Regex("(@[a-zA-Z0-9._]+)").find(trimmed)
+        if (atMatch != null) {
+            val extractedHandle = atMatch.value
+            val withoutHandle = trimmed
+                .replace(extractedHandle, "")
+                .replace(Regex("[()\\[\\],/|;]+"), " ")
+                .trim()
+            if (NumericUidHelper.normalizeNumericUid(withoutHandle) != null) {
+                return withoutHandle to extFb.ifBlank { extractedHandle }
             }
         }
-        val cleanUsername = UsernameHelper.normalize(rawTrimmed)
-        val legacyKey = HandleHelper.normalizeHandleKey(rawTrimmed)
+        return trimmed to extFb
+    }
+
+    private suspend fun lookupTargetByNumericUid(numericUid: String): UserHandleDoc? {
+        val unameSnap = db.collection("usernames").document(numericUid).get().await()
+        if (unameSnap.exists()) {
+            val ownerUid = unameSnap.getString("uid").orEmpty()
+            if (ownerUid.isNotBlank()) {
+                val dName = unameSnap.getString("displayName")?.ifBlank { "Usuario ($numericUid)" }
+                    ?: "Usuario ($numericUid)"
+                return UserHandleDoc(
+                    id = numericUid,
+                    ownerUid = ownerUid,
+                    handle = "uid:$numericUid",
+                    handleKey = numericUid,
+                    displayName = dName
+                )
+            }
+        }
+        val handleSnap = db.collection("userHandles").document(numericUid).get().await()
+        if (handleSnap.exists()) {
+            val ownerUid = handleSnap.getString("ownerUid").orEmpty()
+            if (ownerUid.isNotBlank()) {
+                val dName = handleSnap.getString("displayName")?.ifBlank { "Usuario ($numericUid)" }
+                    ?: "Usuario ($numericUid)"
+                return UserHandleDoc(
+                    id = numericUid,
+                    ownerUid = ownerUid,
+                    handle = "uid:$numericUid",
+                    handleKey = numericUid,
+                    displayName = dName
+                )
+            }
+        }
+        return null
+    }
+
+    private suspend fun lookupTargetByUsername(rawHandle: String): UserHandleDoc? {
+        val cleanUsername = UsernameHelper.normalize(rawHandle)
+        val legacyKey = HandleHelper.normalizeHandleKey(rawHandle)
         if (!UsernameHelper.isValidFormat(cleanUsername) && legacyKey.length < 3) {
+            return null
+        }
+        if (UsernameHelper.isValidFormat(cleanUsername)) {
+            val unameSnap = db.collection("usernames").document(cleanUsername).get().await()
+            if (unameSnap.exists()) {
+                val ownerUid = unameSnap.getString("uid").orEmpty()
+                if (ownerUid.isNotBlank()) {
+                    val rawUname = unameSnap.getString("username")?.ifBlank { cleanUsername } ?: cleanUsername
+                    val uname = UsernameHelper.normalize(rawUname).ifBlank { cleanUsername }
+                    val dName = unameSnap.getString("displayName")?.ifBlank { "@$uname" } ?: "@$uname"
+                    return UserHandleDoc(
+                        id = unameSnap.id,
+                        ownerUid = ownerUid,
+                        handle = "@$uname",
+                        handleKey = uname,
+                        displayName = dName
+                    )
+                }
+            }
+        }
+        if (legacyKey.length >= 3) {
+            val snap = db.collection("userHandles").document(legacyKey).get().await()
+            if (snap.exists()) {
+                val doc = snap.toObject(UserHandleDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                if (doc != null && doc.ownerUid.isNotBlank()) {
+                    val displayHandle = HandleHelper.formatHandleDisplay(doc.handle.ifBlank { doc.handleKey })
+                    return doc.copy(
+                        handle = displayHandle.ifBlank { "@$legacyKey" },
+                        handleKey = HandleHelper.normalizeHandleKey(doc.handleKey.ifBlank { legacyKey })
+                    )
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Symmetric target resolver for @usuario, 9-digit numericUid, and direct Firebase UID.
+     * Uses firestore.rules-compatible indexes (usernames/{key}, userHandles/{key}) and falls back cleanly
+     * from numericUid -> @usuario through the exact same validation gate.
+     */
+    suspend fun resolveTarget(rawQuery: String, fallbackHandle: String = ""): Result<ResolvedTarget?> {
+        val (primary, fallback) = splitTargetQueryAndFallback(rawQuery, fallbackHandle)
+        if (primary.isBlank() && fallback.isBlank()) {
             return Result.failure(
-                IllegalArgumentException("Escribe un @usuario válido (3-20 caracteres) o pega el UID directo de tu pareja.")
+                IllegalArgumentException("Escribe un @usuario válido (3-20 caracteres) o el UID numérico de 9 dígitos.")
             )
         }
-        val path = if (UsernameHelper.isValidFormat(cleanUsername)) {
-            "usernames/$cleanUsername"
-        } else {
-            "userHandles/$legacyKey"
+        val numericUid = NumericUidHelper.normalizeNumericUid(primary)
+        val isDirectUid = isValidDirectUidInput(primary)
+        val cleanUsername = UsernameHelper.normalize(primary)
+        val legacyKey = HandleHelper.normalizeHandleKey(primary)
+        if (numericUid == null && !isDirectUid && !UsernameHelper.isValidFormat(cleanUsername) && legacyKey.length < 3) {
+            return Result.failure(
+                IllegalArgumentException("Escribe un @usuario válido (3-20 caracteres) o el UID numérico de 9 dígitos.")
+            )
         }
+        val errorPath = when {
+            numericUid != null -> "usernames/$numericUid"
+            UsernameHelper.isValidFormat(cleanUsername) -> "usernames/$cleanUsername"
+            else -> "userHandles/$legacyKey"
+        }
+
         return try {
-            requireUserId()
-            if (UsernameHelper.isValidFormat(cleanUsername)) {
-                val unameSnap = db.collection("usernames").document(cleanUsername).get().await()
-                if (unameSnap.exists()) {
-                    val ownerUid = unameSnap.getString("uid").orEmpty()
-                    if (ownerUid.isNotBlank()) {
-                        val rawUname = unameSnap.getString("username")?.ifBlank { cleanUsername } ?: cleanUsername
-                        val uname = UsernameHelper.normalize(rawUname).ifBlank { cleanUsername }
-                        val dName = unameSnap.getString("displayName")?.ifBlank { "@$uname" } ?: "@$uname"
-                        return Result.success(
-                            UserHandleDoc(
-                                id = unameSnap.id,
-                                ownerUid = ownerUid,
-                                handle = "@$uname",
-                                handleKey = uname,
-                                displayName = dName
+            val selfUid = requireUserId()
+            val resolved: ResolvedTarget? = when {
+                numericUid != null -> {
+                    var numericErr: Exception? = null
+                    val fromNum = try {
+                        lookupTargetByNumericUid(numericUid)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        numericErr = e
+                        null
+                    }
+                    if (fromNum != null) {
+                        ResolvedTarget(
+                            doc = fromNum,
+                            targetUid = fromNum.ownerUid,
+                            resolvedVia = "numeric_uid",
+                            usedFallback = false,
+                            isDirectUid = true
+                        )
+                    } else {
+                        val fbCandidate = fallback.ifBlank {
+                            if (cleanUsername != numericUid) primary else ""
+                        }
+                        val fromFb = if (fbCandidate.isNotBlank()) lookupTargetByUsername(fbCandidate) else null
+                        if (fromFb != null) {
+                            ResolvedTarget(
+                                doc = fromFb,
+                                targetUid = fromFb.ownerUid,
+                                resolvedVia = "username_fallback",
+                                usedFallback = true,
+                                isDirectUid = false
                             )
+                        } else if (numericErr != null) {
+                            throw numericErr
+                        } else {
+                            null
+                        }
+                    }
+                }
+                isDirectUid -> {
+                    val shortUid = primary.take(8)
+                    val directDoc = UserHandleDoc(
+                        id = primary,
+                        ownerUid = primary,
+                        handle = "uid:$shortUid",
+                        handleKey = primary,
+                        displayName = "Usuario ($shortUid)"
+                    )
+                    ResolvedTarget(
+                        doc = directDoc,
+                        targetUid = primary,
+                        resolvedVia = "direct_uid",
+                        usedFallback = false,
+                        isDirectUid = true
+                    )
+                }
+                else -> {
+                    val fromUser = lookupTargetByUsername(primary)
+                    fromUser?.let {
+                        ResolvedTarget(
+                            doc = it,
+                            targetUid = it.ownerUid,
+                            resolvedVia = "username",
+                            usedFallback = false,
+                            isDirectUid = false
                         )
                     }
                 }
             }
-            if (legacyKey.length >= 3) {
-                val snap = db.collection("userHandles").document(legacyKey).get().await()
-                if (snap.exists()) {
-                    val doc = snap.toObject(UserHandleDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    if (doc != null) {
-                        val displayHandle = HandleHelper.formatHandleDisplay(doc.handle.ifBlank { doc.handleKey })
-                        return Result.success(
-                            doc.copy(
-                                handle = displayHandle.ifBlank { "@$legacyKey" },
-                                handleKey = HandleHelper.normalizeHandleKey(doc.handleKey.ifBlank { legacyKey })
-                            )
-                        )
-                    }
+
+            // Shared validation gate: block self-linking identically across all paths
+            if (resolved != null && resolved.targetUid == selfUid) {
+                val msg = if (resolved.isDirectUid && !resolved.usedFallback) {
+                    "Ese es tu propio UID. Pega el UID o @usuario de tu pareja."
+                } else {
+                    "Ese es tu propio usuario (${resolved.doc.handle}). Busca el de tu pareja."
                 }
+                return Result.failure(IllegalArgumentException(msg))
             }
-            Result.success(null)
+
+            Result.success(resolved)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.GET, path)
-            Result.failure(FirestoreOperationException(OperationType.GET, path, e))
+            handleFirestoreError(e, OperationType.GET, errorPath)
+            Result.failure(FirestoreOperationException(OperationType.GET, errorPath, e))
         }
     }
+
+    suspend fun searchUserByHandle(rawHandle: String, fallbackHandle: String = ""): Result<UserHandleDoc?> =
+        resolveTarget(rawHandle, fallbackHandle).map { it?.doc }
 
     suspend fun sendFriendshipRequest(
         targetHandleDoc: UserHandleDoc,
@@ -1004,15 +1243,35 @@ class LoveRepository(
             }
             val safeMode = if (relationshipMode == "nearby") "nearby" else "distance"
 
-            // Prevent duplicate pending requests to same recipient
-            val existingPending = db.collection("friendshipRequests")
+            // Prevent active duplicates (pending, accepted, or linked) in either direction to avoid half-linked pairs
+            val activeStatuses = setOf("pending", "accepted", "linked")
+            val existingActive = db.collection("friendshipRequests")
                 .whereEqualTo("fromUid", uid)
                 .get()
                 .await()
                 .toObjects(FriendshipRequestDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                .firstOrNull { it.toUid == targetHandleDoc.ownerUid && it.status == "pending" }
-            if (existingPending != null) {
-                return Result.failure(IllegalStateException("Ya enviaste una solicitud pendiente a ${targetHandleDoc.handle}."))
+                .firstOrNull { it.toUid == targetHandleDoc.ownerUid && it.status.lowercase() in activeStatuses }
+            if (existingActive != null) {
+                val msg = if (existingActive.status.equals("pending", ignoreCase = true)) {
+                    "Ya enviaste una solicitud pendiente a ${targetHandleDoc.handle}."
+                } else {
+                    "Ya existe un vínculo o solicitud activa con ${targetHandleDoc.handle}. Desvincula primero si deseas reconectar."
+                }
+                return Result.failure(IllegalStateException(msg))
+            }
+            val incomingActive = db.collection("friendshipRequests")
+                .whereEqualTo("toUid", uid)
+                .get()
+                .await()
+                .toObjects(FriendshipRequestDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .firstOrNull { it.fromUid == targetHandleDoc.ownerUid && it.status.lowercase() in activeStatuses }
+            if (incomingActive != null) {
+                val msg = if (incomingActive.status.equals("pending", ignoreCase = true)) {
+                    "${incomingActive.fromName} ya te envió una solicitud pendiente. Acéptala en 'Solicitudes recibidas'."
+                } else {
+                    "Ya existe un vínculo o solicitud activa con ${targetHandleDoc.handle}. Desvincula primero si deseas reconectar."
+                }
+                return Result.failure(IllegalStateException(msg))
             }
 
             val cleanSenderHandle = UsernameHelper.normalize(senderHandle)
@@ -1113,10 +1372,22 @@ class LoveRepository(
     ): Result<String> {
         var path = "friendshipRequests/${request.id}"
         var currentOp = OperationType.UPDATE
+        var createdCoupleRef: com.google.firebase.firestore.DocumentReference? = null
+        var createdMemberRef: com.google.firebase.firestore.DocumentReference? = null
         return try {
             val uid = requireUserId()
             require(request.toUid == uid) { "Esta solicitud no te pertenece." }
             val reqRef = db.collection("friendshipRequests").document(request.id)
+
+            // Re-read request to prevent double-accept creating duplicate rooms
+            val latestSnap = reqRef.get().await()
+            if (!latestSnap.exists()) {
+                return Result.failure(IllegalStateException("Esta solicitud ya no existe o fue eliminada."))
+            }
+            val latestStatus = latestSnap.getString("status").orEmpty()
+            if (latestStatus != "pending") {
+                return Result.failure(IllegalStateException("Esta solicitud ya fue procesada."))
+            }
 
             if (!accept) {
                 reqRef.update(
@@ -1160,25 +1431,32 @@ class LoveRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            createdCoupleRef = coupleRef
 
-            // 2. Create recipient's member doc inside the new shared room
+            // 2. Create recipient's member doc inside the new shared room (mirroring real saved avatar)
+            val selfUserSnap = runCatching { db.collection("users").document(uid).get().await() }.getOrNull()
+            val selfAvatarB64 = selfUserSnap?.getString("avatarBase64")?.trim()?.takeIf { it.isNotBlank() && it.length <= MAX_AVATAR_BASE64_CHARS }
+            val selfPhotoUrl = selfUserSnap?.getString("photoUrl")?.trim()?.take(500)?.takeIf { it.isNotBlank() }
+                ?: auth.currentUser?.photoUrl?.toString()?.trim()?.take(500)?.takeIf { it.isNotBlank() }
             val memberRef = coupleRef.collection("members").document(uid)
             path = memberRef.path
             currentOp = OperationType.CREATE
-            memberRef.set(
-                mapOf(
-                    "userId" to uid,
-                    "memberUids" to members,
-                    "displayName" to myDisplayName.trim().take(60).ifBlank { "Tú" },
-                    "moodEmoji" to "💞",
-                    "moodLabel" to "¡Recién vinculados!",
-                    "locationShared" to false,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val memberPayload = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "memberUids" to members,
+                "displayName" to myDisplayName.trim().take(60).ifBlank { "Tú" },
+                "moodEmoji" to "💞",
+                "moodLabel" to "Esperando confirmación",
+                "locationShared" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (selfAvatarB64 != null) memberPayload["avatarBase64"] = selfAvatarB64
+            if (selfPhotoUrl != null) memberPayload["photoUrl"] = selfPhotoUrl
+            memberRef.set(memberPayload).await()
+            createdMemberRef = memberRef
 
-            // 3. Mark friendshipRequest as accepted with new coupleId
+            // 3. Mark friendshipRequest as accepted (sender completes 'linked' once synced)
             path = reqRef.path
             currentOp = OperationType.UPDATE
             reqRef.update(
@@ -1220,6 +1498,9 @@ class LoveRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // Roll back orphan member/room if accept failed midway
+            createdMemberRef?.let { runCatching { it.delete().await() } }
+            createdCoupleRef?.let { runCatching { it.delete().await() } }
             handleFirestoreError(e, currentOp, path)
             Result.failure(FirestoreOperationException(currentOp, path, e))
         }
@@ -1284,25 +1565,53 @@ class LoveRepository(
             val sharedCoupleId = request.coupleId
             val members = listOf(request.toUid, uid)
 
-            // 1. Ensure sender's member doc exists in the new shared room
+            // 1. Ensure sender's member doc exists in the new shared room (mirroring real saved avatar)
+            val selfUserSnap = runCatching { db.collection("users").document(uid).get().await() }.getOrNull()
+            val selfAvatarB64 = selfUserSnap?.getString("avatarBase64")?.trim()?.takeIf { it.isNotBlank() && it.length <= MAX_AVATAR_BASE64_CHARS }
+            val selfPhotoUrl = selfUserSnap?.getString("photoUrl")?.trim()?.take(500)?.takeIf { it.isNotBlank() }
+                ?: auth.currentUser?.photoUrl?.toString()?.trim()?.take(500)?.takeIf { it.isNotBlank() }
             val coupleRef = db.collection("couples").document(sharedCoupleId)
+            val coupleSnap = coupleRef.get().await()
+            if (!coupleSnap.exists()) {
+                runCatching { db.collection("friendshipRequests").document(request.id).delete().await() }
+                return Result.success("")
+            }
+            val roomMembers = (coupleSnap.get("memberUids") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+            if (uid !in roomMembers) {
+                return Result.success("")
+            }
             val memberRef = coupleRef.collection("members").document(uid)
             path = memberRef.path
             currentOp = OperationType.WRITE
             val memberSnap = memberRef.get().await()
             if (!memberSnap.exists()) {
-                memberRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "memberUids" to members,
-                        "displayName" to request.fromName.trim().take(60).ifBlank { "Tú" },
-                        "moodEmoji" to "💞",
-                        "moodLabel" to "¡Recién vinculados!",
-                        "locationShared" to false,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val memberPayload = mutableMapOf<String, Any>(
+                    "userId" to uid,
+                    "memberUids" to members,
+                    "displayName" to request.fromName.trim().take(60).ifBlank { "Tú" },
+                    "moodEmoji" to "💞",
+                    "moodLabel" to "¡Recién vinculados!",
+                    "locationShared" to false,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (selfAvatarB64 != null) memberPayload["avatarBase64"] = selfAvatarB64
+                if (selfPhotoUrl != null) memberPayload["photoUrl"] = selfPhotoUrl
+                memberRef.set(memberPayload).await()
+            } else if ((memberSnap.getString("avatarBase64").isNullOrBlank() && selfAvatarB64 != null) ||
+                (memberSnap.getString("photoUrl").isNullOrBlank() && selfPhotoUrl != null)
+            ) {
+                val patch = mutableMapOf<String, Any>(
+                    "userId" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (memberSnap.getString("avatarBase64").isNullOrBlank() && selfAvatarB64 != null) {
+                    patch["avatarBase64"] = selfAvatarB64
+                }
+                if (memberSnap.getString("photoUrl").isNullOrBlank() && selfPhotoUrl != null) {
+                    patch["photoUrl"] = selfPhotoUrl
+                }
+                memberRef.set(patch, SetOptions.merge()).await()
             }
 
             // 2. Point sender's private user profile to sharedCoupleId with merge and non-inverted roles
@@ -1357,53 +1666,58 @@ class LoveRepository(
     suspend fun unlinkPartner(
         coupleId: String,
         myLoveId: String = "",
-        clearAllRequests: Boolean = false
+        clearAllRequests: Boolean = false,
+        partnerUid: String = ""
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: return@withContext Result.failure(IllegalStateException("Inicia sesión para desvincular."))
         val userRef = db.collection("users").document(uid)
         val cleanCoupleId = coupleId.trim()
         val cleanLoveId = myLoveId.trim()
+        val cleanPartnerUid = partnerUid.trim()
         return@withContext try {
             // 1. Delete matching (or all, during full reset) friendshipRequests owned/received by current user
-            if (cleanCoupleId.isNotBlank() || clearAllRequests) {
-                val fromQ = runCatching {
-                    db.collection("friendshipRequests")
-                        .whereEqualTo("fromUid", uid)
-                        .get()
-                        .await()
-                }.getOrNull()
-                val toQ = runCatching {
-                    db.collection("friendshipRequests")
-                        .whereEqualTo("toUid", uid)
-                        .get()
-                        .await()
-                }.getOrNull()
-                val allDocs = (fromQ?.documents.orEmpty() + toQ?.documents.orEmpty())
-                    .distinctBy { it.id }
-                val toDelete = if (clearAllRequests) {
-                    allDocs
-                } else {
-                    allDocs.filter { doc ->
-                        val docCouple = doc.getString("coupleId").orEmpty()
-                        val status = doc.getString("status").orEmpty()
-                        docCouple == cleanCoupleId || status in listOf("accepted", "linked")
-                    }
+            val fromQ = db.collection("friendshipRequests")
+                .whereEqualTo("fromUid", uid)
+                .get()
+                .await()
+            val toQ = db.collection("friendshipRequests")
+                .whereEqualTo("toUid", uid)
+                .get()
+                .await()
+            val allDocs = (fromQ.documents + toQ.documents).distinctBy { it.id }
+            val toDelete = if (clearAllRequests) {
+                allDocs
+            } else {
+                allDocs.filter { doc ->
+                    val docCouple = doc.getString("coupleId").orEmpty()
+                    val docFrom = doc.getString("fromUid").orEmpty()
+                    val docTo = doc.getString("toUid").orEmpty()
+                    val status = doc.getString("status").orEmpty().lowercase()
+                    (cleanCoupleId.isNotBlank() && docCouple == cleanCoupleId) ||
+                        (cleanPartnerUid.isNotBlank() && (docFrom == cleanPartnerUid || docTo == cleanPartnerUid)) ||
+                        status in listOf("accepted", "linked")
                 }
-                for (reqDoc in toDelete) {
-                    runCatching { reqDoc.reference.delete().await() }
+            }
+            for (reqDoc in toDelete) {
+                try {
+                    reqDoc.reference.delete().await()
+                } catch (e: FirebaseFirestoreException) {
+                    if (e.code != FirebaseFirestoreException.Code.NOT_FOUND) throw e
                 }
             }
 
             // 2. Remove own member presence document in the shared room (leaves couples/* base structure intact)
             if (cleanCoupleId.isNotBlank()) {
-                runCatching {
+                try {
                     db.collection("couples")
                         .document(cleanCoupleId)
                         .collection("members")
                         .document(uid)
                         .delete()
                         .await()
+                } catch (e: FirebaseFirestoreException) {
+                    if (e.code != FirebaseFirestoreException.Code.NOT_FOUND) throw e
                 }
             }
 

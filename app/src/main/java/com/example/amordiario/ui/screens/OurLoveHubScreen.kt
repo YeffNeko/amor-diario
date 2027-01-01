@@ -5,6 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -32,6 +37,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -39,9 +45,16 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import com.example.amordiario.util.ImageAndDrawingCodec
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -178,6 +191,13 @@ fun OurLoveHubScreen(
     onSyncHealthConnect: () -> Unit = {},
     nightReminderEnabled: Boolean = true,
     onToggleNightReminder: (Boolean) -> Unit = {},
+    myAvatarBase64: String? = null,
+    myPhotoUrl: String? = null,
+    partnerAvatarBase64: String? = null,
+    partnerPhotoUrl: String? = null,
+    unlinkBusy: Boolean = false,
+    onOpenPairing: () -> Unit = {},
+    onUnlinkPartner: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -224,6 +244,15 @@ fun OurLoveHubScreen(
         else CoupleContentRepository.allMessages.filter { it.category == selectedCategory }
     }
 
+    val isFullyLinked = (coupleRoom?.memberUids?.size ?: 0) >= 2 &&
+        coupleRoom?.memberUids?.contains(currentUserId) == true
+    val hasPartialLink = !isFullyLinked && (
+        !profile?.coupleId.isNullOrBlank() ||
+            !profile?.partnerUid.isNullOrBlank() ||
+            !profile?.partnerHandle.isNullOrBlank()
+        )
+    var showHubUnlinkConfirm by remember { mutableStateOf(false) }
+
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier
@@ -249,6 +278,126 @@ fun OurLoveHubScreen(
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
+
+                val dayUnitLabel = stringResource(
+                    when {
+                        bondMode == BondMode.FRIENDS && daysTogether == 1L -> R.string.home_day_friends
+                        bondMode == BondMode.FRIENDS -> R.string.home_days_friends
+                        daysTogether == 1L -> R.string.home_day_couple
+                        else -> R.string.home_days_couple
+                    }
+                )
+                Card(
+                    shape = amorSubcardShape(),
+                    colors = amorCardColors(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
+                    border = amorCardBorder(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(modifier = Modifier.width(56.dp).heightIn(min = 36.dp), contentAlignment = Alignment.CenterStart) {
+                                HubMiniAvatar(
+                                    name = myName,
+                                    avatarBase64 = myAvatarBase64,
+                                    photoUrl = myPhotoUrl,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                                HubMiniAvatar(
+                                    name = partnerName,
+                                    avatarBase64 = partnerAvatarBase64,
+                                    photoUrl = partnerPhotoUrl,
+                                    modifier = Modifier
+                                        .offset(x = 22.dp)
+                                        .size(34.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "$myName & $partnerName",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "$daysTogether $dayUnitLabel · " + when {
+                                        isFullyLinked -> "Vinculados"
+                                        hasPartialLink -> "Pendiente"
+                                        else -> "Sin vincular"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = when {
+                                        isFullyLinked -> Color(0xFF10B981)
+                                        hasPartialLink -> Color(0xFFF59E0B)
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (isFullyLinked || hasPartialLink) {
+                            OutlinedButton(
+                                onClick = {
+                                    playSound(AppSoundEffect.ALERT)
+                                    showHubUnlinkConfirm = true
+                                },
+                                enabled = !unlinkBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                ),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("hub_unlink_partner_button")
+                            ) {
+                                Text(
+                                    text = if (unlinkBusy) "Quitando…" else "Desvincular",
+                                    fontFamily = AmorMetaSnasmFont,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    playSound(AppSoundEffect.TAP)
+                                    onOpenPairing()
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("hub_open_pairing_button")
+                            ) {
+                                Text(
+                                    text = "Vincular",
+                                    fontFamily = AmorMetaSnasmFont,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
 
                 val tabs = listOf(
                     stringResource(if (bondMode == BondMode.FRIENDS) R.string.hub_tab_notes else R.string.hub_tab_letters),
@@ -774,6 +923,104 @@ fun OurLoveHubScreen(
                 }
             }
         )
+    }
+
+    if (showHubUnlinkConfirm) {
+        AlertDialog(
+            onDismissRequest = {
+                playSound(AppSoundEffect.TAP)
+                showHubUnlinkConfirm = false
+            },
+            title = {
+                Text(
+                    text = "¿Desvincular pareja?",
+                    fontFamily = AmorDisplayLetterFont,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Se limpiará tu vínculo con $partnerName en tu perfil y en la sala compartida. Podrán volver a vincularse cuando quieran con @usuario o UID.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = AmorReadableBodyFont
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        playSound(AppSoundEffect.ALERT)
+                        showHubUnlinkConfirm = false
+                        onUnlinkPartner()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("hub_unlink_confirm_button")
+                ) {
+                    Text("Desvincular", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        playSound(AppSoundEffect.TAP)
+                        showHubUnlinkConfirm = false
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.common_cancel), fontFamily = AmorMetaSnasmFont)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun HubMiniAvatar(
+    name: String,
+    avatarBase64: String?,
+    photoUrl: String?,
+    modifier: Modifier = Modifier
+) {
+    val bitmap = remember(avatarBase64) {
+        ImageAndDrawingCodec.decodeBase64ToBitmap(avatarBase64)
+    }
+    val validUrl = remember(photoUrl) {
+        photoUrl?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
+    }
+    val initial = remember(name) {
+        name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "♥"
+    }
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            bitmap != null -> Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "Avatar de $name",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            validUrl != null -> AsyncImage(
+                model = validUrl,
+                contentDescription = "Avatar de $name",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            else -> Text(
+                text = initial,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
     }
 }
 

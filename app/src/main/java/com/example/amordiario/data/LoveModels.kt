@@ -484,16 +484,34 @@ sealed interface UsernameAvailabilityState {
 }
 
 object NumericUidHelper {
-    fun fromUid(rawUid: String): String {
+    private val NUMERIC_UID_REGEX = Regex("^[0-9]{9}$")
+
+    fun fromUid(rawUid: String, attempt: Int = 0): String {
         val clean = rawUid.trim()
         if (clean.isEmpty()) return ""
-        val bytes = clean.toByteArray(Charsets.UTF_8)
+        val seed = if (attempt <= 0) clean else "$clean#$attempt"
+        val bytes = seed.toByteArray(Charsets.UTF_8)
         var hash = 0x811c9dc5u
         for (b in bytes) {
             hash = (hash xor (b.toUInt() and 0xFFu)) * 0x01000193u
         }
         val nineDigits = (hash % 900_000_000u) + 100_000_000u
         return nineDigits.toString()
+    }
+
+    fun normalizeNumericUid(raw: String): String? {
+        val stripped = raw.trim()
+            .removePrefix("#")
+            .removePrefix("@")
+            .replace(" ", "")
+            .replace("-", "")
+        return stripped.takeIf { NUMERIC_UID_REGEX.matches(it) }
+    }
+
+    fun candidateNumericUids(rawUid: String, maxAttempts: Int = 6): List<String> {
+        val clean = rawUid.trim()
+        if (clean.isEmpty()) return emptyList()
+        return (0 until maxAttempts).map { fromUid(clean, it) }.distinct()
     }
 }
 
@@ -1617,7 +1635,7 @@ object CoupleContentRepository {
     }
 
     fun getDailyBlindQuestion(dayKey: String = currentDayKey()): CoupleQuestion {
-        val pool = if (ChristmasLogic.isDecemberDayKey(dayKey)) decemberQuestionsPool else blindQuestionsPool
+        val pool = blindQuestionsPool
         val idx = (dayKey.hashCode() and 0x7FFFFFFF) % pool.size
         return pool[idx]
     }

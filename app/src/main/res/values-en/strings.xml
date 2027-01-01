@@ -182,7 +182,9 @@
     <string name="home_mode_nearby">🏡 Nearby</string>
     <string name="home_mode_distance">🌍 Distance</string>
     <string name="home_days_friends">days as friends</string>
+    <string name="home_day_friends">day as friends</string>
     <string name="home_days_couple">days together</string>
+    <string name="home_day_couple">day together</string>
     <string name="home_pokedex_wishes_fmt">WISHES %1$d</string>
     <string name="home_pokedex_reunion_fmt">REUNION %1$dD</string>
     <string name="home_pokedex_recipes_fmt">RECIPES %1$d</string>

@@ -1,14 +1,14 @@
 {
   "name": "Amor Diario — 9.5",
   "short_name": "Amor Diario",
-  "description": "Versión web progresiva (PWA) de Amor Diario 9.5 para parejas: Inicio, Árbol compartido, Regalos, Preguntas, Cápsulas del tiempo, Juegos y Chat.",
+  "description": "Versión web progresiva (PWA) de Amor Diario 9.5 para parejas: Inicio, Nuestro Rincón, Preguntas, Cápsulas del tiempo, Juegos y Chat.",
   "lang": "es",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "theme_color": "#0A1833",
-  "background_color": "#071124",
+  "theme_color": "#210917",
+  "background_color": "#140812",
   "categories": ["lifestyle", "social"],
   "icons": [
     {

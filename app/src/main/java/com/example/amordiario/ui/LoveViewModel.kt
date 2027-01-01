@@ -57,6 +57,7 @@ import com.example.amordiario.data.LoveMessage
 import com.example.amordiario.data.LovePreferences
 import com.example.amordiario.data.LoveRepository
 import com.example.amordiario.data.NavCapsuleConfig
+import com.example.amordiario.data.NumericUidHelper
 import com.example.amordiario.data.PendingChatMessage
 import com.example.amordiario.data.PetGestureType
 import com.example.amordiario.data.PetLifecycleHelper
@@ -1237,8 +1238,25 @@ class LoveViewModel(
                 val selfMember = members.firstOrNull {
                     it.userId.isNotBlank() && it.userId == currentUserId
                 }
+                val prof = userProfile.value
+                val profB64 = prof?.avatarBase64?.takeIf { it.isNotBlank() }
+                val profUrl = prof?.photoUrl?.takeIf { it.isNotBlank() }
                 if (selfMember != null && (!selfMember.avatarBase64.isNullOrBlank() || !selfMember.photoUrl.isNullOrBlank())) {
                     runCatching { preferences.cacheSelfAvatar(selfMember.avatarBase64, selfMember.photoUrl) }
+                } else if (profB64 != null || profUrl != null) {
+                    runCatching { preferences.cacheSelfAvatar(profB64, profUrl) }
+                    if (selfMember != null &&
+                        ((selfMember.avatarBase64.isNullOrBlank() && profB64 != null) ||
+                            (selfMember.photoUrl.isNullOrBlank() && profUrl != null))
+                    ) {
+                        runCatching {
+                            repository.updateMyAvatar(
+                                coupleId = activeCoupleId,
+                                avatarBase64 = selfMember.avatarBase64?.takeIf { it.isNotBlank() } ?: profB64,
+                                photoUrl = selfMember.photoUrl?.takeIf { it.isNotBlank() } ?: profUrl
+                            )
+                        }
+                    }
                 }
                 val partner = members.firstOrNull {
                     it.userId.isNotBlank() && it.userId != currentUserId
@@ -1939,44 +1957,47 @@ class LoveViewModel(
         }
     }
 
-    fun searchUserByHandle(query: String) {
+    fun searchUserByHandle(query: String, fallbackHandle: String = "") {
         viewModelScope.launch {
             _searchHandleLoading.value = true
             _searchHandleError.value = null
             _searchHandleResult.value = null
             val rawTrimmed = query.trim()
-            val isDirectUid = LoveRepository.isValidDirectUidInput(rawTrimmed)
-            val displayQuery = if (isDirectUid) {
-                rawTrimmed
-            } else {
-                val cleanUsername = UsernameHelper.normalize(rawTrimmed)
-                if (cleanUsername.isNotBlank()) "@$cleanUsername" else HandleHelper.formatHandleDisplay(rawTrimmed).ifBlank { rawTrimmed }
+            val normalizedNumUid = NumericUidHelper.normalizeNumericUid(rawTrimmed)
+            val isDirectUid = normalizedNumUid != null || LoveRepository.isValidDirectUidInput(rawTrimmed)
+            val displayQuery = when {
+                normalizedNumUid != null -> normalizedNumUid
+                isDirectUid -> rawTrimmed
+                else -> {
+                    val cleanUsername = UsernameHelper.normalize(rawTrimmed)
+                    if (cleanUsername.isNotBlank()) "@$cleanUsername" else HandleHelper.formatHandleDisplay(rawTrimmed).ifBlank { rawTrimmed }
+                }
             }
-            val result = repository.searchUserByHandle(if (isDirectUid) rawTrimmed else displayQuery)
+            val result = repository.resolveTarget(rawTrimmed, fallbackHandle)
             _searchHandleLoading.value = false
             if (result.isSuccess) {
-                val found = result.getOrNull()
-                if (found == null) {
-                    emitSound(AppSoundEffect.ERROR)
-                    _searchHandleError.value = "No encontramos a nadie con el usuario $displayQuery."
-                } else if (found.ownerUid == currentUserId) {
+                val resolved = result.getOrNull()
+                if (resolved == null) {
                     emitSound(AppSoundEffect.ERROR)
                     _searchHandleError.value = if (isDirectUid) {
-                        "Ese es tu propio UID. Pega el UID o @usuario de tu pareja."
+                        "No encontramos ningún usuario con el UID $displayQuery. Verifica los 9 dígitos o usa su @usuario."
                     } else {
-                        "Ese es tu propio usuario (${found.handle}). Busca el de tu pareja."
+                        "No encontramos a nadie con el usuario $displayQuery."
                     }
                 } else {
                     emitSound(AppSoundEffect.SUCCESS)
-                    _searchHandleResult.value = found
+                    _searchHandleResult.value = resolved.doc
+                    if (resolved.usedFallback) {
+                        _statusBanner.value = "No encontramos ese UID numérico, pero ubicamos a ${resolved.doc.handle}."
+                    }
                 }
             } else {
                 val err = result.exceptionOrNull()
                 emitSound(AppSoundEffect.ERROR)
-                _searchHandleError.value = if (err != null) {
-                    fmtErr(err, R.string.vm_err_search_username)
-                } else {
-                    "No pudimos buscar ese @usuario o UID."
+                _searchHandleError.value = when (err) {
+                    is IllegalArgumentException -> err.message ?: "No pudimos buscar ese @usuario o UID."
+                    null -> "No pudimos buscar ese @usuario o UID."
+                    else -> fmtErr(err, R.string.vm_err_search_username)
                 }
             }
         }
@@ -1991,18 +2012,29 @@ class LoveViewModel(
         if (_unlinkBusy.value) return
         val coupleId = coupleRoom.value?.id?.takeIf { it.isNotBlank() }
             ?: userProfile.value?.coupleId?.takeIf { it.isNotBlank() }
-            ?: return
+            .orEmpty()
+        val hasStalePartner = !userProfile.value?.partnerUid.isNullOrBlank() ||
+            !userProfile.value?.partnerHandle.isNullOrBlank()
+        if (coupleId.isBlank() && !hasStalePartner) return
+        val partnerUid = userProfile.value?.partnerUid?.takeIf { it.isNotBlank() }
+            ?: coupleMembers.value.firstOrNull { it.userId.isNotBlank() && it.userId != currentUserId }?.userId
+            .orEmpty()
         viewModelScope.launch {
             _unlinkBusy.value = true
             try {
-                val res = repository.unlinkPartner(coupleId)
+                val res = repository.unlinkPartner(coupleId = coupleId, partnerUid = partnerUid)
                 if (res.isSuccess) {
+                    seededMessagesCoupleId = null
+                    seededMembersCoupleId = ""
+                    lastPartnerMoodKey = null
+                    lastPartnerHugMillis = null
                     _seededUserProfile.value = _seededUserProfile.value?.copy(
                         coupleId = "",
                         partnerUid = "",
                         partnerHandle = "",
                         partnerLoveId = ""
                     )
+                    runCatching { preferences.cachePartnerAvatar(null, null) }
                     com.example.amordiario.widget.AmorWidgetProvider.clearSessionData(appContext)
                     emitSound(AppSoundEffect.TAP)
                     _statusBanner.value = "Vínculo con tu pareja eliminado correctamente."
@@ -2010,9 +2042,9 @@ class LoveViewModel(
                     emitSound(AppSoundEffect.ERROR)
                     val err = res.exceptionOrNull()
                     _statusBanner.value = if (err != null) {
-                        fmtErr(err, R.string.vm_err_update_status)
+                        "No se pudo desvincular (se mantuvo tu estado actual): ${fmtErr(err, R.string.vm_err_update_status)}"
                     } else {
-                        "No se pudo desvincular la pareja."
+                        "No se pudo desvincular la pareja. Verifica tu conexión."
                     }
                 }
             } finally {
@@ -2064,7 +2096,7 @@ class LoveViewModel(
                 if (accept) {
                     emitSound(AppSoundEffect.FRIEND_ACCEPT)
                     triggerHearts()
-                    _statusBanner.value = tr(R.string.vm_banner_linked_fmt, request.fromName)
+                    _statusBanner.value = "Solicitud aceptada. Esperando confirmación de ${request.fromName.ifBlank { "tu pareja" }} para completar el vínculo."
                 } else {
                     emitSound(AppSoundEffect.FRIEND_REJECT)
                     _statusBanner.value = tr(R.string.vm_banner_request_declined_fmt, request.fromHandle)

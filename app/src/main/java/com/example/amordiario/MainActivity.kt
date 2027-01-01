@@ -132,9 +132,7 @@ import com.example.amordiario.data.AnimalSoundChatPayload
 import com.example.amordiario.data.AppFontPreset
 import com.example.amordiario.data.AppLanguage
 import com.example.amordiario.data.BondMode
-import com.example.amordiario.data.ChristmasLogic
 import com.example.amordiario.data.ColorAccentPreset
-import com.example.amordiario.data.TreeTabVisibility
 import com.example.amordiario.data.CoupleChatMessageDoc
 import com.example.amordiario.data.CoupleContentRepository
 import com.example.amordiario.data.CoupleMemberStatusDoc
@@ -172,7 +170,6 @@ import com.example.amordiario.ui.components.AmorNavPolicy
 import com.example.amordiario.ui.components.AmorNavRail3D
 import com.example.amordiario.ui.components.NavDestination
 import com.example.amordiario.ui.screens.AmorChatScreen92
-import com.example.amordiario.ui.screens.ChristmasTreeScreen
 import com.example.amordiario.ui.screens.CoupleGamesScreen
 import com.example.amordiario.ui.screens.FriendsSpaceScreen
 import com.example.amordiario.ui.screens.HomeScreen
@@ -185,7 +182,6 @@ import com.example.amordiario.util.AmorHaptics
 import com.example.amordiario.util.AnimalSoundPlayer
 import com.example.amordiario.util.AppSoundEffect
 import com.example.amordiario.util.BatteryMonitor
-import com.example.amordiario.util.ChristmasMusicPlayer
 import com.example.amordiario.util.GameSoundEffect
 import com.example.amordiario.util.LocalSoundManager
 import com.example.amordiario.util.SoundManager
@@ -275,14 +271,11 @@ class MainActivity : ComponentActivity() {
             var welcomeChimePlayed by rememberSaveable { mutableStateOf(false) }
 
             val soundManager = remember { SoundManager(applicationContext) }
-            val christmasMusicPlayer = remember { ChristmasMusicPlayer(applicationContext) }
             val rootLifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(rootLifecycleOwner) {
                 val obs = LifecycleEventObserver { _, event ->
                     when (event) {
-                        Lifecycle.Event.ON_RESUME -> christmasMusicPlayer.setForeground(true)
                         Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
-                            christmasMusicPlayer.setForeground(false)
                             soundManager.stopAll()
                         }
                         else -> Unit
@@ -291,7 +284,6 @@ class MainActivity : ComponentActivity() {
                 rootLifecycleOwner.lifecycle.addObserver(obs)
                 onDispose {
                     rootLifecycleOwner.lifecycle.removeObserver(obs)
-                    christmasMusicPlayer.release()
                     soundManager.release()
                 }
             }
@@ -306,7 +298,6 @@ class MainActivity : ComponentActivity() {
                     runCatching { preferences.bgAnimationsEnabledFlow.first() }
                     runCatching { preferences.soundEnabledFlow.first() }
                     runCatching { preferences.soundVolumeFlow.first() }
-                    runCatching { preferences.christmasMusicEnabledFlow.first() }
                     runCatching { preferences.appLanguageFlow.first() }
                 }
                 startupReady = true
@@ -333,22 +324,17 @@ class MainActivity : ComponentActivity() {
             val soundVolume by preferences.soundVolumeFlow.collectAsStateWithLifecycle(
                 initialValue = 0.75f
             )
-            val christmasMusicEnabled by preferences.christmasMusicEnabledFlow.collectAsStateWithLifecycle(
-                initialValue = false
-            )
             val appLanguage by preferences.appLanguageFlow.collectAsStateWithLifecycle(
                 initialValue = AppLanguage.ES
             )
 
-            LaunchedEffect(soundEnabled, soundVolume, christmasMusicEnabled) {
+            LaunchedEffect(soundEnabled, soundVolume) {
                 soundManager.setSoundEnabled(soundEnabled)
                 soundManager.setVolume(soundVolume)
                 AnimalSoundPlayer.getInstance(applicationContext).setAudioPrefs(
                     enabled = soundEnabled,
                     volumeLevel = soundVolume
                 )
-                christmasMusicPlayer.setVolume(0f)
-                christmasMusicPlayer.setEnabled(false)
             }
 
             LaunchedEffect(startupReady) {
@@ -682,12 +668,9 @@ private fun AuthenticatedAmorApp(
     val seasonalEffectsEnabled by viewModel.seasonalEffectsEnabled.collectAsStateWithLifecycle()
     val treeTabVisibility by viewModel.treeTabVisibility.collectAsStateWithLifecycle()
     val navCapsuleConfig by viewModel.navCapsuleConfig.collectAsStateWithLifecycle()
-    val visibleNavDestinations = remember(treeTabVisibility, navCapsuleConfig) {
-        val showTree = ChristmasLogic.shouldShowTreeInNav(treeTabVisibility)
-        AmorNavPolicy.visibleDestinations(showTree, navCapsuleConfig)
+    val visibleNavDestinations = remember(navCapsuleConfig) {
+        AmorNavPolicy.visibleDestinations(showTree = false, navCapsuleConfig)
     }
-    val cachedChristmasTreeConfig by viewModel.cachedChristmasTreeConfig.collectAsStateWithLifecycle()
-    val cachedChristmasGifts by viewModel.cachedChristmasGifts.collectAsStateWithLifecycle()
     val cachedWeeklyGoal by viewModel.cachedWeeklyGoal.collectAsStateWithLifecycle()
     val cachedCapsules by viewModel.cachedCapsules.collectAsStateWithLifecycle()
     val activeWeekKey = remember { WeeklyGameLogic.currentWeekKey() }
@@ -1142,7 +1125,7 @@ private fun AuthenticatedAmorApp(
         AmorWidgetProvider.updateWidgetDataAndRefresh(
             context = context,
             coupleTitle = "💖 $myName & $partnerName",
-            daysText = "❤️ $daysTogether días juntos",
+            daysText = "❤️ $daysTogether ${if (daysTogether == 1L) "día" else "días"} juntos",
             moodText = moodStr,
             weatherText = weatherStr,
             petStatusLine = petStatusLine,
@@ -1834,13 +1817,12 @@ private fun AuthenticatedAmorApp(
                                     localWeekly3dScores = localWeekly3dScores,
                                     nightReminderEnabled = nightReminderEnabled,
                                     healthConnectGranted = healthConnectGranted,
-                                    snowEnabled = snowEnabled,
+                                    snowEnabled = false,
                                     quietModeEnabled = quietModeEnabled,
                                     cachedWeeklyGoalFallback = cachedWeeklyGoal,
                                     onWeeklyGoalComputed = { goal -> viewModel.cacheWeeklyGoalIfHigher(goal) },
                                     onOpenChristmasTree = {
-                                        soundManager.playTab(NavDestination.TREE.name)
-                                        currentTab = NavDestination.TREE
+                                        currentTab = NavDestination.HOME
                                     }
                                 )
 
@@ -1925,24 +1907,11 @@ private fun AuthenticatedAmorApp(
                                     easterEggKeyword = easterEggKeyword
                                 )
 
-                                NavDestination.TREE -> ChristmasTreeScreen(
-                                    currentUserId = user.uid,
-                                    myName = myName,
-                                    partnerName = partnerNick,
-                                    memories = memories,
-                                    cachedTreeConfig = cachedChristmasTreeConfig,
-                                    cachedGifts = cachedChristmasGifts,
-                                    snowEnabled = snowEnabled,
-                                    quietModeEnabled = quietModeEnabled,
-                                    isOnline = checkNetworkOnline(context),
-                                    isWideLayout = isWideLayout,
-                                    onSaveTreeConfig = { cfg -> viewModel.saveChristmasTreeConfig(cfg) },
-                                    onSendGift = { hint, body, wrap, ribbon ->
-                                        viewModel.sendChristmasGift(hint, body, wrap, ribbon)
-                                    },
-                                    onOpenGift = { gift -> viewModel.openChristmasGift(gift) },
-                                    onDeleteGift = { giftId -> viewModel.deleteMemory(giftId) }
-                                )
+                                NavDestination.TREE -> {
+                                    LaunchedEffect(Unit) {
+                                        currentTab = NavDestination.HOME
+                                    }
+                                }
 
                                 NavDestination.GAMES -> CoupleGamesScreen(
                                     profile = profile,
@@ -2060,6 +2029,20 @@ private fun AuthenticatedAmorApp(
                                     bondMode = bondMode,
                                     initialTab = hubInitialTab,
                                     isWideLayout = isWideLayout,
+                                    myAvatarBase64 = selfStatus?.avatarBase64?.takeIf { it.isNotBlank() }
+                                        ?: profile?.avatarBase64?.takeIf { it.isNotBlank() }
+                                        ?: cachedSelfAvatarBase64?.takeIf { it.isNotBlank() },
+                                    myPhotoUrl = selfStatus?.photoUrl?.takeIf { it.isNotBlank() }
+                                        ?: profile?.photoUrl?.takeIf { it.isNotBlank() }
+                                        ?: cachedSelfPhotoUrl?.takeIf { it.isNotBlank() }
+                                        ?: user.photoUrl?.toString()?.takeIf { it.isNotBlank() },
+                                    partnerAvatarBase64 = partnerStatus?.avatarBase64?.takeIf { it.isNotBlank() }
+                                        ?: cachedPartnerAvatarBase64?.takeIf { it.isNotBlank() },
+                                    partnerPhotoUrl = partnerStatus?.photoUrl?.takeIf { it.isNotBlank() }
+                                        ?: cachedPartnerPhotoUrl?.takeIf { it.isNotBlank() },
+                                    unlinkBusy = unlinkBusy,
+                                    onOpenPairing = { showFriendRequests = true },
+                                    onUnlinkPartner = { viewModel.unlinkPartner() },
                                     onSendLetterToChat = { letter ->
                                         viewModel.triggerHearts()
                                         val body = CoupleContentRepository.formatLoveText(letter.text, partnerNick, myName)
@@ -2238,13 +2221,13 @@ private fun AuthenticatedAmorApp(
                                     relationshipMode = coupleRoom?.relationshipMode ?: "distance",
                                     soundMuted = soundMuted,
                                     soundVolume = soundVolume,
-                                    christmasMusicEnabled = christmasMusicEnabled,
+                                    christmasMusicEnabled = false,
                                     useSystemRingtone = useSystemRingtone,
                                     vibrationEnabled = vibrationEnabled,
                                     notificationSoundsEnabled = notificationSoundsEnabled,
                                     bgAnimationsEnabled = bgAnimationsEnabled,
-                                    snowEnabled = snowEnabled,
-                                    seasonalEffectsEnabled = seasonalEffectsEnabled,
+                                    snowEnabled = false,
+                                    seasonalEffectsEnabled = false,
                                     treeTabVisibility = treeTabVisibility,
                                     navCapsuleConfig = navCapsuleConfig,
                                     readReceiptsEnabled = readReceiptsEnabled,
@@ -2285,7 +2268,7 @@ private fun AuthenticatedAmorApp(
                                     },
                                     onToggleSoundMuted = { viewModel.setSoundMuted(it) },
                                     onChangeSoundVolume = { viewModel.setSoundVolume(it) },
-                                    onToggleChristmasMusic = { viewModel.setChristmasMusicEnabled(it) },
+                                    onToggleChristmasMusic = { },
                                     onToggleUseSystemRingtone = { viewModel.setUseSystemRingtone(it) },
                                     onToggleVibrationEnabled = { viewModel.setVibrationEnabled(it) },
                                     onToggleNotificationSounds = { viewModel.setNotificationSoundsEnabled(it) },
@@ -2345,6 +2328,15 @@ private fun AuthenticatedAmorApp(
                                     },
                                     currentUserId = user.uid,
                                     isCoupleLinked = isCoupleLinked,
+                                    isPairPending = !isCoupleLinked && (
+                                        !profile?.coupleId.isNullOrBlank() ||
+                                            !profile?.partnerUid.isNullOrBlank() ||
+                                            !profile?.partnerHandle.isNullOrBlank()
+                                        ),
+                                    partnerDisplayName = profile?.girlfriendName.orEmpty(),
+                                    partnerHandle = profile?.partnerHandle.orEmpty(),
+                                    unlinkBusy = unlinkBusy,
+                                    onUnlinkPartner = { viewModel.unlinkPartner() },
                                     watchPaired = watchPaired,
                                     watchConnectedNodes = watchConnectedNodes,
                                     watchLastSyncMs = watchLastSyncMs,
@@ -2479,11 +2471,6 @@ private fun AuthenticatedAmorApp(
             }
 
             FloatingHeartsEffect(trigger = heartTrigger)
-
-            com.example.amordiario.ui.components.SeasonalOverlay(
-                enabled = false,
-                isAppForeground = isAppForeground
-            )
 
             val overlayPartnerName = profile?.let { it.girlfriendNickname.ifBlank { it.girlfriendName } }
                 ?.takeIf { it.isNotBlank() } ?: stringResource(R.string.common_my_love)

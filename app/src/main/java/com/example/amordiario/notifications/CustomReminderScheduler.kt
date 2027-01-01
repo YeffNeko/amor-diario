@@ -57,12 +57,18 @@ object CustomReminderFormatter {
         upcomingYears: Int = 1
     ): String {
         val safeName = partnerName.trim().ifBlank { "mi amor" }
-        return template
+        val safeDays = daysTogether.coerceAtLeast(1L)
+        val raw = template
             .replace("{nombre}", safeName, ignoreCase = true)
-            .replace("{dias}", daysTogether.coerceAtLeast(1L).toString(), ignoreCase = true)
+            .replace("{dias}", safeDays.toString(), ignoreCase = true)
             .replace("{faltan}", daysRemaining.coerceAtLeast(0L).toString(), ignoreCase = true)
             .replace("{años}", upcomingYears.coerceAtLeast(1).toString(), ignoreCase = true)
             .replace("{anos}", upcomingYears.coerceAtLeast(1).toString(), ignoreCase = true)
+        return if (safeDays == 1L) {
+            raw.replace(Regex("\\b1\\s+días\\b", RegexOption.IGNORE_CASE), "1 día")
+        } else {
+            raw
+        }
     }
 
     fun buildDailyNotificationContent(

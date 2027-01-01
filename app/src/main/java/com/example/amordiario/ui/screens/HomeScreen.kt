@@ -113,7 +113,6 @@ import com.example.amordiario.ui.components.AmorGlassCard
 import com.example.amordiario.ui.components.BlindDailyQuestionCard
 import com.example.amordiario.ui.components.NightWindDownBannerCard
 import com.example.amordiario.ui.components.SleepSummaryBannerCard
-import com.example.amordiario.ui.components.SnowfallOverlay
 import com.example.amordiario.ui.components.WeeklyGoalBannerCard
 import com.example.amordiario.ui.components.WeeklyMomentsRecapDialog
 import com.example.amordiario.ui.components.amorCardBorder
@@ -601,7 +600,14 @@ fun HomeScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = stringResource(if (isFriends) R.string.home_days_friends else R.string.home_days_couple),
+                                    text = stringResource(
+                                        when {
+                                            isFriends && daysTogether == 1L -> R.string.home_day_friends
+                                            isFriends -> R.string.home_days_friends
+                                            daysTogether == 1L -> R.string.home_day_couple
+                                            else -> R.string.home_days_couple
+                                        }
+                                    ),
                                     style = MaterialTheme.typography.labelMedium.copy(fontFamily = AmorMetaSnasmFont),
                                     color = Color(0xFFA9C3DE)
                                 )
@@ -747,7 +753,14 @@ fun HomeScreen(
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
-                                        text = stringResource(if (isFriends) R.string.home_days_friends else R.string.home_days_couple),
+                                        text = stringResource(
+                                            when {
+                                                isFriends && daysTogether == 1L -> R.string.home_day_friends
+                                                isFriends -> R.string.home_days_friends
+                                                daysTogether == 1L -> R.string.home_day_couple
+                                                else -> R.string.home_days_couple
+                                            }
+                                        ),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontWeight = FontWeight.SemiBold
@@ -912,7 +925,14 @@ fun HomeScreen(
                                         )
                                     }
                                     Text(
-                                        text = stringResource(if (isFriends) R.string.home_days_friends else R.string.home_days_couple),
+                                        text = stringResource(
+                                            when {
+                                                isFriends && daysTogether == 1L -> R.string.home_day_friends
+                                                isFriends -> R.string.home_days_friends
+                                                daysTogether == 1L -> R.string.home_day_couple
+                                                else -> R.string.home_days_couple
+                                            }
+                                        ),
                                         style = MaterialTheme.typography.labelLarge.copy(fontFamily = AmorMetaSnasmFont),
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Bold
@@ -1595,21 +1615,6 @@ fun HomeScreen(
                         Text(if (isPipBoy) "WIDGETS" else stringResource(R.string.home_shortcut_widgets), maxLines = 1)
                     }
                 }
-
-                HomeHubShortcutTile(
-                    icon = { Icon(Icons.Default.Park, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFF1F7A5C)) },
-                    title = if (isPipBoy) "XMAS_TREE" else stringResource(R.string.home_shortcut_tree_title),
-                    subtitle = stringResource(R.string.home_shortcut_tree_sub),
-                    onClick = {
-                        soundManager?.play(AppSoundEffect.CARD_OPEN)
-                        onOpenChristmasTree()
-                    },
-                    isGlass = isGlass,
-                    isPipBoy = isPipBoy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_open_christmas_tree_card")
-                )
             }
         }
     }
@@ -2027,11 +2032,6 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.height(12.dp))
             }
         }
-        SnowfallOverlay(
-            enabled = false,
-            flakeCount = 0,
-            tintColor = Color.Transparent
-        )
     }
 
     if (openLetterModal) {

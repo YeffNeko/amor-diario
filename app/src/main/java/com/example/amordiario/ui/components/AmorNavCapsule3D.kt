@@ -123,8 +123,8 @@ enum class NavDestination(val routeId: String, val icon: ImageVector) {
  * Pure navigation rules shared between Compose UI and JVM unit tests.
  */
 object AmorNavPolicy {
-    fun visibleDestinations(showTree: Boolean): List<NavDestination> =
-        NavDestination.entries.filter { it != NavDestination.TREE || showTree }
+    fun visibleDestinations(@Suppress("UNUSED_PARAMETER") showTree: Boolean): List<NavDestination> =
+        NavDestination.entries.filter { it != NavDestination.TREE }
 
     fun visibleDestinations(showTree: Boolean, config: NavCapsuleConfig): List<NavDestination> {
         val allowed = visibleDestinations(showTree)
@@ -135,10 +135,9 @@ object AmorNavPolicy {
     }
 
     fun fromIntentTarget(target: String?): NavDestination? = when (target?.trim()?.lowercase()) {
-        "home", "inicio" -> NavDestination.HOME
+        "home", "inicio", "tree", "arbol", "árbol" -> NavDestination.HOME
         "distance", "map", "mapa" -> NavDestination.DISTANCE
         "chat", "mensajes" -> NavDestination.CHAT
-        "tree", "arbol", "árbol" -> NavDestination.TREE
         "games", "sounds", "sonidos", "juegos" -> NavDestination.GAMES
         "our_love", "pareja", "amigos" -> NavDestination.OUR_LOVE
         "settings", "ajustes" -> NavDestination.SETTINGS

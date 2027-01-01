@@ -16,15 +16,14 @@ import org.junit.Test
 class AmorNavPolicyTest {
 
     @Test
-    fun visibleDestinations_preservesAll7RoutesWhenTreeEnabledAnd6WhenHidden() {
+    fun visibleDestinations_excludesRetiredTreeRoute() {
         val all = AmorNavPolicy.visibleDestinations(showTree = true)
-        assertEquals(7, all.size)
+        assertEquals(6, all.size)
         assertEquals(
             listOf(
                 NavDestination.HOME,
                 NavDestination.DISTANCE,
                 NavDestination.CHAT,
-                NavDestination.TREE,
                 NavDestination.GAMES,
                 NavDestination.OUR_LOVE,
                 NavDestination.SETTINGS
@@ -56,7 +55,7 @@ class AmorNavPolicyTest {
         assertEquals(NavDestination.HOME, AmorNavPolicy.fromIntentTarget("inicio"))
         assertEquals(NavDestination.DISTANCE, AmorNavPolicy.fromIntentTarget("map"))
         assertEquals(NavDestination.CHAT, AmorNavPolicy.fromIntentTarget("CHAT"))
-        assertEquals(NavDestination.TREE, AmorNavPolicy.fromIntentTarget("árbol"))
+        assertEquals(NavDestination.HOME, AmorNavPolicy.fromIntentTarget("árbol"))
         assertEquals(NavDestination.GAMES, AmorNavPolicy.fromIntentTarget("sounds"))
         assertEquals(NavDestination.OUR_LOVE, AmorNavPolicy.fromIntentTarget("pareja"))
         assertEquals(NavDestination.SETTINGS, AmorNavPolicy.fromIntentTarget("ajustes"))
@@ -104,7 +103,8 @@ class AmorNavPolicyTest {
         assertTrue(corrupted.visibleRoutes.isEmpty())
 
         val visibleWithTree = AmorNavPolicy.visibleDestinations(showTree = true, config = corrupted)
-        assertEquals(7, visibleWithTree.size)
+        assertEquals(6, visibleWithTree.size)
+        assertFalse(NavDestination.TREE in visibleWithTree)
 
         val onlyTreeConfig = NavCapsuleConfig(visibleRoutes = setOf("tree"))
         val visibleWithoutTree = AmorNavPolicy.visibleDestinations(showTree = false, config = onlyTreeConfig)

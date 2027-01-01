@@ -5,7 +5,7 @@
 // - Network-first con respaldo en caché para navegación HTML (evita quedarse pegado en versiones viejas).
 // - Network-only (sin cachear) para Auth y sincronización en tiempo real.
 
-const CACHE_VERSION = "9.5.2-ios";
+const CACHE_VERSION = "9.5.5-ios";
 const SHELL_CACHE = `amor-diario-shell-v${CACHE_VERSION}`;
 const MEDIA_CACHE = `amor-diario-media-v${CACHE_VERSION}`;
 const VALID_CACHES = new Set([SHELL_CACHE, MEDIA_CACHE]);
@@ -14,8 +14,8 @@ const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./styles.css?v=9.5.2-ios",
-  "./tema.css?v=9.5.2-ios",
+  "./styles.css?v=9.5.5-ios",
+  "./tema.css?v=9.5.5-ios",
   "./styles.css",
   "./tema.css",
   "./themes.js",
@@ -23,17 +23,19 @@ const APP_SHELL = [
   "./chat-extras.js",
   "./games.js",
   "./couple.js",
-  "./app.js?v=9.5.2-ios",
+  "./app.js?v=9.5.5-ios",
   "./app.js",
   "./i18n.js",
   "./firebase-config.js",
-  "./dibujo.js?v=9.5.2-ios",
+  "./dibujo.js?v=9.5.5-ios",
   "./dibujo.js",
-  "./mascota.js?v=9.5.2-ios",
+  "./mascota.js?v=9.5.5-ios",
   "./mascota.js",
+  "./icons/icon-192.png?v=9.5.5-ios",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",
+  "./icons/apple-touch-icon.png?v=9.5.5-ios",
   "./icons/apple-touch-icon.png"
 ];
 

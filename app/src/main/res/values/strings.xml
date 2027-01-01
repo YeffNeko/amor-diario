@@ -182,7 +182,9 @@
     <string name="home_mode_nearby">🏡 Cercana</string>
     <string name="home_mode_distance">🌍 Distancia</string>
     <string name="home_days_friends">días amistad</string>
+    <string name="home_day_friends">día amistad</string>
     <string name="home_days_couple">días juntos</string>
+    <string name="home_day_couple">día juntos</string>
     <string name="home_pokedex_wishes_fmt">DESEOS %1$d</string>
     <string name="home_pokedex_reunion_fmt">REENCUENTRO %1$dD</string>
     <string name="home_pokedex_recipes_fmt">RECETAS %1$d</string>
@@ -551,6 +553,13 @@
     <string name="chat_reply_msg_desc">Responder mensaje</string>
     <string name="chat_save_jar_desc">Guardar al frasco</string>
     <string name="chat_heart_react_desc">Reaccionar con corazón</string>
+    <string name="chat_edit_action">Editar</string>
+    <string name="chat_edit_msg_desc">Editar mensaje</string>
+    <string name="chat_delete_action">Eliminar</string>
+    <string name="chat_delete_msg_desc">Eliminar mensaje</string>
+    <string name="chat_favorite_action">Favorito</string>
+    <string name="chat_favorite_remove_action">Quitar de favoritos</string>
+    <string name="chat_react_emoji_desc_fmt">Reaccionar con %1$s</string>
 
     <!-- Long Distance / Maps Screen -->
     <string name="distance_default_mood_label">Pensando en ti</string>

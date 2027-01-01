@@ -229,13 +229,18 @@ const COUPLE_STRINGS = {
   es: {
     title: "Nuestro Rincón",
     subtitle: "Todo lo que comparten en tiempo real",
+    dayTogether: "día juntos",
     daysTogether: "días juntos",
+    dayFriends: "día de amistad",
     daysFriends: "días de amistad",
     modeCouple: "Modo Pareja",
     modeFriends: "Modo Amigos",
     pairStatusLinked: "Vinculados",
+    pairStatusPending: "Pendiente",
     pairStatusSolo: "Sin vincular",
-    managePairing: "Código 6 dígitos / Vínculo",
+    managePairing: "Gestionar vínculo",
+    unlinkAction: "Desvincular",
+    unlinkingAction: "Quitando…",
     anniversaryLabel: "Aniversario / inicio",
     reunionLabel: "Próximo reencuentro",
     saveDates: "Guardar fechas",
@@ -280,13 +285,18 @@ const COUPLE_STRINGS = {
   en: {
     title: "Our Space",
     subtitle: "Everything you share in real time",
+    dayTogether: "day together",
     daysTogether: "days together",
+    dayFriends: "day of friendship",
     daysFriends: "days of friendship",
     modeCouple: "Couple Mode",
     modeFriends: "Friends Mode",
     pairStatusLinked: "Linked",
+    pairStatusPending: "Pending",
     pairStatusSolo: "Not linked",
-    managePairing: "6-digit code / Link",
+    managePairing: "Manage link",
+    unlinkAction: "Unlink",
+    unlinkingAction: "Removing…",
     anniversaryLabel: "Anniversary / start",
     reunionLabel: "Next reunion",
     saveDates: "Save dates",
@@ -831,10 +841,11 @@ export function renderCoupleView(ctx) {
     el, lang, cs, couple, profile, myUid, myName, partnerName, partnerHandle,
     myAvatarBase64 = null, myPhotoUrl = null,
     partnerAvatarBase64 = null, partnerPhotoUrl = null,
-    isLinked, daysTogether, anniversaryMillis, reunionMillis,
+    isLinked, hasCouplePointer = false, hasPendingLink = false, unlinkBusy = false,
+    daysTogether, anniversaryMillis, reunionMillis,
     memories, blindQuestions, recipes, wishlist, sleepLogs,
     nowMs, toast, rerender,
-    onOpenPairing, onSetBondMode, onSaveDates,
+    onOpenPairing, onUnlink = null, onSetBondMode, onSaveDates,
     onUpdatePet, onPurchaseOrEquipOutfit,
     onAddRecipe, onToggleRecipe, onDeleteRecipe,
     onAddWishlist, onToggleWishlist, onDeleteWishlist,
@@ -942,11 +953,21 @@ export function renderCoupleView(ctx) {
       el("div", { class: "couple-hero-badges" }, [
         el("span", {
           class: `couple-pill ${isLinked ? "ok" : "warn"}`,
-          text: isLinked ? `● ${ct(lang, "pairStatusLinked")}` : `○ ${ct(lang, "pairStatusSolo")}`
+          text: isLinked
+            ? `● ${ct(lang, "pairStatusLinked")}`
+            : hasPendingLink
+              ? `◐ ${ct(lang, "pairStatusPending")}`
+              : `○ ${ct(lang, "pairStatusSolo")}`
         }),
         el("span", {
           class: "couple-pill accent",
-          text: `${Math.max(1, daysTogether)} ${isFriends ? ct(lang, "daysFriends") : ct(lang, "daysTogether")}`
+          text: (() => {
+            const safeDays = Math.max(1, Number(daysTogether) || 1);
+            const unitKey = isFriends
+              ? (safeDays === 1 ? "dayFriends" : "daysFriends")
+              : (safeDays === 1 ? "dayTogether" : "daysTogether");
+            return `${safeDays} ${ct(lang, unitKey)}`;
+          })()
         })
       ])
     ]),
@@ -977,7 +998,21 @@ export function renderCoupleView(ctx) {
           playSound("TAP");
           onOpenPairing();
         }
-      }, [el("span", { text: `🔗 ${ct(lang, "managePairing")}` })])
+      }, [el("span", { text: `🔗 ${ct(lang, "managePairing")}` })]),
+      ((isLinked || hasCouplePointer) && typeof onUnlink === "function")
+        ? el("button", {
+            type: "button",
+            class: "btn btn-danger btn-sm",
+            "data-testid": "couple_unlink_btn",
+            disabled: Boolean(unlinkBusy),
+            style: { minHeight: "44px" },
+            "aria-label": ct(lang, "unlinkAction"),
+            onclick: () => {
+              playSound("ALERT");
+              onUnlink();
+            }
+          }, [el("span", { text: unlinkBusy ? ct(lang, "unlinkingAction") : ct(lang, "unlinkAction") })])
+        : null
     ]),
     el("div", { class: "couple-dates-row" }, [
       el("label", { class: "couple-date-field" }, [
