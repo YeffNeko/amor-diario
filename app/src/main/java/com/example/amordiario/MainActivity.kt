@@ -149,6 +149,7 @@ import com.example.amordiario.ui.LoveViewModel
 import com.example.amordiario.ui.components.AmorEntrySplashOverlay
 import com.example.amordiario.ui.components.AuthScreen
 import com.example.amordiario.ui.components.CupidoAiDialog
+import com.example.amordiario.ui.components.LiveTranslateDialog
 import com.example.amordiario.ui.components.FloatingHeartsEffect
 import com.example.amordiario.ui.components.FriendRequestDialog
 import com.example.amordiario.ui.components.InAppCallScreen
@@ -724,6 +725,7 @@ private fun AuthenticatedAmorApp(
     var showWidgetCenter by remember { mutableStateOf(false) }
     var pendingOutgoingCallType by remember { mutableStateOf<CallType?>(null) }
     var cupidoAiMode by remember { mutableStateOf<CupidoAiMode?>(null) }
+    var showLiveTranslate by remember { mutableStateOf(false) }
     var showSendInvasionDialog by remember { mutableStateOf(false) }
     var isAppForeground by remember { mutableStateOf(true) }
     var seenInvasionIds by remember(user.uid) {
@@ -1898,6 +1900,7 @@ private fun AuthenticatedAmorApp(
                                         pinSpecificWidget(AmorWidgetOption.NOTEIT_FRAME, customImageBase64 = b64)
                                     },
                                     onOpenCupidoAi = { openCupidoAi(CupidoAiMode.LOVE_LETTER) },
+                                    onOpenLiveTranslate = { showLiveTranslate = true },
                                     onOpenNoteItStudio = { showNoteItDialog = true },
                                     onOpenVideoCall = { showVideoCallDialog = true },
                                     onStartCall = { audioOnly ->
@@ -2721,7 +2724,22 @@ private fun AuthenticatedAmorApp(
             onDismiss = {
                 viewModel.resetCupidoAi()
                 cupidoAiMode = null
-            }
+            },
+            onOpenLiveTranslate = { showLiveTranslate = true }
+        )
+    }
+
+    if (showLiveTranslate) {
+        LiveTranslateDialog(
+            onSendToChat = { translated ->
+                viewModel.sendChatMessage(
+                    text = translated,
+                    stickerEmoji = "🌐",
+                    msgType = "text"
+                )
+                currentTab = NavDestination.CHAT
+            },
+            onDismiss = { showLiveTranslate = false }
         )
     }
 

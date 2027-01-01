@@ -837,8 +837,8 @@ fun HomeScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                                .padding(horizontal = 24.dp, vertical = 22.dp),
+                            verticalArrangement = Arrangement.spacedBy(20.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -847,11 +847,11 @@ fun HomeScreen(
                             ) {
                                 Surface(
                                     shape = pillShape,
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
+                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
@@ -859,7 +859,7 @@ fun HomeScreen(
                                             modifier = Modifier
                                                 .size(7.dp)
                                                 .clip(CircleShape)
-                                                .background(if (memberCount >= 2) Color(0xFF10B981) else MaterialTheme.colorScheme.primary)
+                                                .background(if (memberCount >= 2) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
                                         )
                                         Text(
                                             text = stringResource(
@@ -941,22 +941,22 @@ fun HomeScreen(
 
                                 VerticalDivider(
                                     modifier = Modifier
-                                        .height(58.dp)
-                                        .padding(horizontal = 12.dp),
-                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+                                        .height(64.dp)
+                                        .padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                                 )
 
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Surface(
                                         shape = amorSubcardShape(),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
@@ -981,11 +981,11 @@ fun HomeScreen(
                                     }
                                     Surface(
                                         shape = amorSubcardShape(),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
@@ -1624,8 +1624,8 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = if (isWideLayout) 1040.dp else 640.dp),
-            contentPadding = PaddingValues(start = 18.dp, top = 14.dp, end = 18.dp, bottom = 92.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             // 1. Clean 2-Row Theme-Distinct Header Bar (prevents title/username/handle clipping & overlap)
             item {

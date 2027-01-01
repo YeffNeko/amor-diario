@@ -87,6 +87,7 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Poll
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.filled.Delete
@@ -279,6 +280,7 @@ fun CoupleChatScreen(
     onSaveNoteItToGallery: (title: String, imageBase64: String) -> Unit,
     onPinNoteItWidget: (String) -> Unit,
     onOpenCupidoAi: () -> Unit,
+    onOpenLiveTranslate: () -> Unit = {},
     onOpenNoteItStudio: () -> Unit,
     onOpenVideoCall: () -> Unit,
     onStartCall: (audioOnly: Boolean) -> Unit,
@@ -1058,6 +1060,16 @@ fun CoupleChatScreen(
                                         showHeaderMenu = false
                                         onOpenCupidoAi()
                                     }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.live_translate_menu_item)) },
+                                    leadingIcon = { Icon(Icons.Default.Translate, contentDescription = null) },
+                                    onClick = {
+                                        playSound(AppSoundEffect.CARD_OPEN)
+                                        showHeaderMenu = false
+                                        onOpenLiveTranslate()
+                                    },
+                                    modifier = Modifier.testTag("chat_menu_live_translate")
                                 )
                                 DropdownMenuItem(
                                     text = {

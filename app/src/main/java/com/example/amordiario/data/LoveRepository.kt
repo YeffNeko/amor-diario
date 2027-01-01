@@ -1804,6 +1804,87 @@ class LoveRepository(
         )
     }
 
+    fun observeUserPreferences(uid: String): Flow<UserPreferencesDoc?> = flow {
+        if (!isSessionActiveFor(uid)) {
+            emit(null)
+            return@flow
+        }
+        val path = "users/$uid/preferences/app"
+        emitAll(
+            db.collection("users").document(uid)
+                .collection("preferences").document("app")
+                .snapshots()
+                .map { it.toObject(UserPreferencesDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (!isSessionActiveFor(uid)) {
+                        emit(null)
+                    } else {
+                        val root = fsErr ?: error
+                        handleFirestoreError(root, OperationType.GET, path)
+                        emit(null)
+                    }
+                }
+        )
+    }
+
+    suspend fun saveUserPreferences(
+        uid: String,
+        themePreset: String,
+        colorAccent: String,
+        fontPreset: String,
+        appLanguage: String,
+        quietMode: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val cleanUid = uid.trim()
+        val activeUid = auth.currentUser?.uid
+        if (cleanUid.isBlank() || activeUid != cleanUid) {
+            return@withContext Result.failure(IllegalStateException("Sin sesión activa para guardar preferencias"))
+        }
+        val path = "users/$cleanUid/preferences/app"
+        val docRef = db.collection("users").document(cleanUid)
+            .collection("preferences").document("app")
+        return@withContext try {
+            val snap = docRef.get().await()
+            val safeTheme = themePreset.trim().take(48)
+            val safeAccent = colorAccent.trim().take(48)
+            val safeFont = fontPreset.trim().take(48)
+            val safeLang = appLanguage.trim().take(16)
+            if (snap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "themePreset" to safeTheme,
+                        "colorAccent" to safeAccent,
+                        "fontPreset" to safeFont,
+                        "appLanguage" to safeLang,
+                        "quietMode" to quietMode,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to cleanUid,
+                        "themePreset" to safeTheme,
+                        "colorAccent" to safeAccent,
+                        "fontPreset" to safeFont,
+                        "appLanguage" to safeLang,
+                        "quietMode" to quietMode,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(FirestoreOperationException(OperationType.WRITE, path, e))
+        }
+    }
+
     fun observeCoupleRoom(coupleId: String, uid: String): Flow<CoupleRoomDoc?> = flow {
         if (coupleId.isBlank() || !isSessionActiveFor(uid)) {
             emit(null)

@@ -70,6 +70,17 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidUserPreferences(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             (!('themePreset' in data) || data.themePreset == null || (data.themePreset is string && data.themePreset.size() <= 48)) &&
+             (!('colorAccent' in data) || data.colorAccent == null || (data.colorAccent is string && data.colorAccent.size() <= 48)) &&
+             (!('fontPreset' in data) || data.fontPreset == null || (data.fontPreset is string && data.fontPreset.size() <= 48)) &&
+             (!('appLanguage' in data) || data.appLanguage == null || (data.appLanguage is string && data.appLanguage.size() <= 16)) &&
+             (!('quietMode' in data) || data.quietMode == null || data.quietMode is bool) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     function isValidUserHandle(data) {
       return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
              data.handle is string && data.handle.size() >= 3 && data.handle.size() <= 40 &&
@@ -342,6 +353,34 @@ service cloud.firestore {
                          'updatedAt'
                        ]);
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      // 1b. Private User App Preferences (strictly owner-only)
+      match /preferences/{prefId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(prefId) &&
+                         request.auth.uid == userId &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'themePreset', 'colorAccent', 'fontPreset',
+                           'appLanguage', 'quietMode', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidUserPreferences(incoming());
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(prefId) &&
+                         request.auth.uid == userId &&
+                         isValidUserPreferences(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'themePreset', 'colorAccent', 'fontPreset',
+                           'appLanguage', 'quietMode', 'updatedAt'
+                         ]);
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(prefId) && request.auth.uid == userId;
+      }
     }
 
     // 2. Canonical @Username Reservation Index (exact get only; atomic owner swap; zero list scraping)

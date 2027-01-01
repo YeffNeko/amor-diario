@@ -25,6 +25,22 @@
       },
       "required": ["userId", "myLoveId", "createdAt", "updatedAt"]
     },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Private owner-only app theme, accent, typography, language, and quiet mode preferences synced across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "themePreset": { "type": "string", "description": "Active AmorThemePreset key." },
+        "colorAccent": { "type": "string", "description": "Active ColorAccentPreset key." },
+        "fontPreset": { "type": "string", "description": "Active AppFontPreset key." },
+        "appLanguage": { "type": "string", "description": "Preferred AppLanguage code." },
+        "quietMode": { "type": "boolean", "description": "Quiet/soft mode preference." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "createdAt", "updatedAt"]
+    },
     "UsernameIndex": {
       "title": "UsernameIndex",
       "description": "Unique @username reservation index mapping normalized username (a-z, 0-9, ., _; 3-20 chars) to uid and updatedAt.",
@@ -342,6 +358,10 @@
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user settings, @handle, FCM token, and couple profile."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Private owner-only theme, accent, font, language, and quiet mode preferences."
     },
     "/usernames/{username}": {
       "schema": { "$ref": "#/entities/UsernameIndex" },

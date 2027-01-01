@@ -296,6 +296,7 @@ class LoveViewModel(
     private var seededMemoriesCoupleId: String? = null
     private var knownMemoryIds: Set<String> = emptySet()
     private var lastAppliedThemeSyncMs: Long = 0L
+    private var lastAppliedCloudPrefsMs: Long = 0L
     private var seededBlindCoupleId: String? = null
     private var knownBlindIds: Set<String> = emptySet()
     private var seededMembersCoupleId: String? = null
@@ -1351,6 +1352,51 @@ class LoveViewModel(
                 )
             }
         }
+
+        // Observe owner-only cloud preferences (users/{uid}/preferences/app) across linked and unlinked accounts
+        viewModelScope.launch {
+            canObserveFirestore.flatMapLatest { ready ->
+                if (!ready) flowOf(null)
+                else repository.observeUserPreferences(currentUserId)
+            }.collect { remote ->
+                if (remote == null) return@collect
+                val remoteMs = remote.updatedAt?.toDate()?.time ?: 0L
+                if (lastAppliedCloudPrefsMs > 0L && remoteMs <= lastAppliedCloudPrefsMs) {
+                    return@collect
+                }
+                lastAppliedCloudPrefsMs = maxOf(remoteMs, 1L)
+                remote.themePreset?.takeIf { it.isNotBlank() }?.let { key ->
+                    AmorThemePreset.fromKey(key)?.let { remotePreset ->
+                        if (remotePreset != themePreset.value) {
+                            preferences.setThemePreset(remotePreset)
+                        }
+                    }
+                }
+                remote.colorAccent?.takeIf { it.isNotBlank() }?.let { key ->
+                    val remoteAccent = ColorAccentPreset.fromKey(key)
+                    if (remoteAccent != colorAccent.value) {
+                        preferences.setColorAccentPreset(remoteAccent)
+                    }
+                }
+                remote.fontPreset?.takeIf { it.isNotBlank() }?.let { key ->
+                    val remoteFont = AppFontPreset.fromKey(key)
+                    if (remoteFont != fontPreset.value) {
+                        preferences.setFontPreset(remoteFont)
+                    }
+                }
+                remote.appLanguage?.takeIf { it.isNotBlank() }?.let { code ->
+                    val remoteLang = AppLanguage.fromCode(code)
+                    if (remoteLang != appLanguage.value) {
+                        preferences.setAppLanguage(remoteLang)
+                    }
+                }
+                remote.quietMode?.let { remoteQuiet ->
+                    if (remoteQuiet != quietModeEnabled.value) {
+                        preferences.setQuietModeEnabled(remoteQuiet)
+                    }
+                }
+            }
+        }
     }
 
     private fun emitSound(effect: AppSoundEffect) {
@@ -1603,23 +1649,21 @@ class LoveViewModel(
         themePresetKey: String = themePreset.value.key,
         colorAccentKey: String = colorAccent.value.key,
         quietEnabled: Boolean = quietModeEnabled.value,
-        fontPresetKey: String = fontPreset.value.key
+        fontPresetKey: String = fontPreset.value.key,
+        appLanguageCode: String = appLanguage.value.code
     ) {
-        val coupleId = userProfile.value?.coupleId?.trim().orEmpty()
-        if (coupleId.isBlank() || currentUserId.isBlank()) return
+        if (currentUserId.isBlank()) return
         val nowMs = System.currentTimeMillis()
         lastAppliedThemeSyncMs = nowMs
-        val members = (coupleRoom.value?.memberUids ?: emptyList())
-            .ifEmpty { listOf(currentUserId) }
+        lastAppliedCloudPrefsMs = nowMs
         viewModelScope.launch {
-            repository.saveUserThemeConfig(
-                coupleId = coupleId,
-                memberUids = members,
-                themePresetKey = themePresetKey,
-                colorAccentKey = colorAccentKey,
-                quietModeEnabled = quietEnabled,
-                fontPresetKey = fontPresetKey,
-                updatedAtMillis = nowMs
+            repository.saveUserPreferences(
+                uid = currentUserId,
+                themePreset = themePresetKey,
+                colorAccent = colorAccentKey,
+                fontPreset = fontPresetKey,
+                appLanguage = appLanguageCode,
+                quietMode = quietEnabled
             )
         }
     }
@@ -1717,6 +1761,7 @@ class LoveViewModel(
         emitSound(AppSoundEffect.CHIP_SELECT)
         viewModelScope.launch {
             preferences.setAppLanguage(language)
+            syncUserThemeConfigToCloud(appLanguageCode = language.code)
             val langCfg = Configuration(appContext.resources.configuration).apply {
                 val loc = Locale.forLanguageTag(language.code)
                 setLocale(loc)

@@ -1215,3 +1215,58 @@ test("Legacy pairCodes collection is denied and direct UID friendshipRequests wo
     })
   );
 });
+
+test("User preferences subcollection is strictly owner-only with schema validation", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+  const alicePrefRef = aliceDb.collection("users").doc(ALICE_UID).collection("preferences").doc("app");
+
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("preferences").doc("app").get());
+
+  await assertSucceeds(
+    alicePrefRef.set({
+      userId: ALICE_UID,
+      themePreset: "rose_classic",
+      colorAccent: "rose",
+      fontPreset: "editorial",
+      appLanguage: "es",
+      quietMode: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Owner can read and update allowed preference keys
+  await assertSucceeds(alicePrefRef.get());
+  await assertSucceeds(
+    alicePrefRef.update({
+      themePreset: "starry_night",
+      quietMode: true,
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+
+  // Cross-user read/write denied
+  const bobViewAlice = bobDb.collection("users").doc(ALICE_UID).collection("preferences").doc("app");
+  await assertFails(bobViewAlice.get());
+  await assertFails(
+    bobViewAlice.update({
+      themePreset: "lavender",
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Shadow fields denied
+  await assertFails(
+    alicePrefRef.update({
+      isAdmin: true,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Owner can delete
+  await assertSucceeds(alicePrefRef.delete());
+});
+

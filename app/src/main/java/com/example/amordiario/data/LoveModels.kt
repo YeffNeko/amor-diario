@@ -559,6 +559,20 @@ data class UserProfileDoc(
 
 @Keep
 @IgnoreExtraProperties
+data class UserPreferencesDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val themePreset: String? = null,
+    val colorAccent: String? = null,
+    val fontPreset: String? = null,
+    val appLanguage: String? = null,
+    val quietMode: Boolean? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class UserHandleDoc(
     @DocumentId val id: String = "",
     val ownerUid: String = "",

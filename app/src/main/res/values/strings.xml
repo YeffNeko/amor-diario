@@ -1391,4 +1391,45 @@
     <string name="envelopes_opened_banner">✨ ¡Sello roto! Disfruta tu sobre sorpresa 💌</string>
     <string name="envelopes_notif_title_fmt">💌 Nuevo sobre sorpresa de %1$s</string>
     <string name="settings_reset_pairing_subtitle">Limpia caché local y vinculación para empezar de cero.</string>
+
+    <!-- Live Speech-to-Speech Translation -->
+    <string name="live_translate_title">Traductor en vivo</string>
+    <string name="live_translate_subtitle_fmt">Voz a voz en tiempo real · %1$d idiomas</string>
+    <string name="live_translate_menu_item">Traductor en vivo (voz)</string>
+    <string name="live_translate_open_from_varka">Traductor de voz en vivo · Todos los idiomas</string>
+    <string name="live_translate_source_label">Hablas en</string>
+    <string name="live_translate_target_label">Traducir a</string>
+    <string name="live_translate_lang_a_label">Idioma A</string>
+    <string name="live_translate_lang_b_label">Idioma B</string>
+    <string name="live_translate_auto_conversation_chip">Conversación auto (A ⇄ B)</string>
+    <string name="live_translate_auto_conversation_hint">Un solo micrófono: detecta automáticamente cuál de los dos idiomas se habla y responde en el otro.</string>
+    <string name="live_translate_auto_empty_title">Un solo micrófono, dos idiomas</string>
+    <string name="live_translate_auto_empty_body">Toca Iniciar y conversen con naturalidad. Gemini Live detectará quién habla en cada idioma y traducirá al otro al instante.</string>
+    <string name="home_unlinked_editorial_hint">Comparte tu @usuario o busca el de tu persona especial para abrir su espacio compartido.</string>
+    <string name="home_connected_status_short">Conectado</string>
+    <string name="live_translate_swap_desc">Intercambiar idiomas</string>
+    <string name="live_translate_clear_desc">Limpiar historial de traducción</string>
+    <string name="live_translate_close_desc">Cerrar traductor en vivo</string>
+    <string name="live_translate_status_idle">Listo para traducir</string>
+    <string name="live_translate_status_connecting">Conectando con Gemini Live…</string>
+    <string name="live_translate_status_listening">Escuchando en vivo…</string>
+    <string name="live_translate_status_translating">Traduciendo…</string>
+    <string name="live_translate_status_speaking">Reproduciendo voz traducida…</string>
+    <string name="live_translate_status_muted">Micrófono silenciado</string>
+    <string name="live_translate_status_error">Error de conexión</string>
+    <string name="live_translate_empty_title">Habla en tu idioma</string>
+    <string name="live_translate_empty_body">Toca Iniciar y habla con naturalidad. Gemini Live traducirá tu voz y mostrará subtítulos en tiempo real.</string>
+    <string name="live_translate_start_btn">Iniciar traducción</string>
+    <string name="live_translate_stop_btn">Detener</string>
+    <string name="live_translate_mute_desc">Silenciar o activar micrófono</string>
+    <string name="live_translate_speaker_desc">Activar o silenciar audio traducido</string>
+    <string name="live_translate_text_hint_active">O escribe una frase para traducir con voz…</string>
+    <string name="live_translate_text_hint_idle">Inicia el traductor para traducir voz o texto</string>
+    <string name="live_translate_send_text_desc">Enviar frase para traducir</string>
+    <string name="live_translate_copy_desc">Copiar traducción</string>
+    <string name="live_translate_copied">Traducción copiada</string>
+    <string name="live_translate_pick_source_title">Idioma de origen</string>
+    <string name="live_translate_pick_target_title">Idioma de destino</string>
+    <string name="live_translate_search_hint">Buscar idioma o código (ej. japonés, ja, 한국어)…</string>
+    <string name="live_translate_mic_permission_error">Necesitas otorgar permiso de micrófono para usar el Traductor en vivo.</string>
 </resources>

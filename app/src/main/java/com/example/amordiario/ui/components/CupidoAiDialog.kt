@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -71,7 +72,8 @@ fun CupidoAiDialog(
     onSendToChat: (String) -> Unit,
     onSaveToJar: (String, String) -> Unit,
     onReset: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenLiveTranslate: (() -> Unit)? = null
 ) {
     val isFriends = bondMode == BondMode.FRIENDS
     val focusManager = LocalFocusManager.current
@@ -161,6 +163,33 @@ fun CupidoAiDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                if (onOpenLiveTranslate != null) {
+                    OutlinedButton(
+                        onClick = {
+                            soundManager?.play(AppSoundEffect.CARD_OPEN)
+                            onDismiss()
+                            onOpenLiveTranslate()
+                        },
+                        shape = amorControlShape(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("varka_open_live_translate_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Translate,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.live_translate_open_from_varka),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
 
                 if (selectedMode == CupidoAiMode.MOVIES_SERIES) {
                     val movieMoods = listOf(
